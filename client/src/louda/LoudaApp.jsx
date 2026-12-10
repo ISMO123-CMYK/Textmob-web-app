@@ -1614,8 +1614,8 @@ const MessageBubble = memo(({ message, isSentByMe, onContextMenu, isGroup, onSho
   ) : null}
   </div>
   )}
-  <div className={`flex flex-col ${isSentByMe ? 'items-end' : 'items-start'} max-w-[70%] md:max-w-[60%]`}>
-  <div className={`relative w-fit rounded-lg ${bubbleDensity === 'compact' ? 'px-2 py-0.5 text-[13px]' : bubbleDensity === 'spacious' ? 'px-3.5 py-2.5 text-sm' : 'px-2 py-1 text-[13.5px]'} ${isSentByMe ? 'text-gray-900  rounded-tr-sm shadow-[0_1px_1px_rgba(0,0,0,0.06)]' : 'bg-white  text-gray-900  rounded-tl-sm shadow-[0_1px_1px_rgba(0,0,0,0.04)]'} ${isSelected ? 'ring-2 ring-brand-400/60 ring-offset-1' : ''}`} style={{ background: isSentByMe ? 'var(--safari-green)' : undefined }}>
+  <div className={`flex flex-col ${isSentByMe ? 'items-end' : 'items-start'} max-w-[min(82vw,520px)] md:max-w-[520px] min-w-0`}>
+  <div className={`relative w-fit max-w-full min-w-0 rounded-2xl ${bubbleDensity === 'compact' ? 'px-2.5 py-1 text-[13px]' : bubbleDensity === 'spacious' ? 'px-3.5 py-2.5 text-sm' : 'px-3 py-1.5 text-[13.5px]'} ${isSentByMe ? 'text-white rounded-tr-sm' : 'bg-white dark:bg-slate-800/90 text-gray-900 dark:text-slate-100 border border-gray-200/70 dark:border-white/10 rounded-tl-sm'} ${isSelected ? 'ring-2 ring-brand-400/60 ring-offset-1' : ''}`} style={{ background: isSentByMe ? 'var(--safari-green)' : undefined }}>
   {showSenderName && (
   <div
   className="text-[11px] font-black mb-0.5 cursor-pointer hover:underline text-[var(--safari-green)] "
@@ -1726,7 +1726,7 @@ const MessageBubble = memo(({ message, isSentByMe, onContextMenu, isGroup, onSho
 
   return (
   <div
-  className="markdown-content px-1 text-[15px] leading-relaxed break-words"
+  className="markdown-content px-1 text-[14.5px] leading-relaxed break-words max-w-full max-h-[360px] overflow-x-auto overflow-y-auto"
   dangerouslySetInnerHTML={parseRichText(text)}
   />
   );
@@ -2229,9 +2229,17 @@ const CameraOverlay = ({ onClose, onCapture, photoOnly = false, allowMusic = fal
   const searchMusic = async () => {
   if (!musicQuery.trim()) return;
   try {
-  const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(musicQuery)}&entity=song&limit=15`);
-  const data = await res.json();
-  const mapped = data.results.map(r => ({
+  const res = await apiFetch(`${TEXMOB_API_URL}/api/music/search?q=${encodeURIComponent(musicQuery)}`);
+  if (res.ok) {
+    const data = await res.json();
+    if (Array.isArray(data.results) && data.results.length > 0) {
+      setMusicResults(data.results);
+      return;
+    }
+  }
+  const fallbackRes = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(musicQuery)}&entity=song&limit=15`);
+  const fallbackData = await fallbackRes.json();
+  const mapped = (fallbackData.results || []).map(r => ({
   id: r.trackId,
   name: r.trackName,
   artist_name: r.artistName,

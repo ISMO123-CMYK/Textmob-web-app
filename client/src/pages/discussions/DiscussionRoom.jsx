@@ -4,9 +4,12 @@ import { apiFetch, API_BASE_URL } from '../../config/api';
 import NavIcons from '../../utils/navIcons';
 import { VerifiedBadge } from '../../components/ui/VerifiedBadge';
 import {
-  REACTION_EMOJIS, timeAgo, clockTime, dayLabel, formatDuration,
-  useMediaQuery, renderMarkdown, playMessageSound, useUserMeta,
+  REACTION_EMOJIS, CATEGORY_META, timeAgo, clockTime, dayLabel, formatDuration,
+  useMediaQuery, playMessageSound, useUserMeta,
+  isGistBookmarked, toggleGistBookmark, estimateReadTime,
 } from './discussionsShared';
+import { renderMarkdown, sanitizeHTML } from '../../utils/md';
+import { openShare } from '../../components/ui/ShareModal';
 import { DiscussionsShell } from './ChannelRail';
 
 const GIPHY_API_KEY = '1PsuVrcwCRiOYQEfqgPOd9kVuoRmuhai';
@@ -90,9 +93,8 @@ const MessageRow = memo(function MessageRow({
         )}
         {!grouped && (
           <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-            <button onClick={() => onJump(msg.username)} className={`text-sm font-semibold hover:underline ${isMsgHost ? 'text-brand-600' : 'text-gray-900'}`}>{msg.username}</button>
+            <button onClick={() => onJump(msg.username)} className="text-sm font-semibold hover:underline text-gray-900">{msg.username}</button>
             {verified && <VerifiedBadge className="w-3.5 h-3.5" />}
-            {isMsgHost && <span className="text-[9px] font-bold tracking-wide bg-brand-100 text-brand-600 px-1.5 py-[1px] rounded">HOST</span>}
             <span className="text-[11px] text-gray-400">{timeAgo(msg.created_at)}</span>
           </div>
         )}
@@ -102,7 +104,10 @@ const MessageRow = memo(function MessageRow({
             <img src={mediaUrl} alt="" loading="lazy" className="w-full block bg-gray-100" />
           </button>
         ) : (
-          <p className="text-sm text-gray-800 leading-[1.45] whitespace-pre-wrap break-words">{renderMarkdown(msg.content)}</p>
+          <div
+            className="prose markdown max-w-none text-sm text-gray-800 leading-relaxed break-words"
+            dangerouslySetInnerHTML={{ __html: sanitizeHTML(renderMarkdown(msg.content || '')) }}
+          />
         )}
 
         {reactionKeys.length > 0 && (
@@ -207,6 +212,7 @@ export default function DiscussionRoom({ roomId, active = true }) {
   const wide = useMediaQuery('(min-width: 1280px)');
 
   const [room, setRoom] = useState(null);
+  const [bookmarked, setBookmarked] = useState(() => isGistBookmarked(roomId));
   const [messages, setMessages] = useState([]);
   const [members, setMembers] = useState(null);
   const [input, setInput] = useState('');
@@ -661,60 +667,44 @@ export default function DiscussionRoom({ roomId, active = true }) {
 
   return shell(
     <div className="flex flex-col h-full min-h-0 min-w-0 bg-white">
-      {/* ── channel header ── */}
-      <header className="flex-shrink-0 h-14 px-3 sm:px-4 flex items-center gap-3 border-b border-gray-200/70 bg-white/90 z-30">
-        {!desktop && (
-          <a href="/discussions" data-lexum className="p-1.5 -ml-1 rounded-lg text-gray-500 hover:bg-gray-100 transition-colors" aria-label="Back">
-            <NavIcons.ArrowLeft className="w-5 h-5" />
-          </a>
-        )}
-        <HashIcon className="w-5 h-5 text-gray-400 shrink-0" />
-        <h2 className="font-bold text-gray-900 text-sm truncate shrink-0 max-w-[45%]">{room.title}</h2>
-        <div className="hidden md:block w-px h-5 bg-gray-200 shrink-0" />
-        <p className="hidden md:block text-xs text-gray-400 truncate flex-1 min-w-0">{topic}</p>
-        <div className="flex-1 md:hidden" />
-        <div className="flex items-center gap-1 shrink-0">
-          <span className="hidden md:block text-[11px] font-semibold text-gray-400 mr-1">
-            {isLive ? <span className="text-brand-600">{room.participant_count || 0} here</span> : `ended · ${formatDuration(room.duration_seconds || 0)}`}
-          </span>
-          <button onClick={() => pinnedMsg && jumpToMessage(pinnedMsg.id)} title="Pinned message"
-            className={`hidden md:block p-2 rounded-lg transition-colors ${pinnedMsg ? 'text-yellow-500 hover:bg-yellow-50' : 'text-gray-400 hover:bg-gray-100'}`}>
-            <PinIcon className="w-[18px] h-[18px]" />
+      {/* ── editorial Gist header ── */}
+      <header className="flex-shrink-0 h-14 px-3 sm:px-5 flex items-center gap-3 border-b border-gray-200 bg-white z-30">
+        <a href="/discussions" data-lexum className="inline-flex items-center gap-1.5 px-2 py-1.5 -ml-1 rounded-lg text-xs font-semibold text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-colors">
+          <NavIcons.ArrowLeft className="w-4 h-4" />
+          <span className="hidden sm:inline">Gists</span>
+        </a>
+        <div className="w-px h-4 bg-gray-200 shrink-0" />
+        <h2 className="font-bold text-gray-900 text-sm truncate flex-1 min-w-0">{room.title}</h2>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setBookmarked(toggleGistBookmark(room.id))}
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${bookmarked ? 'bg-brand-50 border-brand-200 text-brand-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'}`}
+          >
+            {bookmarked ? 'Saved' : 'Save'}
           </button>
-          <button onClick={() => (wide ? setShowMembers(v => !v) : setPanelOpen(true))} title="About &amp; members"
-            className={`p-2 rounded-lg transition-colors ${wide && showMembers ? 'text-gray-700 bg-gray-100' : 'text-gray-400 hover:bg-gray-100'}`}>
-            <MembersIcon className="w-[18px] h-[18px]" />
+          <button
+            type="button"
+            onClick={() => openShare({ type: 'link', title: room.title, url: window.location.href })}
+            className="hidden sm:inline-flex px-2.5 py-1.5 rounded-lg border border-gray-200 bg-white text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors"
+          >
+            Share
           </button>
         </div>
         <div className="relative shrink-0" ref={menuRef}>
-          <button onClick={() => setShowMenu(v => !v)} className="p-2 rounded-lg hover:bg-gray-100 text-gray-400 transition-colors" aria-label="Room menu">
+          <button onClick={() => setShowMenu(v => !v)} className="p-2 rounded-lg hover:bg-gray-100 text-gray-400 transition-colors" aria-label="Gist menu">
             <NavIcons.Dots className="w-5 h-5" />
           </button>
           {showMenu && (
-            <div className="absolute right-0 top-full mt-1 bg-white rounded-lg shadow-xl border border-gray-100 py-1 z-50 w-52">
-              <button onClick={() => { setShowMenu(false); navigator.clipboard.writeText(`https://textmob.web.app/discussions/${room.id}`); }} className="w-full text-left px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-3 transition-colors">
+            <div className="absolute right-0 top-full mt-1 bg-white rounded-lg border border-gray-200 py-1 z-50 w-48">
+              <button onClick={() => { setShowMenu(false); navigator.clipboard?.writeText(window.location.href).catch(() => {}); }} className="w-full text-left px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 flex items-center gap-2.5 transition-colors">
                 <NavIcons.Link className="w-4 h-4" /> Copy link
               </button>
-              {isLive && isHost && (
-                <>
-                  <button onClick={() => { setShowMenu(false); setShowHostPanel(true); }} className="w-full text-left px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-3 transition-colors">
-                    <NavIcons.Cog className="w-4 h-4" /> Settings
-                  </button>
-                  <button onClick={() => { setShowMenu(false); handleEndRoom(); }} className="w-full text-left px-4 py-2.5 text-sm font-medium text-red-500 hover:bg-red-50 flex items-center gap-3 transition-colors">
-                    <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M5.25 7.5A2.25 2.25 0 017.5 5.25h9a2.25 2.25 0 012.25 2.25v9a2.25 2.25 0 01-2.25 2.25h-9a2.25 2.25 0 01-2.25-2.25v-9z" /></svg>
-                    End Room
-                  </button>
-                </>
-              )}
-              {!isLive && isHost && (
-                <button onClick={() => { setShowMenu(false); handleDeleteRoom(); }} className="w-full text-left px-4 py-2.5 text-sm font-medium text-red-500 hover:bg-red-50 flex items-center gap-3 transition-colors">
-                  <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" /></svg>
-                  Delete
+              {isHost && (
+                <button onClick={() => { setShowMenu(false); handleDeleteRoom(); }} className="w-full text-left px-4 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 flex items-center gap-2.5 transition-colors">
+                  <TrashIcon className="w-4 h-4" /> Delete Gist
                 </button>
               )}
-              <button onClick={() => { setShowMenu(false); window.Lexum?.navigate('/discussions'); }} className="w-full text-left px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 flex items-center gap-3 transition-colors">
-                <NavIcons.ArrowRightOnRect className="w-4 h-4" /> Leave
-              </button>
             </div>
           )}
         </div>
@@ -749,17 +739,84 @@ export default function DiscussionRoom({ roomId, active = true }) {
               </div>
             )}
 
-            {/* Discord-style channel welcome */}
+            {/* Nairaland forum-style opening topic article */}
             {!hasMore && (
-              <div className="px-4 pb-5 pt-1 mb-1">
-                <div className="w-14 h-14 rounded-full bg-gray-100 border border-gray-200 flex items-center justify-center mb-3">
-                  <HashIcon className="w-7 h-7 text-gray-400" />
+              <div className="mx-4 mb-6 rounded-2xl border border-gray-200 bg-white p-4 sm:p-5">
+                {/* Gist Reading Page — Article Header & Body */}
+                <div className="flex items-center gap-2 mb-2.5 flex-wrap">
+                  <a href="/discussions" data-lexum className="text-[11px] font-bold text-gray-500 hover:text-brand-600">Gists</a>
+                  <span className="text-gray-300 text-xs">/</span>
+                  <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-100">
+                    {(CATEGORY_META[(room.category || 'general').toLowerCase()]?.label) || room.category || 'General'}
+                  </span>
+                  <span className="text-gray-300 text-xs">·</span>
+                  <span className="text-xs text-gray-500 font-medium">{timeAgo(room.created_at)}</span>
+                  <span className="text-gray-300 text-xs">·</span>
+                  <span className="text-xs text-gray-500 font-medium">{estimateReadTime(room.description)}</span>
                 </div>
-                <h3 className="text-xl font-black text-gray-900" style={{ fontFamily: 'var(--font-display)' }}>Welcome to {room.title}!</h3>
-                <p className="text-sm text-gray-500 mt-1 leading-snug">
-                  This is the start of the <span className="font-semibold text-gray-700">{room.title}</span> discussion, hosted by{' '}
-                  <button onClick={() => jumpToUser(room.host_username)} className="text-brand-600 font-semibold hover:underline">@{room.host_username}</button>.
-                </p>
+
+                <h1 className="text-xl sm:text-2xl font-black text-gray-900 leading-snug tracking-tight mb-3">
+                  {room.title}
+                </h1>
+
+                {/* Creator card */}
+                <div className="flex items-center gap-2.5 pb-3 mb-3 border-b border-gray-100">
+                  <button onClick={() => jumpToUser(room.host_username)} className="shrink-0">
+                    <img
+                      src={(meta[room.host_username] && meta[room.host_username].pic) || DEFAULT_PIC}
+                      alt=""
+                      className="w-9 h-9 rounded-full object-cover border border-gray-200"
+                    />
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <button onClick={() => jumpToUser(room.host_username)} className="text-xs font-bold text-gray-900 hover:underline truncate">
+                        @{room.host_username}
+                      </button>
+                      {!!(meta[room.host_username] && meta[room.host_username].verified) && (
+                        <VerifiedBadge className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span className="text-[9px] font-bold text-brand-600 bg-brand-50 border border-brand-100 rounded px-1.5 py-0.5">AUTHOR</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* The Topic Article */}
+                <div className="text-xs sm:text-sm text-gray-800 leading-relaxed space-y-2 select-text">
+                  {room.description ? (
+                    <div
+                      className="prose markdown max-w-none text-xs sm:text-sm leading-relaxed text-gray-800 break-words"
+                      dangerouslySetInnerHTML={{ __html: sanitizeHTML(renderMarkdown(room.description)) }}
+                    />
+                  ) : (
+                    <p className="text-gray-400 italic">No opening article provided. Join the discussion below!</p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between mt-4 pt-3 border-t border-gray-100 text-xs text-gray-500 flex-wrap gap-2">
+                  <span className="font-bold text-gray-800">
+                    Replies ({messages.filter(m => m.message_type !== 'system').length})
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const saved = toggleGistBookmark(room.id);
+                        setBookmarked(saved);
+                      }}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-semibold transition-colors ${bookmarked ? 'bg-brand-50 border-brand-200 text-brand-700' : 'bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100'}`}
+                    >
+                      {bookmarked ? 'Saved' : 'Save'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openShare({ type: 'link', title: room.title, url: window.location.href })}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 bg-gray-50 text-xs font-semibold text-gray-600 hover:bg-gray-100"
+                    >
+                      Share
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -932,24 +989,25 @@ export default function DiscussionRoom({ roomId, active = true }) {
         </div>
       )}
 
-      {/* about + members drawer for widths where the side panel is hidden */}
-      {panelOpen && !wide && (
-        <div className="fixed inset-0 z-[998] flex bg-black/40" onClick={() => setPanelOpen(false)}>
-          <div onClick={e => e.stopPropagation()}
-            className="ml-auto w-80 max-w-[86vw] h-full bg-gray-50/95 overflow-y-auto scrollbar-thin shadow-2xl">
-            <div className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 bg-white/95 border-b border-gray-200/60">
-              <p className="text-sm font-bold text-gray-900">About &amp; members</p>
-              <button onClick={() => setPanelOpen(false)} className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors" aria-label="Close">
-                <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2"><path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" /></svg>
-              </button>
-            </div>
-            <MembersContent room={room} members={members} speakers={speakers} meta={meta} />
-          </div>
-        </div>
-      )}
     </div>,
-    showMembers && wide
-      ? <MembersPanel room={room} members={members} speakers={speakers} meta={meta} />
-      : null
+    wide && room?.description ? (() => {
+      const headings = String(room.description)
+        .split(/\r?\n/)
+        .filter(l => /^#{1,3}\s+/.test(l))
+        .map(l => l.replace(/^#{1,3}\s+/, '').trim())
+        .filter(Boolean)
+        .slice(0, 10);
+      if (!headings.length) return null;
+      return (
+        <aside className="hidden xl:flex w-72 flex-col shrink-0 border-l border-gray-200 bg-white p-5 overflow-y-auto">
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-gray-400 mb-3">On this page</p>
+          <ul className="space-y-2 text-xs text-gray-600">
+            {headings.map((h, i) => (
+              <li key={i} className="truncate font-medium hover:text-brand-600 transition-colors">{h}</li>
+            ))}
+          </ul>
+        </aside>
+      );
+    })() : null
   );
 }

@@ -230,4 +230,5 @@ const s = StyleSheet.create({
     marginTop: 2,
   },
   timeText: { fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  errorText: { fontSize: 11, fontWeight: '600', marginTop: 2 },
 });

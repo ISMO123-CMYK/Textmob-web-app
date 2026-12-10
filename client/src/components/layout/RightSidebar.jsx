@@ -1,10 +1,10 @@
-import TrendingTopics from './TrendingTopics';
+import LoudaStoriesBar from './LoudaStoriesBar';
 import SuggestedUsers from './SuggestedUsers';
 
 export default function RightSidebar() {
   return (
     <div className="flex flex-col">
-      <TrendingTopics />
+      <LoudaStoriesBar />
       <SuggestedUsers />
     </div>
   );

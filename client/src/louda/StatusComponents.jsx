@@ -4,6 +4,18 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { API_BASE_URL as TEXMOB_API_URL } from '../config/api';
 import { getTextmobUser } from '../bridge/connector.js';
 
+const DEFAULT_LOUDA_API = (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))
+  ? 'http://localhost:3000'
+  : 'https://louda-back-end.onrender.com';
+
+const DEFAULT_ICONS = {
+  x: <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>,
+  arrowLeft: <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>,
+  plus: <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>,
+  trash: <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>,
+  camera: <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" /><circle cx="12" cy="13" r="4" /></svg>,
+};
+
 // --- Link Preview Component ---
 export const LinkPreview = memo(({ url, API_BASE_URL }) => {
   const [preview, setPreview] = useState(null);
@@ -66,7 +78,8 @@ export const StatusRing = ({ statuses, currentUserId, size = 56 }) => {
 };
 
 // --- Status Tab Component ---
-export const StatusTab = memo(({ user, contacts, statuses, Icons, onOpenCreator, onOpenViewer, onOpenCamera }) => {
+export const StatusTab = memo(({ user = {}, contacts = [], statuses = [], Icons = DEFAULT_ICONS, onOpenCreator, onOpenViewer, onOpenCamera }) => {
+  Icons = { ...DEFAULT_ICONS, ...(Icons || {}) };
   const [showMyList, setShowMyList] = useState(false);
   const myStatuses = statuses.filter(s => s.user_id === user.id);
   const contactStatuses = statuses.filter(s => s.user_id !== user.id);
@@ -219,7 +232,8 @@ export const StatusTab = memo(({ user, contacts, statuses, Icons, onOpenCreator,
 });
 
 // --- Status Creator Component ---
-export const StatusCreator = memo(({ user, API_BASE_URL, Icons, onClose, initialMedia, onStatusPosted, contacts = [] }) => {
+export const StatusCreator = memo(({ user = {}, API_BASE_URL = DEFAULT_LOUDA_API, Icons = DEFAULT_ICONS, onClose, initialMedia, onStatusPosted, onCreated, contacts = [] }) => {
+  Icons = { ...DEFAULT_ICONS, ...(Icons || {}) };
   const [text, setText] = useState('');
   const [bgColors] = useState(['#FF5722', '#673AB7', '#009688', '#1976D2', '#795548', '#455A64', '#000000', '#E91E63', '#9C27B0', '#2E7D32', '#E64A19', '#374151']);
   const [bgIndex, setBgIndex] = useState(0);
@@ -302,9 +316,17 @@ export const StatusCreator = memo(({ user, API_BASE_URL, Icons, onClose, initial
   const searchMusic = async () => {
   if (!musicQuery.trim()) return;
   try {
+  const apiRes = await fetch(`${TEXMOB_API_URL}/api/music/search?q=${encodeURIComponent(musicQuery)}`);
+  if (apiRes.ok) {
+    const apiData = await apiRes.json();
+    if (Array.isArray(apiData.results) && apiData.results.length > 0) {
+      setMusicResults(apiData.results);
+      return;
+    }
+  }
   const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(musicQuery)}&entity=song&limit=15`);
   const data = await res.json();
-  const mapped = data.results.map(r => ({
+  const mapped = (data.results || []).map(r => ({
   id: r.trackId,
   name: r.trackName,
   artist_name: r.artistName,
@@ -394,6 +416,7 @@ export const StatusCreator = memo(({ user, API_BASE_URL, Icons, onClose, initial
   } catch { /* notify is best-effort */ }
 
   if (onStatusPosted) onStatusPosted();
+  if (onCreated) onCreated();
   onClose();
   } catch (err) {
   console.error('Failed to post status', err);
@@ -523,7 +546,8 @@ export const StatusCreator = memo(({ user, API_BASE_URL, Icons, onClose, initial
 });
 
 // --- Status Viewer Component ---
-export const StatusViewer = memo(({ user, statuses, targetUserId, contacts, onClose, API_BASE_URL, Icons, onReply, socket }) => {
+export const StatusViewer = memo(({ user = {}, statuses = [], targetUserId, contacts = [], onClose, API_BASE_URL = DEFAULT_LOUDA_API, Icons = DEFAULT_ICONS, onReply, socket }) => {
+  Icons = { ...DEFAULT_ICONS, ...(Icons || {}) };
   const myStatuses = statuses.filter(s => s.user_id === user.id);
   const contactStatuses = statuses.filter(s => s.user_id !== user.id);
   const groupedContacts = contacts.map(c => {

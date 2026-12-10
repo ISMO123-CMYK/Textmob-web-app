@@ -8,7 +8,7 @@ function SuggestedUserItem({ username, fullname, profile_pic, mutuals }) {
   const profile = useProfileCache(username);
   return (
     <div
-      className="flex items-center gap-2 py-2 rounded-lg hover:bg-gray-50 transition-colors cursor-pointer px-2 -mx-2"
+      className="flex items-center gap-2 py-2 rounded-2xl hover:bg-gray-100/80 dark:hover:bg-white/10 transition-colors cursor-pointer px-2 -mx-2"
       onClick={() => window.Lexum?.navigate(`/@${username}`)}
     >
       <img
@@ -19,10 +19,10 @@ function SuggestedUserItem({ username, fullname, profile_pic, mutuals }) {
       />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1">
-          <p className="text-sm font-semibold text-gray-900 truncate leading-snug">{profile.fullname || fullname}</p>
-          {profile.verified === true && <VerifiedBadge className="w-3 h-3" />}
+          <p className="text-sm font-semibold text-gray-900 dark:text-slate-100 truncate leading-snug">{profile.fullname || fullname}</p>
+          {profile.verified === true && <VerifiedBadge className="w-3.5 h-3.5" />}
         </div>
-        <p className="text-xs text-gray-400 truncate">@{username}</p>
+        <p className="text-xs text-gray-400 dark:text-slate-400 truncate">@{username}</p>
         {mutuals > 0 && (
           <p className="text-[11px] text-gray-400">
             {mutuals} mutual{mutuals > 1 ? 's' : ''}

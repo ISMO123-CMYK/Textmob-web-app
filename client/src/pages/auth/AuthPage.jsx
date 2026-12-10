@@ -72,7 +72,7 @@ export default function AuthPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4 lg:p-8">
+    <div className="min-h-screen tm-canvas flex items-center justify-center p-4 lg:p-8">
       <div className="w-full max-w-5xl flex items-center gap-12">
         <AuthSideBranding />
         {view === 'login' && <SavedAccountsSidebar accounts={savedAccounts} onLogin={autoLogin} onRemove={removeAccount} />}
@@ -80,13 +80,12 @@ export default function AuthPage() {
         <div className="w-full max-w-sm flex-shrink-0">
           {/* Mobile logo */}
           <div className="lg:hidden flex items-center gap-2 mb-6">
-            <span className="text-2xl font-black tracking-tighter text-brand-600 leading-none">
-              t<span className="text-brand-400">..</span>
+            <span className="text-2xl font-black tracking-tight select-none leading-none" style={{ color: 'dodgerblue' }}>
+              textmob
             </span>
-            <span className="text-sm font-bold text-gray-400">Textmob</span>
           </div>
 
-          <div className="bg-white border border-gray-100 rounded-lg p-6">
+          <div className="tm-glass-card rounded-3xl p-6">
             <div className="h-1 w-8 bg-brand-600 rounded-full mb-5" />
             {view === 'login' && (
               <LoginForm

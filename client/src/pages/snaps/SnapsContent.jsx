@@ -1,10 +1,14 @@
 import { DEFAULT_AVATAR } from '../../utils/defaultAvatar.js';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
+import { Disc3, Play, Pause, Volume2, VolumeX, Maximize2, ChevronUp, ChevronDown, MoreHorizontal, Plus, X, Bookmark, Link2, Share2, Gift, Download, EyeOff, Flag } from 'lucide-react';
 import { apiFetch, API_BASE_URL } from '../../config/api';
 import { cn } from '../../utils/classNames';
 import Lexum from '../../router/LexumRouter';
+import { openShare } from '../../components/ui/ShareModal';
 import { VerifiedBadge } from '../../components/ui/VerifiedBadge';
+import FollowButton from '../../components/ui/FollowButton';
+import { recognizeSnapMusic } from '../../utils/musicRecognizer';
 import RichText from '../../components/ui/RichText';
 import GiftCoinsModal from '../../components/ui/GiftCoinsModal';
 import StickerPicker from '../../components/ui/StickerPicker';
@@ -301,94 +305,6 @@ function useMentions(value, inputRef) {
  queryInfo,
  setQueryInfo
  };
-}
-
-// Follow Button Component
-function FollowButton({ targetUsername, currentUsername, onUpdate }) {
- let [status, setStatus] = useState('loading');
- let [profileType, setProfileType] = useState('individual');
- let [loadingAction, setLoadingAction] = useState(false);
-
- useEffect(() => {
- if (!targetUsername || !currentUsername) {
- return;
- }
- let active = true;
- setStatus('loading');
- apiFetch(`/follow-status?from=${encodeURIComponent(currentUsername)}&to=${encodeURIComponent(targetUsername)}`)
- .then(res => res.json())
- .then(data => {
- if (active) {
- setStatus(data.status || 'not_friended');
- setProfileType((data.profileType || 'individual').toLowerCase());
- }
- })
- .catch(() => active && setStatus('not_friended'));
- return () => {
- active = false;
- };
- }, [targetUsername, currentUsername]);
-
- async function handleToggle() {
- if (!loadingAction && status !== 'loading') {
- setLoadingAction(true);
- try {
- let isOrg = profileType !== 'individual';
- let endpoint = isOrg ? '/follow' : '/friend';
- let action = isOrg
- ? status === 'following' ? 'unfollow' : 'follow'
- : status === 'friended' ? 'unfriend' : 'friend';
- let res = await apiFetch(endpoint, {
- method: 'POST',
- headers: {
- 'Content-Type': 'application/json'
- },
- body: JSON.stringify({
- username: targetUsername,
- currentUsername: currentUsername,
- action: action
- })
- });
- let data = await res.json();
- if (!res.ok) {
- throw Error(data.error || 'Failed');
- }
- setStatus(data.status);
- onUpdate?.(data.status);
- } catch (err) {
- console.error('FollowButton:', err);
- } finally {
- setLoadingAction(false);
- }
- }
- }
-
- let label = status === 'loading'
- ? '…'
- : status === 'friended'
- ? 'Friends'
- : status === 'following'
- ? 'Following'
- : status === 'not_following'
- ? 'Follow'
- : 'Add Friend';
-
- return (
- <button
- onClick={handleToggle}
- disabled={loadingAction || status === 'loading'}
- className={cn(
- "text-xs font-bold px-3 py-1.5 rounded-full transition-colors active:scale-95",
- loadingAction || status === 'loading'
- ? "bg-gray-100 text-gray-400 cursor-wait"
- : status === 'friended' || status === 'following'
- ? "bg-gray-100 text-gray-700 "
- : "bg-brand-600 text-white hover:bg-brand-700"
- )}
- >
- {loadingAction ? 'Wait...' : label}
- </button>
- );
 }
 
 // Upload Snap Modal Component
@@ -1144,7 +1060,7 @@ export function SnapPlayer({ snap, username, isActive, onLike, onProfileClick })
 }
 
 // Individual Snap Item Player
-function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComments, onGift, isFeed }) {
+function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComments, onGift, onNegativeSignal, isFeed }) {
  let videoRef = useRef(null);
  let containerRef = useRef(null);
  let [currentSnap, setCurrentSnap] = useState(snap);
@@ -1159,6 +1075,46 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
  let tapTimer = useRef(null);
  let tapCount = useRef(0);
  let pauseTimer = useRef(null);
+ let [musicScanning, setMusicScanning] = useState(false);
+ let [recognizedMusic, setRecognizedMusic] = useState(null);
+ let musicAttemptedRef = useRef(false);
+ let [menuOpen, setMenuOpen] = useState(false);
+
+ useEffect(() => {
+   setRecognizedMusic(null);
+   setMusicScanning(false);
+   setMenuOpen(false);
+   musicAttemptedRef.current = false;
+ }, [currentSnap?.id]);
+
+ useEffect(() => {
+   if (!isActive) setMenuOpen(false);
+ }, [isActive]);
+
+ // Background music detection — listens automatically while a snap is active.
+ useEffect(() => {
+   if (isFeed || !isActive || !currentSnap?.id || !currentSnap?.video) return;
+   let cancelled = false;
+   let timer = setTimeout(async () => {
+     if (cancelled || musicAttemptedRef.current) return;
+     musicAttemptedRef.current = true;
+     setMusicScanning(true);
+     try {
+       const res = await recognizeSnapMusic(videoRef.current, currentSnap);
+       if (!cancelled && res?.match) {
+         setRecognizedMusic({ ...res.match, measured: res.measured });
+       }
+     } catch {
+       // Silent — recognition is a background nicety, never blocks playback.
+     } finally {
+       if (!cancelled) setMusicScanning(false);
+     }
+   }, 1400);
+   return () => {
+     cancelled = true;
+     clearTimeout(timer);
+   };
+ }, [isActive, isFeed, currentSnap?.id]);
 
  let isLiked = (currentSnap?.likes || []).includes(username);
  let profileInfo = Nn(currentSnap?.username);
@@ -1313,20 +1269,33 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
 
  async function handleShareClick() {
  let url = window.location.origin + '/snaps/' + (currentSnap?.id || '');
- try {
- if (navigator?.share) {
- await navigator.share({
- title: 'Check this snap',
- url: url
+ openShare({
+  type: currentSnap?.video ? 'video' : 'link',
+  title: currentSnap?.caption || 'Check this snap on Textmob',
+  url,
+  mediaUrl: currentSnap?.video || undefined,
  });
- } else {
- await navigator.clipboard?.writeText(url);
  }
+
+ function toggleSaveSnap(e) {
+ e?.stopPropagation?.();
+ if (!username) { window.showAuthPrompt?.('Log in to save snaps'); return; }
+ try {
+ let saved = [];
+ try { saved = JSON.parse(localStorage.getItem('textmob_saved_posts') || '[]'); } catch {}
+ if (!Array.isArray(saved)) saved = [];
+ const idStr = String(currentSnap?.id);
+ const idx = saved.indexOf(idStr);
+ if (idx >= 0) saved.splice(idx, 1);
+ else saved.push(idStr);
+ localStorage.setItem('textmob_saved_posts', JSON.stringify(saved));
+ setIsSavedSnap(idx < 0);
+ window.dispatchEvent(new CustomEvent('saved-posts-changed', { detail: { id: idStr, saved: idx < 0 } }));
  } catch {}
  }
 
  return (
- <div ref={containerRef} className="relative w-full h-full bg-black select-none">
+ <div ref={containerRef} className="relative w-full h-full bg-slate-950 select-none">
  <video
  ref={videoRef}
  poster={currentSnap?.poster || currentSnap?.thumbnail || ''}
@@ -1338,7 +1307,59 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
  onClick={handleVideoClick}
  aria-label={`Snap by ${currentSnap?.username}`}
  />
- <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />
+ <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/60 pointer-events-none" />
+
+ {/* Top Overlay inside Snap Card (matches reference photo: avatar + name + verified + time | Follow + ⋯) */}
+ <div className="absolute inset-x-0 top-0 z-20 p-3.5 flex items-center justify-between gap-2" onClick={e => e.stopPropagation()}>
+ <button
+ onClick={() => onProfileClick?.(currentSnap?.username)}
+ className="flex items-center gap-2 min-w-0 text-left"
+ >
+ {profileInfo?.profile_pic ? (
+ <img
+ src={profileInfo.profile_pic}
+ alt={currentSnap?.username}
+ className="w-8 h-8 rounded-full object-cover border border-white/75 shrink-0"
+ />
+ ) : (
+ <div
+ className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-extrabold text-white border border-white/70 shrink-0"
+ style={{ background: mi(currentSnap?.username) }}
+ >
+ {(currentSnap?.username || '?').slice(0, 2).toUpperCase()}
+ </div>
+ )}
+ <div className="flex items-center gap-1 min-w-0">
+ <span className="text-[13.5px] font-bold text-white truncate">
+ {profileInfo?.fullname || currentSnap?.username}
+ </span>
+ {(currentSnap?.verified === true || profileInfo?.verified === true) && (
+ <VerifiedBadge className="w-3.5 h-3.5" />
+ )}
+ {currentSnap?.created_at && (
+ <span className="text-[11px] text-white/75 whitespace-nowrap">
+ · {fi(new Date(currentSnap.created_at).getTime())}
+ </span>
+ )}
+ </div>
+ </button>
+
+ <div className="flex items-center gap-1.5 shrink-0">
+ {username !== currentSnap?.username && (
+ <div className="scale-90 origin-right">
+ <FollowButton targetUsername={currentSnap?.username} currentUsername={username} onUpdate={() => {}} />
+ </div>
+ )}
+ <button
+ onClick={() => setMenuOpen(true)}
+ className="w-8 h-8 rounded-full bg-black/35 backdrop-blur-md text-white/90 hover:bg-black/55 flex items-center justify-center transition tm-no-shadow"
+ aria-label="Snap options"
+ >
+ <MoreHorizontal className="w-4 h-4" />
+ </button>
+ </div>
+ </div>
+
  {hearts.map(h => (
  <div
  className="absolute pointer-events-none snap-heart"
@@ -1360,187 +1381,89 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
  ))}
  {showPauseIc && (
  <div className="absolute inset-0 flex items-center justify-center pointer-events-none snap-pause-ic">
- <div
- style={{
- width: 64,
- height: 64,
- borderRadius: '50%',
- background: 'rgba(0,0,0,.5)',
- display: 'flex',
- alignItems: 'center',
- justifyContent: 'center'
- }}
- >
- <svg viewBox="0 0 24 24" style={{ width: 28, height: 28, fill: '#fff' }}>
- <rect x="6" y="4" width="4" height="16" rx="1" />
- <rect x="14" y="4" width="4" height="16" rx="1" />
- </svg>
+ <div className="w-16 h-16 rounded-full bg-black/45 backdrop-blur-md flex items-center justify-center text-white">
+ <Pause className="w-7 h-7 fill-white" />
  </div>
  </div>
  )}
  {!isPlaying && !showPauseIc && (
  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
- <div
- style={{
- width: 64,
- height: 64,
- borderRadius: '50%',
- background: 'rgba(0,0,0,.5)',
- display: 'flex',
- alignItems: 'center',
- justifyContent: 'center'
- }}
- >
- <svg
- viewBox="0 0 24 24"
- style={{
- width: 28,
- height: 28,
- fill: '#fff',
- marginLeft: 3
- }}
- >
- <path d="M8 5v14l11-7z" />
- </svg>
+ <div className="w-16 h-16 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center text-white">
+ <Play className="w-8 h-8 fill-white ml-0.5" />
  </div>
  </div>
  )}
- <button
- onClick={e => {
- e.stopPropagation();
- setIsMuted(m => !m);
- }}
- className="absolute top-4 right-4 z-20"
- style={{
- width: 38,
- height: 38,
- borderRadius: '50%',
- background: 'rgba(0,0,0,.35)',
- display: 'flex',
- alignItems: 'center',
- justifyContent: 'center',
- border: 'none',
- cursor: 'pointer'
- }}
- aria-label={isMuted ? 'Unmute' : 'Mute'}
- >
- {isMuted ? (
- <svg
- viewBox="0 0 24 24"
- style={{
- width: 18,
- height: 18,
- fill: 'none',
- stroke: '#fff',
- strokeWidth: 2
- }}
- >
- <path strokeLinecap="round" strokeLinejoin="round" d="M17.25 9.75L19.5 12m0 0l2.25 2.25M19.5 12l2.25-2.25M19.5 12l-2.25 2.25m-10.5-6l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" />
- </svg>
- ) : (
- <svg
- viewBox="0 0 24 24"
- style={{
- width: 18,
- height: 18,
- fill: 'none',
- stroke: '#fff',
- strokeWidth: 2
- }}
- >
- <path strokeLinecap="round" strokeLinejoin="round" d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" />
- </svg>
- )}
- </button>
+
+ {/* Bottom-left Author Name + Caption + Recognized Track Pill */}
  <div
  className="absolute z-20 pointer-events-none"
  style={{
- bottom: 80,
+ bottom: 44,
  left: 16,
  right: 72
  }}
  >
- <div className="flex items-center gap-3 mb-3 pointer-events-auto cursor-pointer">
- {profileInfo?.profile_pic ? (
- <img
- src={profileInfo.profile_pic}
- alt={currentSnap?.username}
- style={{
- width: 40,
- height: 40,
- borderRadius: '50%',
- objectFit: 'cover',
- border: '2px solid rgba(255,255,255,.9)',
- flexShrink: 0
- }}
- />
- ) : (
- <div
- style={{
- width: 40,
- height: 40,
- borderRadius: '50%',
- background: mi(currentSnap?.username),
- flexShrink: 0,
- display: 'flex',
- alignItems: 'center',
- justifyContent: 'center',
- fontSize: 14,
- fontWeight: 800,
- color: '#fff',
- border: '2px solid rgba(255,255,255,.7)'
- }}
- >
- {(currentSnap?.username || '?').slice(0, 2).toUpperCase()}
- </div>
- )}
- <div className="flex-1 min-w-0" onClick={e => { e.stopPropagation(); onProfileClick?.(currentSnap?.username); }}>
- <div
- style={{
- color: '#fff',
- fontSize: 15,
- fontWeight: 700,
- lineHeight: 1.3,
- textShadow: '0 1px 2px rgba(0,0,0,.5)',
- display: 'flex',
- alignItems: 'center',
- gap: 4
- }}
- >
+ <div className="flex items-center gap-1.5 mb-1 pointer-events-auto cursor-pointer" onClick={e => { e.stopPropagation(); onProfileClick?.(currentSnap?.username); }}>
+ <span className="text-[14px] font-bold text-white truncate">
  {profileInfo?.fullname || currentSnap?.username}
+ </span>
  {(currentSnap?.verified === true || profileInfo?.verified === true) && (
- <div className="flex-shrink-0 flex items-center justify-center p-0.5 rounded-full bg-brand-500/20 ml-1">
- <VerifiedBadge className="w-3.5 h-3.5 text-brand-400" />
- </div>
+ <VerifiedBadge className="w-3.5 h-3.5" />
  )}
  {(currentSnap?.boost_score || 0) > 0 && (
- <span style={{ fontSize: 9, fontWeight: 800, color: '#f59e0b', background: 'rgba(245,158,11,.15)', padding: '1px 6px', borderRadius: 10, marginLeft: 4, letterSpacing: '0.5px' }}>BOOSTED</span>
+ <span className="text-[9px] font-extrabold text-amber-400 bg-amber-500/20 px-1.5 py-0.5 rounded-full ml-1">BOOSTED</span>
  )}
  </div>
- <p
- style={{
- color: 'rgba(255,255,255,.55)',
- fontSize: 12,
- lineHeight: 1.3,
- fontWeight: 500
- }}
- >
- @{currentSnap?.username}
+ {currentSnap?.text && (
+ <div className="pointer-events-auto">
+ <SnapText text={currentSnap.text} />
+ </div>
+ )}
+ {(musicScanning || recognizedMusic) && (
+ <div className="snap-music-pill mt-2 pointer-events-auto inline-flex items-center gap-2.5 max-w-full bg-white/10 backdrop-blur-xl border border-white/20 rounded-2xl px-2.5 py-2 relative overflow-hidden">
+ <div className="absolute inset-0 bg-gradient-to-r from-fuchsia-500/25 via-sky-400/10 to-emerald-400/25 pointer-events-none" />
+ {recognizedMusic?.artwork ? (
+ <img src={recognizedMusic.artwork} alt="" className="relative w-8 h-8 rounded-full object-cover ring-2 ring-white/40 shrink-0" />
+ ) : (
+ <div className="relative w-8 h-8 rounded-full bg-black/40 ring-1 ring-white/20 flex items-center justify-center shrink-0">
+ <Disc3 className="w-4 h-4 text-brand-300 snap-disc-spin" />
+ </div>
+ )}
+ <div className="relative min-w-0 flex-1">
+ <p className="text-[12px] font-extrabold text-white truncate leading-tight tracking-tight">
+ {recognizedMusic ? recognizedMusic.name : 'Listening for music…'}
+ </p>
+ <p className="text-[10px] text-white/70 truncate leading-tight mt-0.5">
+ {recognizedMusic
+ ? `${recognizedMusic.artist_name || 'Unknown artist'}${recognizedMusic.measured?.bpm ? ` · ${recognizedMusic.measured.bpm} BPM` : ''}`
+ : 'Auto-detecting in the background'}
  </p>
  </div>
- <FollowButton
- targetUsername={currentSnap?.username}
- currentUsername={localStorage.currentUser}
- onUpdate={() => {}}
- />
+ <div className="relative flex items-end gap-[2px] h-3.5 shrink-0 mr-0.5">
+ <span className="snap-eq-bar" style={{ animationDelay: '0ms' }} />
+ <span className="snap-eq-bar" style={{ animationDelay: '140ms' }} />
+ <span className="snap-eq-bar" style={{ animationDelay: '280ms' }} />
+ <span className="snap-eq-bar" style={{ animationDelay: '420ms' }} />
  </div>
- {currentSnap?.text && <SnapText text={currentSnap.text} />}
+ {recognizedMusic && (
+ <button
+ onClick={(e) => { e.stopPropagation(); setRecognizedMusic(null); }}
+ className="relative p-1 -mr-0.5 rounded-full text-white/50 hover:text-white transition shrink-0"
+ aria-label="Dismiss track"
+ >
+ <X className="w-3 h-3" />
+ </button>
+ )}
  </div>
+ )}
+ </div>
+
+ {/* Right-side vertical TikTok action stack */}
  <div
- className="absolute z-20 flex flex-col items-center gap-4"
+ className="absolute z-20 flex flex-col items-center gap-3.5"
  style={{
  right: 12,
- bottom: 80
+ bottom: 52
  }}
  >
  <button
@@ -1548,15 +1471,15 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
  e.stopPropagation();
  handleSingleLikeClick();
  }}
- className="flex flex-col items-center gap-0.5"
+ className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform tm-no-shadow"
  aria-label={isLiked ? 'Unlike' : 'Like'}
  >
  <div className={likePop ? 'snap-like-pop' : ''}>
  <svg
  viewBox="0 0 24 24"
  style={{
- width: 30,
- height: 30,
+ width: 28,
+ height: 28,
  filter: 'drop-shadow(0 2px 6px rgba(0,0,0,.5))'
  }}
  fill={isLiked ? '#ef4444' : '#fff'}
@@ -1567,11 +1490,9 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
  </div>
  <span
  className={cn("text-white text-[11px] font-bold leading-none", cntPop ? 'snap-cnt-pop' : '')}
- style={{
- textShadow: '0 1px 3px rgba(0,0,0,.6)'
- }}
+ style={{ textShadow: '0 1px 3px rgba(0,0,0,.6)' }}
  >
- {(currentSnap?.likes || []).length}
+ {fmtSnapCount((currentSnap?.likes || []).length)}
  </span>
  </button>
  <button
@@ -1579,14 +1500,14 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
  e.stopPropagation();
  onOpenComments?.(currentSnap);
  }}
- className="flex flex-col items-center gap-0.5"
+ className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform tm-no-shadow"
  aria-label="Comments"
  >
  <svg
  viewBox="0 0 24 24"
  style={{
- width: 28,
- height: 28,
+ width: 27,
+ height: 27,
  fill: '#fff',
  filter: 'drop-shadow(0 2px 6px rgba(0,0,0,.5))'
  }}
@@ -1595,81 +1516,44 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
  </svg>
  <span
  className="text-white text-[11px] font-bold leading-none"
- style={{
- textShadow: '0 1px 3px rgba(0,0,0,.6)'
- }}
+ style={{ textShadow: '0 1px 3px rgba(0,0,0,.6)' }}
  >
- {(currentSnap?.comments || []).length}
+ {fmtSnapCount((currentSnap?.comments || []).length)}
  </span>
- </button>
- <button
- onClick={e => {
- e.stopPropagation();
- if (!username) { window.showAuthPrompt?.('Log in to send gifts'); return; }
- onGift?.(currentSnap);
- }}
- className="flex flex-col items-center gap-0.5"
- aria-label="Gift Mobcoins"
- >
- <svg
- viewBox="0 0 24 24"
- style={{
- width: 28,
- height: 28,
- fill: '#fff',
- filter: 'drop-shadow(0 2px 6px rgba(0,0,0,.5))'
- }}
- >
- <path d="M9.375 3a1.875 1.875 0 0 0 0 3.75h1.875v4.5H3.375A1.875 1.875 0 0 1 1.5 9.375v-.75c0-1.036.84-1.875 1.875-1.875h3.193A3.375 3.375 0 0 1 12 2.753a3.375 3.375 0 0 1 5.432 3.997h3.943c1.035 0 1.875.84 1.875 1.875v.75c0 1.036-.84 1.875-1.875 1.875H12.75v-4.5h1.875a1.875 1.875 0 1 0-1.875-1.875V6.75h-1.5V4.875C11.25 3.839 10.41 3 9.375 3ZM11.25 12.75H3v6.75a2.25 2.25 0 0 0 2.25 2.25h6v-9ZM12.75 12.75v9h6.75a2.25 2.25 0 0 0 2.25-2.25v-6.75h-9Z" />
- </svg>
  </button>
  <button
  onClick={e => {
  e.stopPropagation();
  handleShareClick();
  }}
- className="flex flex-col items-center gap-0.5"
+ className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform tm-no-shadow"
  aria-label="Share"
  >
  <svg
  viewBox="0 0 24 24"
  style={{
- width: 28,
- height: 28,
+ width: 26,
+ height: 26,
  fill: 'none',
  stroke: '#fff',
- strokeWidth: 1.8,
+ strokeWidth: 2,
  filter: 'drop-shadow(0 2px 6px rgba(0,0,0,.5))'
  }}
  >
  <path strokeLinecap="round" strokeLinejoin="round" d="M7.217 10.907a2.25 2.25 0 100 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186l9.566-5.314m-9.566 7.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-12.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z" />
  </svg>
+ <span className="text-white text-[10px] font-bold leading-none">Share</span>
  </button>
  <button
- onClick={e => {
- e.stopPropagation();
- if (!username) { window.showAuthPrompt?.('Log in to save snaps'); return; }
- try {
- let saved = [];
- try { saved = JSON.parse(localStorage.getItem('textmob_saved_posts') || '[]'); } catch {}
- if (!Array.isArray(saved)) saved = [];
- const idStr = String(currentSnap?.id);
- const idx = saved.indexOf(idStr);
- if (idx >= 0) saved.splice(idx, 1);
- else saved.push(idStr);
- localStorage.setItem('textmob_saved_posts', JSON.stringify(saved));
- setIsSavedSnap(idx < 0);
- window.dispatchEvent(new CustomEvent('saved-posts-changed', { detail: { id: idStr, saved: idx < 0 } }));
- } catch {}
- }}
- className="flex flex-col items-center gap-0.5"
+ onClick={toggleSaveSnap}
+ className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform tm-no-shadow"
  aria-label={isSavedSnap ? 'Unsave' : 'Save'}
  >
  <svg
  viewBox="0 0 24 24"
  style={{
- width: 28,
- height: 28,
+ width: 26,
+ height: 26,
  fill: isSavedSnap ? '#3ecf8e' : '#fff',
  stroke: isSavedSnap ? '#3ecf8e' : '#fff',
  strokeWidth: isSavedSnap ? 0 : 1.5,
@@ -1678,66 +1562,224 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
  >
  <path d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
  </svg>
+ <span className="text-white text-[10px] font-bold leading-none">{isSavedSnap ? 'Saved' : 'Save'}</span>
  </button>
- <div
- className="flex flex-col items-center gap-0.5 pointer-events-none"
- aria-label="Views"
+ <button
+ onClick={e => {
+ e.stopPropagation();
+ if (!username) { window.showAuthPrompt?.('Log in to send gifts'); return; }
+ onGift?.(currentSnap);
+ }}
+ className="flex flex-col items-center gap-0.5 active:scale-90 transition-transform tm-no-shadow"
+ aria-label="Gift Mobcoins"
  >
  <svg
  viewBox="0 0 24 24"
  style={{
- width: 28,
- height: 28,
- fill: 'none',
- stroke: '#fff',
- strokeWidth: 1.8,
+ width: 25,
+ height: 25,
+ fill: '#fcd34d',
  filter: 'drop-shadow(0 2px 6px rgba(0,0,0,.5))'
  }}
  >
- <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
- <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+ <path d="M9.375 3a1.875 1.875 0 0 0 0 3.75h1.875v4.5H3.375A1.875 1.875 0 0 1 1.5 9.375v-.75c0-1.036.84-1.875 1.875-1.875h3.193A3.375 3.375 0 0 1 12 2.753a3.375 3.375 0 0 1 5.432 3.997h3.943c1.035 0 1.875.84 1.875 1.875v.75c0 1.036-.84 1.875-1.875 1.875H12.75v-4.5h1.875a1.875 1.875 0 1 0-1.875-1.875V6.75h-1.5V4.875C11.25 3.839 10.41 3 9.375 3ZM11.25 12.75H3v6.75a2.25 2.25 0 0 0 2.25 2.25h6v-9ZM12.75 12.75v9h6.75a2.25 2.25 0 0 0 2.25-2.25v-6.75h-9Z" />
  </svg>
- <span
- className="text-white text-[11px] font-bold leading-none"
- style={{ textShadow: '0 1px 3px rgba(0,0,0,.6)' }}
+ </button>
+ {/* Author circular disc at bottom of stack (matches reference photo) */}
+ <button
+ onClick={e => { e.stopPropagation(); onProfileClick?.(currentSnap?.username); }}
+ className="w-8 h-8 rounded-full overflow-hidden border-2 border-white active:scale-90 transition-transform"
+ title={`@${currentSnap?.username}`}
  >
- {fmtSnapCount(currentSnap?.view_count ?? (Array.isArray(currentSnap?.views) ? currentSnap.views.length : 0))}
- </span>
+ <img src={profileInfo?.profile_pic || DEFAULT_AVATAR} alt="" className="w-full h-full object-cover" />
+ </button>
  </div>
- </div>
+
+ {/* Bottom Player Bar: Play/Pause + Scrubber + Mute + Fullscreen */}
  <div
- className="absolute pointer-events-none z-20"
- style={{
- bottom: 8,
- left: 16,
- right: 16
- }}
+ className="absolute inset-x-0 bottom-0 z-20 px-4 pb-3 pt-1 flex items-center gap-2.5 text-white"
+ onClick={e => e.stopPropagation()}
  >
+ <button onClick={togglePlayPause} className="p-0.5 hover:opacity-80 transition tm-no-shadow" aria-label={isPlaying ? 'Pause' : 'Play'}>
+ {isPlaying ? <Pause className="w-4 h-4 fill-white" /> : <Play className="w-4 h-4 fill-white" />}
+ </button>
+ <div className="flex-1 h-1 bg-white/30 rounded-full overflow-hidden">
  <div
- style={{
- height: 2,
- background: 'rgba(255,255,255,.2)',
- borderRadius: 4,
- overflow: 'hidden'
- }}
- >
- <div
- style={{
- height: '100%',
- background: '#fff',
- borderRadius: 4,
- width: `${progressPercent}%`,
- transition: 'width .1s linear'
- }}
+ className="h-full bg-white rounded-full"
+ style={{ width: `${progressPercent}%`, transition: 'width .1s linear' }}
  />
  </div>
+ <button onClick={() => setIsMuted(m => !m)} className="p-0.5 hover:opacity-80 transition tm-no-shadow" aria-label={isMuted ? 'Unmute' : 'Mute'}>
+ {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+ </button>
+ <button
+ onClick={() => {
+ const el = containerRef.current;
+ if (!el) return;
+ if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+ else el.requestFullscreen?.().catch(() => {});
+ }}
+ className="p-0.5 hover:opacity-80 transition tm-no-shadow"
+ aria-label="Fullscreen"
+ >
+ <Maximize2 className="w-3.5 h-3.5" />
+ </button>
  </div>
+
+ <SnapOptionsMenu
+ open={menuOpen}
+ onClose={() => setMenuOpen(false)}
+ snap={currentSnap}
+ profileInfo={profileInfo}
+ username={username}
+ isSaved={isSavedSnap}
+ onToggleSave={toggleSaveSnap}
+ onShare={handleShareClick}
+ onGift={() => onGift?.(currentSnap)}
+ onNegativeSignal={onNegativeSignal}
+ />
  </div>
  );
 }
 
+// Snap options menu — desktop modal, mobile bottom sheet (mirrors the feed's ⋯ menu)
+function SnapOptionsMenu({ open, onClose, snap, profileInfo, username, isSaved, onToggleSave, onShare, onGift, onNegativeSignal }) {
+ useEffect(() => {
+ if (!open) return;
+ const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
+ window.addEventListener('keydown', onKey);
+ return () => window.removeEventListener('keydown', onKey);
+ // eslint-disable-next-line react-hooks/exhaustive-deps
+ }, [open]);
+
+ if (!open || !snap) return null;
+
+ const snapUrl = `${window.location.origin}/snaps/${snap.id}`;
+ const mediaUrl = snap.video || snap.poster || snap.thumbnail;
+ const isOwn = username && snap.username === username;
+
+ async function copyLink(e) {
+ e?.stopPropagation?.();
+ try {
+ await navigator.clipboard.writeText(snapUrl);
+ window.showNotification?.({ title: 'Link copied', message: 'Snap link copied to clipboard.', type: 'success' });
+ } catch {}
+ onClose?.();
+ }
+
+ async function download(e) {
+ e?.stopPropagation?.();
+ if (!mediaUrl) return;
+ try {
+ const res = await fetch(mediaUrl);
+ const blob = await res.blob();
+ const ext = (blob.type.split('/')[1] || 'mp4').replace('quicktime', 'mov').split(';')[0];
+ const a = document.createElement('a');
+ a.href = URL.createObjectURL(blob);
+ a.download = `textmob-snap-${snap.id}.${ext}`;
+ document.body.appendChild(a);
+ a.click();
+ a.remove();
+ setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+ } catch {
+ window.open(mediaUrl, '_blank');
+ }
+ onClose?.();
+ }
+
+ function act(e, action) {
+ e?.stopPropagation?.();
+ action?.();
+ }
+
+ const items = [
+ { key: 'save', label: isSaved ? 'Unsave snap' : 'Save snap', icon: Bookmark, iconFill: isSaved, onClick: () => { onToggleSave?.(); onClose?.(); } },
+ { key: 'share', label: 'Share snap', icon: Share2, onClick: () => { onClose?.(); onShare?.(); } },
+ { key: 'copy', label: 'Copy link', icon: Link2, onClick: copyLink },
+ ...(mediaUrl ? [{ key: 'download', label: 'Download', icon: Download, onClick: download }] : []),
+ ...(!isOwn ? [{ key: 'gift', label: 'Gift Mobcoins', icon: Gift, gold: true, onClick: () => { onClose?.(); onGift?.(); } }] : []),
+ ...(onNegativeSignal ? [
+ { key: 'divider-1', divider: true },
+ { key: 'not_interested', label: 'Not interested', icon: EyeOff, muted: true, onClick: () => { onClose?.(); onNegativeSignal?.(snap.id, 'not_interested'); window.showNotification?.({ title: 'Got it', message: "You'll see fewer snaps like this.", type: 'info' }); } },
+ { key: 'report', label: 'Report', icon: Flag, danger: true, onClick: () => { onClose?.(); onNegativeSignal?.(snap.id, 'report'); window.showNotification?.({ title: 'Reported', message: 'Thanks — our team will review this snap.', type: 'success' }); } },
+ ] : []),
+ ];
+
+ function renderItems(sheet) {
+ return items.map((item) => {
+ if (item.divider) return <div key={item.key} className="border-t border-gray-100 my-1.5 mx-4" />;
+ const Icon = item.icon;
+ return (
+ <button
+ key={item.key}
+ onClick={(e) => act(e, item.onClick)}
+ className={cn(
+ 'flex items-center gap-3.5 w-full text-left px-5 transition active:bg-gray-50',
+ sheet ? 'py-3.5 text-[15px]' : 'py-3 text-sm hover:bg-gray-50',
+ item.danger ? 'text-red-500' : item.muted ? 'text-gray-500' : item.gold ? 'text-amber-600' : 'text-gray-800'
+ )}
+ >
+ <Icon className={cn('w-[18px] h-[18px] shrink-0', item.iconFill ? 'fill-current' : '')} strokeWidth={item.iconFill ? 0 : 2} />
+ <span className="font-semibold">{item.label}</span>
+ </button>
+ );
+ });
+ }
+
+ const header = (
+ <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3 border-b border-gray-100">
+ <div className="flex items-center gap-2.5 min-w-0">
+ {profileInfo?.profile_pic ? (
+ <img src={profileInfo.profile_pic} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" />
+ ) : (
+ <div className="w-9 h-9 rounded-full flex items-center justify-center text-xs font-extrabold text-white shrink-0" style={{ background: mi(snap.username) }}>
+ {(snap.username || '?').slice(0, 2).toUpperCase()}
+ </div>
+ )}
+ <div className="min-w-0">
+ <p className="text-sm font-bold text-gray-900 truncate">@{snap.username}</p>
+ <p className="text-[11px] text-gray-500 truncate">Snap options</p>
+ </div>
+ </div>
+ <button onClick={onClose} className="p-1.5 rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition shrink-0" aria-label="Close menu">
+ <X className="w-4 h-4" />
+ </button>
+ </div>
+ );
+
+ return createPortal(
+ <div className="fixed inset-0 z-[90]" role="dialog" aria-modal="true" aria-label="Snap options">
+ <div className="absolute inset-0 bg-black/55 backdrop-blur-sm" style={{ animation: 'tmSnapBackdropIn .18s ease-out' }} onClick={onClose} />
+
+ {/* Mobile: bottom sheet */}
+ <div
+ className="md:hidden absolute inset-x-0 bottom-0 bg-white rounded-t-3xl overflow-hidden shadow-2xl"
+ style={{ animation: 'tmSnapSheetUp .28s cubic-bezier(.22,.68,0,1)' }}
+ onClick={(e) => e.stopPropagation()}
+ >
+ <div className="w-10 h-1 rounded-full bg-gray-300 mx-auto mt-3" />
+ {header}
+ <div className="py-2 pb-safe">{renderItems(true)}</div>
+ </div>
+
+ {/* Desktop: centered modal */}
+ <div className="hidden md:flex absolute inset-0 items-center justify-center p-4" onClick={onClose}>
+ <div
+ className="w-[380px] max-w-full bg-white rounded-2xl overflow-hidden shadow-2xl"
+ style={{ animation: 'tmSnapModalIn .2s cubic-bezier(.22,.68,0,1)' }}
+ onClick={(e) => e.stopPropagation()}
+ >
+ {header}
+ <div className="py-1.5">{renderItems(false)}</div>
+ </div>
+ </div>
+ </div>,
+ document.body
+ );
+}
+
 // Snaps vertical carousel component
-function SnapsCarousel({ snaps: initialSnaps, startIndex = 0, onClose, username, onLike, onCreateSnap, onLoadMore, onSnapViewed }) {
+function SnapsCarousel({ snaps: initialSnaps, startIndex = 0, onClose, username, onLike, onCreateSnap, onLoadMore, onSnapViewed, embedded = false }) {
  let [s, c] = useState(startIndex);
  let [l, u] = useState(null);
  let [giftTarget, setGiftTarget] = useState(null);
@@ -1767,6 +1809,18 @@ function SnapsCarousel({ snaps: initialSnaps, startIndex = 0, onClose, username,
  setGiftTarget(d.find(item => item.id === snapObj.id) || snapObj);
  }
 
+ function handleNegativeSnap(snapId, signalType) {
+ if (!snapId) return;
+ apiFetch('/negative-signal', {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify({ username, postId: snapId, signalType, contentType: 'snap' })
+ }).catch(() => {});
+ const remaining = d.filter(item => String(item.id) !== String(snapId));
+ f(remaining);
+ if (s > remaining.length - 1) c(Math.max(0, remaining.length - 1));
+ }
+
  useEffect(() => {
  f(initialSnaps);
  }, [initialSnaps]);
@@ -1779,14 +1833,24 @@ function SnapsCarousel({ snaps: initialSnaps, startIndex = 0, onClose, username,
 
  useEffect(() => {
  let keyHandler = e => {
- if (!l) {
+ if (l) return;
+ const tag = document.activeElement?.tagName;
+ if (tag === 'INPUT' || tag === 'TEXTAREA' || document.activeElement?.isContentEditable) return;
  if (e.key === 'ArrowDown' && s < d.length - 1) {
+ e.preventDefault();
  handleIndexChange(s + 1);
  } else if (e.key === 'ArrowUp' && s > 0) {
+ e.preventDefault();
  handleIndexChange(s - 1);
+ } else if (e.key === ' ') {
+ e.preventDefault();
+ const vid = p.current?.querySelector('video');
+ if (vid) { if (vid.paused) vid.play().catch(() => {}); else vid.pause(); }
+ } else if (e.key === 'm' || e.key === 'M') {
+ const vid = p.current?.querySelector('video');
+ if (vid) vid.muted = !vid.muted;
  } else if (e.key === 'Escape') {
  onClose?.();
- }
  }
  };
  window.addEventListener('keydown', keyHandler);
@@ -1837,11 +1901,12 @@ function SnapsCarousel({ snaps: initialSnaps, startIndex = 0, onClose, username,
  }
 
  useEffect(() => {
+ if (embedded) return;
  document.body.style.overflow = 'hidden';
  return () => {
  document.body.style.overflow = '';
  };
- }, []);
+ }, [embedded]);
 
  // Search with debounce
  useEffect(() => {
@@ -1898,22 +1963,27 @@ function SnapsCarousel({ snaps: initialSnaps, startIndex = 0, onClose, username,
  let x = Math.min(d.length - 1, s + 2);
 
  return (
- <div className="fixed inset-0 z-50 bg-black">
- <div className="h-full flex items-stretch justify-center">
+ <div className={embedded ? 'relative w-full h-[calc(100dvh-140px)] md:h-[calc(100vh-84px)] flex items-center justify-center px-3 py-1 bg-transparent' : 'fixed inset-0 z-50 tm-canvas'}>
+ <div className="h-full w-full flex items-center justify-center gap-4">
  <div
  ref={p}
- className="relative w-full md:w-[390px] h-full overflow-hidden"
+ className={cn(
+   'relative overflow-hidden bg-slate-950 border border-gray-300/60 dark:border-white/15',
+   embedded
+     ? 'w-full max-w-[400px] aspect-[9/16] max-h-[calc(100dvh-156px)] md:max-h-[calc(100vh-116px)] rounded-[28px]'
+     : 'w-full md:max-w-[400px] h-full md:aspect-[9/16] md:max-h-[calc(100vh-48px)] md:rounded-[28px]'
+ )}
  onTouchStart={handleTouchStart}
  onTouchEnd={handleTouchEnd}
  >
  <div
  className="absolute inset-0 transition-transform duration-[200ms] cubic-bezier(.22,.68,0,1)"
- style={{ transform: `translateY(-${s * 100}vh)` }}
+ style={{ transform: `translateY(-${s * 100}%)` }}
  >
  {d.map((snap, index) => (
  <div
- className="absolute w-full"
- style={{ top: `${index * 100}vh`, height: '100vh' }}
+ className="absolute w-full h-full"
+ style={{ top: `${index * 100}%` }}
  key={snap.id}
  >
  {index >= b && index <= x ? (
@@ -1925,59 +1995,29 @@ function SnapsCarousel({ snaps: initialSnaps, startIndex = 0, onClose, username,
  onProfileClick={target => Lexum.navigate(`/@${target}`)}
  onOpenComments={handleOpenComments}
  onGift={handleOpenGift}
+ onNegativeSignal={handleNegativeSnap}
  />
  ) : (
- <div className="w-full h-full bg-black" />
+ <div className="w-full h-full bg-slate-950" />
  )}
  </div>
  ))}
  </div>
+ {!embedded && (
  <div className="absolute top-0 left-0 right-0 z-30 pointer-events-none">
- <div className="flex items-center justify-between px-3 pt-14 pb-1">
- <button
- onClick={onClose}
- className="pointer-events-auto"
- style={{
- width: 38,
- height: 38,
- borderRadius: '50%',
- background: 'rgba(0,0,0,.35)',
- display: 'flex',
- alignItems: 'center',
- justifyContent: 'center',
- border: 'none',
- cursor: 'pointer'
- }}
- aria-label="Close"
+ <div className="flex items-center justify-between px-3 pt-4 pb-1">
+ <a
+ href="/"
+ data-lexum
+ className="pointer-events-auto text-lg md:text-2xl font-black tracking-tight select-none"
+ style={{ color: 'dodgerblue' }}
  >
- <svg
- viewBox="0 0 24 24"
- style={{
- width: 18,
- height: 18,
- fill: 'none',
- stroke: '#fff',
- strokeWidth: 2.5
- }}
- >
- <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
- </svg>
- </button>
- <div className="flex items-center gap-2.5">
+ textmob
+ </a>
+ <div className="flex items-center gap-2.5 ml-auto">
  <button
- onClick={() => { setSearchOpen(!searchOpen); if (!searchOpen) setTimeout(() => searchInputRef.current?.focus(), 100); }}
- className="pointer-events-auto"
- style={{
- width: 38,
- height: 38,
- borderRadius: '50%',
- background: 'rgba(0,0,0,.35)',
- display: 'flex',
- alignItems: 'center',
- justifyContent: 'center',
- border: 'none',
- cursor: 'pointer'
- }}
+ onClick={() => window.dispatchEvent(new CustomEvent('open-search-modal'))}
+ className="pointer-events-auto w-9 h-9 rounded-full bg-black/40 backdrop-blur-md flex items-center justify-center text-white"
  aria-label="Search snaps"
  >
  <svg viewBox="0 0 24 24" style={{ width: 18, height: 18, fill: 'none', stroke: '#fff', strokeWidth: 2.5 }}>
@@ -1986,163 +2026,73 @@ function SnapsCarousel({ snaps: initialSnaps, startIndex = 0, onClose, username,
  </button>
  <button
  onClick={() => onCreateSnap?.()}
- className="pointer-events-auto flex items-center gap-1.5"
- style={{
- background: 'rgba(0,0,0,.35)',
- border: '1px solid rgba(255,255,255,.15)',
- borderRadius: 12,
- padding: '7px 16px',
- cursor: 'pointer'
- }}
+ className="pointer-events-auto flex items-center gap-1.5 bg-black/45 backdrop-blur-md border border-white/15 rounded-full px-3.5 py-1.5 text-white text-xs font-bold"
  aria-label="Create Snap"
  >
- <svg
- viewBox="0 0 24 24"
- style={{
- width: 16,
- height: 16,
- fill: 'none',
- stroke: '#fff',
- strokeWidth: 2.5
- }}
- >
- <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
- </svg>
- <span
- style={{
- color: '#fff',
- fontSize: 13,
- fontWeight: 700
- }}
- >
- Create
- </span>
+ <Plus className="w-4 h-4" />
+ <span>Create</span>
  </button>
  </div>
  </div>
  </div>
- <div
- className="absolute z-20 pointer-events-none"
- style={{
- bottom: 20,
- left: '50%',
- transform: 'translateX(-50%)'
- }}
- >
- <p
- style={{
- color: 'rgba(255,255,255,.4)',
- fontSize: 11,
- fontWeight: 600
- }}
- >
- {s + 1} / {d.length}
- </p>
+ )}
  </div>
- </div>
- <div className="hidden md:flex flex-col justify-center pl-6 w-64 py-8 pointer-events-none">
- <p
- style={{
- color: 'rgba(255,255,255,.3)',
- fontSize: 10,
- fontWeight: 700,
- letterSpacing: '2px',
- textTransform: 'uppercase',
- marginBottom: 12
- }}
+
+ {/* Desktop Controls & Up Next Rail (frosted, zero shadows) */}
+ <div className="hidden md:flex flex-col justify-center gap-4 w-56 py-4">
+ <div className="flex items-center gap-2">
+ <button
+ onClick={() => onCreateSnap?.()}
+ className="flex-1 inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold active:scale-95 transition tm-no-shadow"
  >
- Up next
- </p>
+ <Plus className="w-4 h-4" />
+ <span>Create Snap</span>
+ </button>
+ </div>
+ <div className="flex items-center gap-2">
+ <button
+ onClick={() => s > 0 && handleIndexChange(s - 1)}
+ disabled={s <= 0}
+ className="w-10 h-10 rounded-full tm-glass border border-gray-200/70 dark:border-white/10 flex items-center justify-center text-gray-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/20 disabled:opacity-30 active:scale-90 transition tm-no-shadow"
+ aria-label="Previous snap"
+ >
+ <ChevronUp className="w-5 h-5" />
+ </button>
+ <button
+ onClick={() => s < d.length - 1 && handleIndexChange(s + 1)}
+ disabled={s >= d.length - 1}
+ className="w-10 h-10 rounded-full tm-glass border border-gray-200/70 dark:border-white/10 flex items-center justify-center text-gray-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/20 disabled:opacity-30 active:scale-90 transition tm-no-shadow"
+ aria-label="Next snap"
+ >
+ <ChevronDown className="w-5 h-5" />
+ </button>
+ <span className="text-xs font-bold text-gray-500 dark:text-slate-400 ml-1">{s + 1} / {d.length}</span>
+ </div>
+ <div className="tm-glass-card rounded-2xl p-3 space-y-2.5">
+ <p className="text-[10px] font-bold uppercase tracking-widest text-gray-400">Up next</p>
  {d.slice(s + 1, s + 4).map((snap, index) => (
  <div
- className="pointer-events-auto cursor-pointer flex items-center gap-3 mb-3"
- style={{
- opacity: 0.55,
- transition: 'opacity .15s'
- }}
- onMouseEnter={e => (e.currentTarget.style.opacity = '1')}
- onMouseLeave={e => (e.currentTarget.style.opacity = '.55')}
+ className="cursor-pointer flex items-center gap-2.5 opacity-80 hover:opacity-100 transition-opacity"
  onClick={() => handleIndexChange(s + 1 + index)}
  key={snap.id}
  >
- <div
- style={{
- width: 40,
- height: 56,
- borderRadius: 8,
- background: '#222',
- overflow: 'hidden',
- flexShrink: 0
- }}
- >
+ <div className="w-9 h-12 rounded-xl bg-slate-900 overflow-hidden shrink-0">
  {snap.thumbnail || snap.poster ? (
- <img
- src={snap.thumbnail || snap.poster}
- style={{
- width: '100%',
- height: '100%',
- objectFit: 'cover'
- }}
- alt=""
- />
+ <img src={snap.thumbnail || snap.poster} className="w-full h-full object-cover" alt="" />
  ) : (
- <div
- style={{
- width: '100%',
- height: '100%',
- display: 'flex',
- alignItems: 'center',
- justifyContent: 'center'
- }}
- >
- <svg
- viewBox="0 0 24 24"
- style={{
- width: 18,
- height: 18,
- fill: '#555'
- }}
- >
- <path d="M8 5v14l11-7z" />
- </svg>
- </div>
+ <div className="w-full h-full flex items-center justify-center text-white/40"><Play className="w-3.5 h-3.5" /></div>
  )}
  </div>
- <div style={{ minWidth: 0 }}>
- <p
- style={{
- color: '#fff',
- fontSize: 12,
- fontWeight: 700,
- overflow: 'hidden',
- textOverflow: 'ellipsis',
- whiteSpace: 'nowrap',
- display: 'flex',
- alignItems: 'center',
- gap: 4
- }}
- >
+ <div className="min-w-0 flex-1">
+ <p className="text-xs font-bold text-gray-900 dark:text-slate-100 truncate flex items-center gap-1">
  @{snap.username}
- {(() => {
- return (snap.verified === true || profileInfo?.verified === true) && <VerifiedBadge className="w-3 h-3 text-brand-400" />;
- })()}
- 
-</p>
- <p
- style={{
- color: 'rgba(255,255,255,.4)',
- fontSize: 11,
- overflow: 'hidden',
- textOverflow: 'ellipsis',
- whiteSpace: 'nowrap',
- marginTop: 2
- }}
- >
- {snap.text || ''}
+ {snap.verified === true && <VerifiedBadge className="w-3 h-3" />}
  </p>
+ <p className="text-[11px] text-gray-500 dark:text-slate-400 truncate mt-0.5">{snap.text || 'Watch snap'}</p>
  </div>
  </div>
  ))}
+ </div>
  </div>
  </div>
  {searchOpen && (
@@ -2278,7 +2228,7 @@ function SnapsCarousel({ snaps: initialSnaps, startIndex = 0, onClose, username,
 }
 
 // Main exported SnapsContent Component
-export default function SnapsContent({ startSnapId }) {
+export default function SnapsContent({ startSnapId, embedded = false, feedMode = 'foryou', refreshKey = 0 }) {
  let [snaps, setSnaps] = useState([]);
  let [snapPage, setSnapPage] = useState(1);
  let [hasMoreSnaps, setHasMoreSnaps] = useState(true);
@@ -2302,11 +2252,12 @@ export default function SnapsContent({ startSnapId }) {
 
  useEffect(() => {
  if (!startSnapId) {
+ setLoading(true);
  loadSnaps(1);
  } else {
  loadFeedAroundSnap(startSnapId);
  }
- }, [currentUser, startSnapId]);
+ }, [currentUser, startSnapId, feedMode, refreshKey]);
 
  async function loadFeedAroundSnap(snapId) {
  try {
@@ -2466,8 +2417,22 @@ export default function SnapsContent({ startSnapId }) {
 
  async function handleLike(snapId) {
  if (!currentUser) { window.showAuthPrompt?.('Log in to like snaps'); return; }
+ const target = snaps.find(s => s.id === snapId);
+ const wasLiked = target ? (target.likes || []).includes(currentUser) : false;
  const url = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? 'http://localhost:5000/like-post' : 'https://asilfcismail.onrender.com/like-post';
- fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ postId: snapId, username: currentUser }), keepalive: true }).catch(() => {});
+ try {
+ const res = await fetch(url, {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify({ postId: snapId, username: currentUser, action: wasLiked ? 'unlike' : 'like' }),
+ keepalive: true
+ });
+ if (!res.ok) return;
+ const data = await res.json();
+ if (Array.isArray(data.likes)) {
+ setSnaps(prev => prev.map(s => (s.id === snapId ? { ...s, likes: data.likes } : s)));
+ }
+ } catch {}
  }
 
  function handlePosted(newSnap) {
@@ -2489,55 +2454,20 @@ export default function SnapsContent({ startSnapId }) {
 
  if (loading) {
  return (
- <div className="fixed inset-0 bg-black flex flex-col items-center justify-center gap-4">
- <div
- style={{
- width: 44,
- height: 44,
- borderRadius: '50%',
- border: '2px solid rgba(255,255,255,.08)',
- borderTopColor: 'rgba(255,255,255,.7)',
- animation: 'spin 0.8s linear infinite'
- }}
- />
- <p
- style={{
- color: 'rgba(255,255,255,.5)',
- fontSize: 13,
- fontWeight: 600
- }}
- >
- Loading Snaps…
- </p>
- <style>{`@keyframes spin { to { transform:rotate(360deg); } }`}</style>
+ <div className={embedded ? 'flex flex-col items-center justify-center py-20 gap-3' : 'fixed inset-0 tm-canvas flex flex-col items-center justify-center gap-4'}>
+ <div className="w-10 h-10 rounded-full border-2 border-gray-300 dark:border-white/20 border-t-brand-600 animate-spin" />
+ <p className="text-xs font-semibold text-gray-500 dark:text-slate-400">Loading Snaps…</p>
  </div>
  );
  }
 
  if (errorMsg) {
  return (
- <div className="fixed inset-0 bg-black flex flex-col items-center justify-center gap-4 px-6">
- <p
- style={{
- color: 'rgba(255,255,255,.5)',
- fontSize: 13,
- textAlign: 'center'
- }}
- >
- {errorMsg}
- </p>
+ <div className={embedded ? 'flex flex-col items-center justify-center py-20 gap-4 px-6' : 'fixed inset-0 tm-canvas flex flex-col items-center justify-center gap-4 px-6'}>
+ <p className="text-xs text-gray-500 dark:text-slate-400 text-center">{errorMsg}</p>
  <button
- onClick={() => window.location.reload()}
- style={{
- padding: '10px 24px',
- borderRadius: 12,
- background: '#2B3EE8',
- color: '#fff',
- fontSize: 13,
- fontWeight: 700,
- border: 'none',
- cursor: 'pointer'
- }}
+ onClick={() => loadSnaps(1)}
+ className="px-5 py-2 rounded-full bg-brand-600 text-white text-xs font-bold active:scale-95 transition tm-no-shadow"
  >
  Retry
  </button>
@@ -2547,98 +2477,31 @@ export default function SnapsContent({ startSnapId }) {
 
  if (snaps.length === 0) {
  return (
- <div className="fixed inset-0 bg-black flex flex-col items-center justify-center gap-4 px-6">
- <div
- style={{
- width: 64,
- height: 64,
- borderRadius: 12,
- background: 'rgba(43, 62, 232,.2)',
- display: 'flex',
- alignItems: 'center',
- justifyContent: 'center',
- marginBottom: 8
- }}
- >
- <svg
- viewBox="0 0 24 24"
- style={{
- width: 32,
- height: 32,
- fill: 'none',
- stroke: '#6E7CF7',
- strokeWidth: 1.5
- }}
- >
+ <div className={embedded ? 'flex flex-col items-center justify-center py-16 gap-3 px-6 text-center' : 'fixed inset-0 tm-canvas flex flex-col items-center justify-center gap-4 px-6 text-center'}>
+ <div className="w-14 h-14 rounded-2xl bg-brand-600/15 flex items-center justify-center">
+ <svg viewBox="0 0 24 24" className="w-7 h-7 fill-none stroke-brand-600" strokeWidth="1.75">
  <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9A2.25 2.25 0 002.25 7.5v9a2.25 2.25 0 002.25 2.25z" />
  </svg>
  </div>
- <p
- style={{
- color: '#fff',
- fontSize: 15,
- fontWeight: 800
- }}
- >
- No Snaps Yet
- </p>
- <p
- style={{
- color: 'rgba(255,255,255,.4)',
- fontSize: 13,
- textAlign: 'center'
- }}
- >
+ <p className="text-sm font-bold text-gray-900 dark:text-slate-100">No Snaps Yet</p>
+ <p className="text-xs text-gray-500 dark:text-slate-400">
  {currentUser ? 'Be the first to share a moment' : 'Log in to see snaps from people you know'}
  </p>
  {currentUser ? (
  <button
  onClick={() => setIsCreatorOpen(true)}
- style={{
- marginTop: 8,
- padding: '12px 28px',
- borderRadius: 12,
- background: '#2B3EE8',
- color: '#fff',
- fontSize: 13,
- fontWeight: 800,
- border: 'none',
- cursor: 'pointer'
- }}
+ className="mt-1 px-6 py-2.5 rounded-full bg-brand-600 text-white text-xs font-bold active:scale-95 transition tm-no-shadow"
  >
  ✦ Create First Snap
  </button>
  ) : (
  <button
  onClick={() => { window.Lexum?.navigate('/auth'); }}
- style={{
- marginTop: 8,
- padding: '12px 28px',
- borderRadius: 12,
- background: '#2B3EE8',
- color: '#fff',
- fontSize: 13,
- fontWeight: 800,
- border: 'none',
- cursor: 'pointer'
- }}
+ className="mt-1 px-6 py-2.5 rounded-full bg-brand-600 text-white text-xs font-bold active:scale-95 transition tm-no-shadow"
  >
  Log in
  </button>
  )}
- <button
- onClick={() => window.history.back()}
- style={{
- color: 'rgba(255,255,255,.3)',
- fontSize: 12,
- background: 'none',
- border: 'none',
- cursor: 'pointer',
- marginTop: 4
- }}
- >
- Go back
- </button>
  <NewSnapModal
  isOpen={isCreatorOpen}
  onClose={() => setIsCreatorOpen(false)}
@@ -2653,7 +2516,8 @@ export default function SnapsContent({ startSnapId }) {
  <>
  <SnapsCarousel
  snaps={snaps}
- startIndex={0}
+ startIndex={startIndex}
+ embedded={embedded}
  onClose={() => window.history.back()}
  username={currentUser}
  onLike={handleLike}

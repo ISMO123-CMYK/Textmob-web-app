@@ -1,4 +1,4 @@
-﻿import { DEFAULT_AVATAR } from '../../utils/defaultAvatar.js';
+import { DEFAULT_AVATAR } from '../../utils/defaultAvatar.js';
 import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
 import { apiFetch, isDataSaver } from '../../config/api';
 import { getMediaUrl } from '../../utils/cloudinary';
@@ -7,6 +7,7 @@ import { cn } from '../../utils/classNames';
 import useScrollDirection from '../../utils/useScrollDirection';
 import useProfileCache from '../../utils/useProfileCache';
 import PostCard, { PostSkeleton } from '../../components/ui/PostCard';
+import { VerifiedBadge } from '../../components/ui/VerifiedBadge';
 import { CATEGORIES } from '../../data/categories';
 
 const allCategories = CATEGORIES.map(c => c.id);
@@ -57,28 +58,37 @@ function DiscussionRecCard({ rooms }) {
  const navigate = path => window.Lexum ? window.Lexum.navigate(path) : (window.location.hash = path);
  if (!Array.isArray(rooms) || !rooms.length) return null;
  return (
- <div className="bg-brand-50/60 border-y border-brand-100 px-4 py-3">
-  <div className="flex items-center gap-1.5 mb-2">
-  <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-brand-600" strokeWidth="2" strokeLinecap="round"><path d="M5.25 2.25a3 3 0 00-3 3v13.5a3 3 0 003 3h13.5a3 3 0 003-3V5.25a3 3 0 00-3-3H5.25zm1.5 4.5a.75.75 0 01.75-.75h9a.75.75 0 010 1.5h-9a.75.75 0 01-.75-.75zm.75 2.25a.75.75 0 000 1.5H12a.75.75 0 000-1.5H7.5zm.75 3a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5a.75.75 0 01.75-.75zm4.5-3a.75.75 0 000 1.5h4.5a.75.75 0 000-1.5H12zm-.75 3a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5a.75.75 0 01.75-.75z" /></svg>
-  <span className="text-[11px] font-bold uppercase tracking-wider text-brand-600">Suggested discussions</span>
-  </div>
-  <div className="flex flex-col gap-2">
-  {rooms.slice(0, 3).map(r => (
-   <a key={r.id} href={`/discussions/${r.id}`} data-lexum
-   onClick={e => { e.preventDefault(); navigate(`/discussions/${r.id}`); }}
-   className="flex items-center gap-3 bg-white border border-gray-100 rounded-lg px-3 py-2.5 hover:border-brand-200 transition-all active:scale-[0.99]">
-   <div className="w-9 h-9 rounded-lg bg-brand-50 border border-brand-100 flex items-center justify-center shrink-0">
-    <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-brand-500" strokeWidth="2" strokeLinecap="round"><path d="M5.25 2.25a3 3 0 00-3 3v13.5a3 3 0 003 3h13.5a3 3 0 003-3V5.25a3 3 0 00-3-3H5.25zm1.5 4.5a.75.75 0 01.75-.75h9a.75.75 0 010 1.5h-9a.75.75 0 01-.75-.75zm.75 2.25a.75.75 0 000 1.5H12a.75.75 0 000-1.5H7.5zm.75 3a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5a.75.75 0 01.75-.75zm4.5-3a.75.75 0 000 1.5h4.5a.75.75 0 000-1.5H12zm-.75 3a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5a.75.75 0 01.75-.75z" /></svg>
+  <div className="bg-gray-50/90 dark:bg-slate-900/75 border-y border-gray-200/70 dark:border-white/10 px-3 py-2">
+   <div className="flex items-center justify-between mb-1.5 px-0.5">
+    <div className="flex items-center gap-1.5">
+     <span className="w-1.5 h-1.5 rounded-full bg-brand-600" />
+     <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500 dark:text-slate-400">Trending Gists</span>
+    </div>
+    <a href="/discussions" data-lexum className="text-[10px] font-bold text-brand-600 hover:underline">All &rsaquo;</a>
    </div>
-   <div className="flex-1 min-w-0">
-   <p className="text-sm font-bold text-gray-900 truncate leading-tight">{r.title}</p>
-   <p className="text-[11px] text-gray-400 truncate">@{r.host_username} · {fmtSmall(r.message_count || 0)} messages</p>
+   <div className="flex flex-col gap-1">
+   {rooms.slice(0, 3).map(r => (
+    <a key={r.id} href={`/discussions/${r.id}`} data-lexum
+    onClick={e => { e.preventDefault(); navigate(`/discussions/${r.id}`); }}
+    className="flex items-center justify-between gap-2.5 bg-white/95 dark:bg-slate-800/80 border border-gray-200/70 dark:border-white/10 rounded-xl px-2.5 py-1.5 hover:border-brand-300 dark:hover:border-brand-500/40 transition-colors active:scale-[0.99]">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 text-[11px] leading-none mb-0.5">
+          <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-slate-300 shrink-0">
+            {r.category || 'general'}
+          </span>
+          <span className="font-medium text-gray-500 dark:text-slate-400 truncate">@{r.host_username}</span>
+          {r.host_verified && <VerifiedBadge className="w-3 h-3" />}
+        </div>
+        <p className="text-[13px] font-bold text-gray-900 dark:text-slate-100 leading-tight truncate">{r.title}</p>
+      </div>
+      <div className="flex items-center gap-1.5 shrink-0 text-[11px] font-semibold text-gray-500 dark:text-slate-400">
+        <span>{fmtSmall(r.message_count || 0)}</span>
+        <span className="text-brand-600 font-bold">&rsaquo;</span>
+      </div>
+    </a>
+   ))}
    </div>
-   <span className="px-2 py-1 bg-brand-600 text-white text-[10px] font-bold rounded-full shrink-0">LIVE</span>
-   </a>
-  ))}
   </div>
- </div>
  );
 }
 
@@ -155,7 +165,7 @@ function computeReactionData(reactions, currentUser) {
 }
 
 /* â”€â”€â”€ _Component28 â€“ HomeFeed â”€â”€â”€ */
-export default function HomeFeed({ propPosts }) {
+export default function HomeFeed({ propPosts, feedMode, hideDesktopTabs = false, desktopLayout = false }) {
  const [user] = useState({ username: localStorage.currentUser });
  const [activeTab, setActiveTab] = useState((window.__feedState?.activeTab === 'following' && !localStorage.currentUser) ? 'foryou' : (window.__feedState?.activeTab || 'foryou'));
  const [newPosts, setNewPosts] = useState([]);
@@ -181,7 +191,7 @@ export default function HomeFeed({ propPosts }) {
  setPosts(prev => prev.filter(p => p.username !== u));
  setNewPosts(prev => prev.filter(p => p.username !== u));
  if (window.__feedState) {
- ['foryou', 'following'].forEach(tab => {
+ ['foryou', 'following', 'trending'].forEach(tab => {
  if (window.__feedState[tab]) {
  window.__feedState[tab].posts = (window.__feedState[tab].posts || []).filter(p => p.username !== u);
  }
@@ -270,7 +280,8 @@ export default function HomeFeed({ propPosts }) {
  setActiveTab(tab);
  window.__feedState.activeTab = tab;
  setNewPosts([]);
- let cached = window.__feedState[tab];
+ let cached = window.__feedState[tab] || { posts: [], page: 1, hasMore: true };
+window.__feedState[tab] = cached;
  setPosts(cached.posts);
  setPage(cached.page);
  setHasMore(cached.hasMore);
@@ -330,10 +341,23 @@ export default function HomeFeed({ propPosts }) {
  }
  }, [isLoggedIn]);
 
+ useEffect(() => {
+ if (feedMode && feedMode !== activeTab) {
+ switchTab(feedMode);
+ }
+ }, [feedMode]);
+
+ useEffect(() => {
+ const openSettings = () => setShowFeedSettings(true);
+ window.addEventListener('textmob-feed-settings-open', openSettings);
+ return () => window.removeEventListener('textmob-feed-settings-open', openSettings);
+ }, []);
+
  // Tab bar component
  function TabBar({ isMobile }) {
  if (propPosts) return null;
- const tabs = isLoggedIn ? ['foryou', 'following'] : ['foryou'];
+ if (hideDesktopTabs) return null;
+ const tabs = isLoggedIn ? ['foryou', 'trending', 'following'] : ['foryou', 'trending'];
  return (
  <div className={cn(
  'z-[45] border-b border-gray-100 flex transition-all duration-300',
@@ -347,7 +371,7 @@ export default function HomeFeed({ propPosts }) {
  className={cn('flex-1 py-3.5 text-sm font-bold text-center relative', activeTab === tab ? 'text-brand-600 ' : 'text-gray-400 ')}
  key={tab}
  >
-  {tab === 'foryou' ? (isLoggedIn ? 'For you' : 'Trending') : 'Following'}
+  {tab === 'trending' ? 'Trending' : tab === 'foryou' ? 'For you' : 'Following'}
  {activeTab === tab && <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-12 h-0.5 bg-brand-600 rounded-full block" />}
  </button>
  ))}
@@ -624,35 +648,48 @@ export default function HomeFeed({ propPosts }) {
  }).catch(() => {});
  }
 
- // Like handler â€” uses keepalive fetch so like survives page navigation
- function handleLike(postId) {
+ const likingIdsRef = useRef(new Set());
+ const [likingIds, setLikingIds] = useState(() => new Set());
+
+ // Like handler — sends request and waits for server confirmation before updating UI
+ async function handleLike(postId) {
  if (!user.username) { window.showAuthPrompt?.('Log in to like posts'); return; }
- let username = user.username;
- let wasLiked = false;
- let updater = prev => prev.map(p => {
- if (p.id !== postId) return p;
- let liked = p.likes.includes(username);
- wasLiked = liked;
- return { ...p, likes: liked ? p.likes.filter(u => u !== username) : [...p.likes, username] };
+ if (likingIdsRef.current.has(postId)) return;
+ const username = user.username;
+ const target = posts.find(p => p.id === postId);
+ const wasLiked = target ? (target.likes || []).includes(username) : false;
+
+ likingIdsRef.current.add(postId);
+ setLikingIds(new Set(likingIdsRef.current));
+
+ try {
+ const url = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? 'http://localhost:5000/like-post' : 'https://asilfcismail.onrender.com/like-post';
+ const res = await fetch(url, {
+ method: 'POST',
+ headers: { 'Content-Type': 'application/json' },
+ body: JSON.stringify({ postId, username, action: wasLiked ? 'unlike' : 'like' }),
+ keepalive: true
  });
- setPosts(updater);
- // Mirror the toggle into the localStorage read-cache so a remount (which
- // restores from it and skips the network refetch) doesn't resurrect the
- // pre-like state. Without this the like vanished on every navigation.
+ if (!res.ok) return;
+ const data = await res.json();
+ const serverLikes = Array.isArray(data.likes) ? data.likes : null;
+ const applyLikes = (p) => {
+ if (serverLikes) return { ...p, likes: serverLikes };
+ const liked = (p.likes || []).includes(username);
+ return { ...p, likes: liked ? p.likes.filter(u => u !== username) : [...(p.likes || []), username] };
+ };
+ setPosts(prev => prev.map(p => (p.id === postId ? applyLikes(p) : p)));
  try {
  const cached = getCached('/get-posts');
  if (Array.isArray(cached)) {
- const next = cached.map(p => {
- if (String(p.id) !== String(postId)) return p;
- return { ...p, likes: wasLiked ? (p.likes || []).filter(u => u !== username) : [...(p.likes || []), username] };
- });
- cacheData('/get-posts', next);
+ cacheData('/get-posts', cached.map(p => (String(p.id) === String(postId) ? applyLikes(p) : p)));
  }
  } catch {}
- // Send the desired end state so a duplicate delivery is a no-op, not a
- // toggle that flips the like back off server-side.
- const url = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? 'http://localhost:5000/like-post' : 'https://asilfcismail.onrender.com/like-post';
- fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ postId, username, action: wasLiked ? 'unlike' : 'like' }), keepalive: true }).catch(() => {});
+ } catch {
+ } finally {
+ likingIdsRef.current.delete(postId);
+ setLikingIds(new Set(likingIdsRef.current));
+ }
  }
 
  // Comment handler
@@ -926,9 +963,13 @@ export default function HomeFeed({ propPosts }) {
  // Initial loading
  if (loading && page === 1) {
  return (
-  <div className="flex flex-col w-full bg-white overflow-visible pb-20">
+  <div className={cn('flex flex-col w-full overflow-visible pb-20', desktopLayout ? 'max-w-[640px] mx-auto px-3 gap-3' : 'bg-white')}>
   <TabBar isMobile={false} />
-  {[0, 1, 2, 3].map(i => <PostSkeleton key={i} />)}
+  {[0, 1, 2, 3].map(i => (
+    <div key={i} className={desktopLayout ? 'rounded-2xl overflow-hidden bg-white/85 border border-white/70 shadow-sm' : ''}>
+      <PostSkeleton />
+    </div>
+  ))}
   </div>
  );
  }
@@ -947,25 +988,16 @@ export default function HomeFeed({ propPosts }) {
  </div>
  </div>
 
- {/* Mobile tab bar */}
+ {/* Mobile tab bar (hidden when the host page owns navigation) */}
  <TabBar isMobile={true} />
 
- {/* Floating discussions pill â€” mobile only */}
- <div className="md:hidden fixed top-12 left-1/2 -translate-x-1/2 z-50">
-   <a href="/discussions" data-lexum className="flex items-center gap-1.5 bg-brand-600 text-white text-xs font-bold px-4 py-2 rounded-full shadow-lg hover:bg-brand-700 active:scale-95 transition-all">
-     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" /></svg>
-     Discussions
-     <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
-   </a>
- </div>
-
-  <div className="flex flex-col w-full bg-white overflow-visible pb-20">
+  <div className={cn('flex flex-col w-full overflow-visible pb-20', desktopLayout ? 'max-w-[640px] mx-auto px-3 pt-1' : 'bg-white')}>
   {/* Desktop tab bar */}
   <TabBar isMobile={false} />
 
  {/* New posts banner */}
  {newPosts.length > 0 && !propPosts && (
- <div className={cn('sticky z-40 flex justify-center mt-2 w-full pointer-events-none md:top-[60px]', tabHidden ? 'top-[48px]' : 'top-[104px]')}>
+ <div className={cn('sticky z-40 flex justify-center mt-2 w-full pointer-events-none md:top-[60px]', hideDesktopTabs ? (desktopLayout ? 'top-[64px]' : 'top-[100px]') : (tabHidden ? 'top-[48px]' : 'top-[104px]'))}>
  <button onClick={flushNewPosts} className="pointer-events-auto bg-brand-600 text-white text-xs font-bold py-2 px-5 rounded-full hover:bg-brand-700 active:scale-95 transition-colors flex items-center gap-2">
  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 10l7-7m0 0l7 7m-7-7v18" />
@@ -976,18 +1008,26 @@ export default function HomeFeed({ propPosts }) {
  )}
 
  {/* Post list */}
- <div className="flex flex-col">
+ <div className={cn('flex flex-col', desktopLayout && 'gap-3')}>
  {showEmptyState ? (
  <div className="py-16 text-center text-sm text-gray-400 ">Nothing to show yet.</div>
  ) : (
   visiblePosts.map((post, index) => {
   if (post.__type === 'discussion_recommendation') {
-    return <DiscussionRecCard key={`disc-rec-${index}`} rooms={post.rooms} />;
+    return (
+      <div key={`disc-rec-${index}`} className={desktopLayout ? 'rounded-2xl overflow-hidden border border-white/80 bg-white/90 shadow-sm' : ''}>
+        <DiscussionRecCard rooms={post.rooms} />
+      </div>
+    );
   }
   let showSuggestion = !propPosts && (index + 1) % 5 === 0 && suggestions.length > 0;
  return (
  <Fragment key={post.id || index}>
- <div data-post-id={String(post.id)} ref={trackPostRef}>
+ <div
+   data-post-id={String(post.id)}
+   ref={trackPostRef}
+   className={desktopLayout ? 'rounded-2xl overflow-hidden border border-white/80 bg-white/95 shadow-sm hover:shadow-md transition-shadow' : ''}
+ >
  <PostCard
  post={post}
  groupProfiles={groupProfiles}

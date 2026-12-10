@@ -22,7 +22,6 @@ export default function SignupForm({ switchToLogin }) {
       fields: [
         { name: 'email', label: 'Email address', type: 'email', required: true, validate: isValidEmail },
         { name: 'phone', label: 'Phone number', type: 'tel', required: false, validate: isValidPhone },
-        { name: 'profile_type', label: 'Profile type', type: 'select', required: true, options: ['Individual', 'Organisation'] },
       ],
     },
     {
@@ -40,7 +39,7 @@ export default function SignupForm({ switchToLogin }) {
   const [success, setSuccess] = useState(false);
   const [manualUsername, setManualUsername] = useState(false);
   const [form, setForm] = useState({
-    fullName: '', username: '', phone: '', email: '', password: '', confirmPassword: '', profile_type: '',
+    fullName: '', username: '', phone: '', email: '', password: '', confirmPassword: '', profile_type: 'Organisation',
   });
 
   useEffect(() => {
@@ -129,23 +128,7 @@ export default function SignupForm({ switchToLogin }) {
       <div className="flex flex-col gap-3">
         {fields.map((field) => (
           <div key={field.name}>
-            {field.type === 'select' ? (
-              <div className="relative">
-                <select
-                  value={form[field.name]}
-                  onChange={(e) => updateField(field.name, e.target.value)}
-                  className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-900 focus:outline-none focus:border-brand-400 focus:bg-white transition-colors appearance-none"
-                >
-                  <option value="">Select {field.label}</option>
-                  {field.options.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                </select>
-                <svg viewBox="0 0 24 24" className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" strokeWidth="2">
-                  <polyline points="6 9 12 15 18 9" />
-                </svg>
-              </div>
-            ) : (
-              <FormInput type={field.type} placeholder={field.label} value={form[field.name]} onChange={(e) => updateField(field.name, e.target.value)} required={field.required} />
-            )}
+            <FormInput type={field.type} placeholder={field.label} value={form[field.name]} onChange={(e) => updateField(field.name, e.target.value)} required={field.required} />
             {field.name === 'password' && form.password && <PasswordStrengthIndicator password={form.password} />}
           </div>
         ))}

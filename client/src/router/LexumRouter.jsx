@@ -42,21 +42,21 @@ const Lexum = (() => {
     }
     if (!loaderEl) {
       loaderEl = document.createElement('div');
-      loaderEl.className = 'fixed inset-0 bg-white z-50 hidden flex items-center justify-center';
+      loaderEl.className = 'fixed inset-0 tm-canvas z-50 hidden flex items-center justify-center';
       document.body.appendChild(loaderEl);
       spinnerEl = document.createElement('div');
-      spinnerEl.className = 'w-16 h-16 border-4 border-brand-500 border-t-transparent rounded-full animate-spin';
+      spinnerEl.className = 'w-10 h-10 border-4 border-brand-500 border-t-transparent rounded-full animate-spin';
       loaderEl.appendChild(spinnerEl);
       const style = document.createElement('style');
       style.textContent = `
         @keyframes spin { to { transform: rotate(360deg); } }
-        .animate-spin { animation: spin 1s linear infinite; }
+        .animate-spin { animation: spin 0.7s linear infinite; }
       `;
       document.head.appendChild(style);
     }
   };
 
-  const showLoader = (minDuration = 500) => {
+  const showLoader = (minDuration = 0) => {
     ensureLoader();
     clearTimeout(loaderTimeout);
     loaderEl.classList.remove('hidden');
@@ -66,10 +66,8 @@ const Lexum = (() => {
 
   const hideLoader = () => {
     if (!loaderEl) return;
-    const elapsed = performance.now() - (loaderStart || 0);
-    const remaining = Math.max(0, 500 - elapsed);
     clearTimeout(loaderTimeout);
-    setTimeout(() => { loaderEl.classList.add('hidden'); }, remaining);
+    loaderEl.classList.add('hidden');
   };
 
   const tryHideLoader = () => hideLoader();
@@ -183,13 +181,12 @@ const Lexum = (() => {
       { className: 'route-outlet-container w-full h-full' },
       Object.entries(mountedPages).map(([pathKey, page]) => {
         const isActive = pathKey === activePath;
-        const isSnaps = pathKey === '/snaps' || pathKey.includes('/snaps');
         return React.createElement(
           'div',
           {
             key: pathKey,
             style: { display: isActive ? 'block' : 'none' },
-            className: `route-page-wrapper w-full h-full ${isActive ? 'route-active' : ''} ${isSnaps ? 'snaps-context' : ''}`
+            className: `route-page-wrapper w-full h-full ${isActive ? 'route-active' : ''}`
           },
           React.createElement(
             React.Suspense,

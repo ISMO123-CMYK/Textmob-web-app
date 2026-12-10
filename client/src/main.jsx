@@ -3,51 +3,52 @@ import './index.css';
 import Lexum from './router/LexumRouter';
 import AppWrapper from './components/layout/AppWrapper';
 
-// Pages
+// Core eager routes (fast boot on feed & post viewer)
 import HomeMobile from './pages/home/HomeMobile';
 import HomeDesktop from './pages/home/HomeDesktop';
-import SavedPostsMobile from './pages/home/SavedPostsMobile';
-import SavedPostsDesktop from './pages/home/SavedPostsDesktop';
-import Discussions from './pages/discussions/Discussions';
 import AuthPage from './pages/auth/AuthPage';
-const LoudaChatMobile = React.lazy(() => import('./pages/chats/LoudaChatMobile'));
-const LoudaChatDesktop = React.lazy(() => import('./pages/chats/LoudaChatDesktop'));
-import ActivityMobile from './pages/activity/ActivityMobile';
-import ActivityDesktop from './pages/activity/ActivityDesktop';
-import ConnectionsMobile from './pages/connections/ConnectionsMobile';
-import ConnectionsDesktop from './pages/connections/ConnectionsDesktop';
-import ViewPage from './pages/posts/ViewPage';
 import PostMobile from './pages/posts/PostMobile';
 import PostDesktop from './pages/posts/PostDesktop';
-import MenuDesktop from './pages/menu/MenuDesktop';
-import MenuMobile from './pages/menu/MenuMobile';
-import LogoutPage from './pages/LogoutPage';
-import PostUpdateMobile from './pages/posts/PostUpdateMobile';
-import PostUpdateDesktop from './pages/posts/PostUpdateDesktop';
-import ProfileMobile from './pages/profile/ProfileMobile';
-import ProfileDesktop from './pages/profile/ProfileDesktop';
-import StoriesPage from './pages/stories/StoriesPage';
-import WalletMobile from './pages/wallet/WalletMobile';
-import WalletDesktop from './pages/wallet/WalletDesktop';
-import SnapsMobile from './pages/snaps/SnapsMobile';
-import SnapsDesktop from './pages/snaps/SnapsDesktop';
-import TopSearchMobile from './pages/search/TopSearchMobile';
-import TopSearchDesktop from './pages/search/TopSearchDesktop';
-import HallOfFameMobile from './pages/halloffame/HallOfFameMobile';
-import HallOfFameDesktop from './pages/halloffame/HallOfFameDesktop';
-import HashtagMobile from './pages/hashtag/HashtagMobile';
-import HashtagDesktop from './pages/hashtag/HashtagDesktop';
-import LiveViewMobile from './pages/live/LiveViewMobile';
-import LiveViewDesktop from './pages/live/LiveViewDesktop';
-import MakePostMobile from './pages/posts/MakePostMobile';
-import MakePostDesktop from './pages/posts/MakePostDesktop';
-import CreateLiveMobile from './pages/live/CreateLiveMobile';
-import CreateLiveDesktop from './pages/live/CreateLiveDesktop';
-import AccountsCenter from './pages/AccountsCenter';
-import AboutPage from './pages/about/AboutPage';
-import InstallPage from './pages/InstallPage';
 
-// Initialize feed state (matches Zn's __feedState from bundle)
+// Code-split secondary routes for snappy bundle performance
+const SavedPostsMobile = React.lazy(() => import('./pages/home/SavedPostsMobile'));
+const SavedPostsDesktop = React.lazy(() => import('./pages/home/SavedPostsDesktop'));
+const Discussions = React.lazy(() => import('./pages/discussions/Discussions'));
+const LoudaChatMobile = React.lazy(() => import('./pages/chats/LoudaChatMobile'));
+const LoudaChatDesktop = React.lazy(() => import('./pages/chats/LoudaChatDesktop'));
+const ActivityMobile = React.lazy(() => import('./pages/activity/ActivityMobile'));
+const ActivityDesktop = React.lazy(() => import('./pages/activity/ActivityDesktop'));
+const ConnectionsMobile = React.lazy(() => import('./pages/connections/ConnectionsMobile'));
+const ConnectionsDesktop = React.lazy(() => import('./pages/connections/ConnectionsDesktop'));
+const ViewPage = React.lazy(() => import('./pages/posts/ViewPage'));
+const MenuDesktop = React.lazy(() => import('./pages/menu/MenuDesktop'));
+const MenuMobile = React.lazy(() => import('./pages/menu/MenuMobile'));
+const LogoutPage = React.lazy(() => import('./pages/LogoutPage'));
+const PostUpdateMobile = React.lazy(() => import('./pages/posts/PostUpdateMobile'));
+const PostUpdateDesktop = React.lazy(() => import('./pages/posts/PostUpdateDesktop'));
+const ProfileMobile = React.lazy(() => import('./pages/profile/ProfileMobile'));
+const ProfileDesktop = React.lazy(() => import('./pages/profile/ProfileDesktop'));
+const WalletMobile = React.lazy(() => import('./pages/wallet/WalletMobile'));
+const WalletDesktop = React.lazy(() => import('./pages/wallet/WalletDesktop'));
+const SnapsMobile = React.lazy(() => import('./pages/snaps/SnapsMobile'));
+const SnapsDesktop = React.lazy(() => import('./pages/snaps/SnapsDesktop'));
+const TopSearchMobile = React.lazy(() => import('./pages/search/TopSearchMobile'));
+const TopSearchDesktop = React.lazy(() => import('./pages/search/TopSearchDesktop'));
+const HallOfFameMobile = React.lazy(() => import('./pages/halloffame/HallOfFameMobile'));
+const HallOfFameDesktop = React.lazy(() => import('./pages/halloffame/HallOfFameDesktop'));
+const HashtagMobile = React.lazy(() => import('./pages/hashtag/HashtagMobile'));
+const HashtagDesktop = React.lazy(() => import('./pages/hashtag/HashtagDesktop'));
+const LiveViewMobile = React.lazy(() => import('./pages/live/LiveViewMobile'));
+const LiveViewDesktop = React.lazy(() => import('./pages/live/LiveViewDesktop'));
+const MakePostMobile = React.lazy(() => import('./pages/posts/MakePostMobile'));
+const MakePostDesktop = React.lazy(() => import('./pages/posts/MakePostDesktop'));
+const CreateLiveMobile = React.lazy(() => import('./pages/live/CreateLiveMobile'));
+const CreateLiveDesktop = React.lazy(() => import('./pages/live/CreateLiveDesktop'));
+const AccountsCenter = React.lazy(() => import('./pages/AccountsCenter'));
+const AboutPage = React.lazy(() => import('./pages/about/AboutPage'));
+const InstallPage = React.lazy(() => import('./pages/InstallPage'));
+
+// Initialize feed state
 window.__feedState = window.__feedState || {
   activeTab: 'foryou',
   foryou: { posts: [], page: 1, hasMore: true, scrollY: 0 },
@@ -58,7 +59,7 @@ window.__feedState = window.__feedState || {
 Lexum.init({
   root: 'app',
   mode: 'history',
-    routes: [
+  routes: [
     { path: '/', responsive: { mobile: HomeMobile, desktop: HomeDesktop } },
     { path: '/feed', responsive: { mobile: HomeMobile, desktop: HomeDesktop } },
     { path: '/auth', component: AuthPage },

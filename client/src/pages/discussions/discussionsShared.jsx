@@ -1,7 +1,61 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { apiFetch } from '../../config/api';
 
-export const CATEGORIES = ['all', 'general', 'football', 'technology', 'music', 'politics', 'religion', 'entertainment', 'gaming', 'business', 'education'];
+export const CATEGORIES = [
+  'all',
+  'technology',
+  'education',
+  'business',
+  'entertainment',
+  'sports',
+  'lifestyle',
+  'career',
+  'relationships',
+  'politics',
+  'autos',
+  'religion',
+  'general',
+];
+
+export const CATEGORY_META = {
+  all: { label: 'All Topics', desc: 'Ideas, stories, opinions and conversations from across Textmob.' },
+  technology: { label: 'Technology', desc: 'Software, startups, gadgets, AI and the Nigerian tech ecosystem.' },
+  education: { label: 'Education', desc: 'Schools, universities, scholarships, exams and learning.' },
+  business: { label: 'Business', desc: 'Entrepreneurship, money, markets, and building companies.' },
+  entertainment: { label: 'Entertainment', desc: 'Movies, music, pop culture and creative arts.' },
+  sports: { label: 'Sports', desc: 'Football, athletics, leagues and sports debates.' },
+  lifestyle: { label: 'Lifestyle', desc: 'Everyday living, food, travel, health and culture.' },
+  career: { label: 'Career', desc: 'Jobs, remote work, freelancing and professional growth.' },
+  relationships: { label: 'Relationships', desc: 'People, dating, family and social life.' },
+  politics: { label: 'Politics & Society', desc: 'Public policy, governance, civic conversations and news.' },
+  autos: { label: 'Autos', desc: 'Cars, transportation, reviews and maintenance.' },
+  religion: { label: 'Religion & Culture', desc: 'Beliefs, traditions, philosophy and community values.' },
+  general: { label: 'General', desc: 'Everything else worth reading and discussing.' },
+};
+
+const BOOKMARKS_KEY = 'textmob_gist_bookmarks';
+export function getGistBookmarks() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(BOOKMARKS_KEY) || '[]');
+    return Array.isArray(raw) ? raw.map(String) : [];
+  } catch { return []; }
+}
+export function isGistBookmarked(id) {
+  return getGistBookmarks().includes(String(id));
+}
+export function toggleGistBookmark(id) {
+  const key = String(id);
+  const list = getGistBookmarks();
+  const next = list.includes(key) ? list.filter(x => x !== key) : [key, ...list];
+  try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(next)); } catch {}
+  return next.includes(key);
+}
+
+export function estimateReadTime(text) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
+  const mins = Math.max(1, Math.ceil(words / 200));
+  return `${mins} min read`;
+}
 export const REACTION_EMOJIS = ['❤️', '🔥', '😂', '👍', '😮', '😢', '👏', '🙏', '💯', '😍'];
 
 export function timeAgo(d) {

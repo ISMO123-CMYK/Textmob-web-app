@@ -218,18 +218,45 @@ class B2Storage {
   }
 }
 
+// Only ONE instance may write to the production bucket. A dev machine that runs
+// server.js with the same TEXTDB_B2_* credentials silently steals the manifest:
+// its stale DB gets snapshotted, `manifest-main.json` flips to the old data, and
+// the next cloud cold boot restores it (that is exactly how a 413-user cloud DB
+// became 341 users on 2026-11-06). Reads stay open everywhere so diagnostics
+// (check-backups.js) work from any machine; writes require an explicit role.
+function isPrimaryWriter(env) {
+  if (env.TEXTDB_CLOUD_WRITER === 'true') return true;
+  // Render sets RENDER=true on every service; other hosts can opt in the same way.
+  return env.RENDER === 'true' || env.RENDER === '1';
+}
+
 function createStorage(env) {
   env = env || process.env;
   const keyId = env.TEXTDB_B2_KEY_ID;
   const appKey = env.TEXTDB_B2_APP_KEY;
   const bucket = env.TEXTDB_B2_BUCKET || 'textdb';
   if (keyId && appKey) {
-    console.log('[textdb] storage: Backblaze B2 (bucket: ' + bucket + ')');
-    return new B2Storage({ keyId, appKey, bucket });
+    const storage = new B2Storage({ keyId, appKey, bucket });
+    if (!isPrimaryWriter(env)) {
+      const refuse = (key) => {
+        throw new Error(
+          'TEXTDB write blocked: this instance is not the primary writer for bucket ' + bucket +
+          ' (refusing to upload ' + key + '). Set TEXTDB_CLOUD_WRITER=true only on the ONE ' +
+          'instance that owns production, or unset TEXTDB_B2_KEY_ID/TEXTDB_B2_APP_KEY locally.'
+        );
+      };
+      storage.put = refuse;
+      storage.delete = refuse;
+      storage.writeGuarded = true;
+      console.log('[textdb] storage: Backblaze B2 (bucket: ' + bucket + ') READ-ONLY — not the primary writer');
+    } else {
+      console.log('[textdb] storage: Backblaze B2 (bucket: ' + bucket + ')');
+    }
+    return storage;
   }
   const dir = env.TEXTDB_REMOTE_DIR || path.join(env.TEXTDB_DIR || 'server/data/textdb', 'remote-emulation');
   console.log('[textdb] storage: LOCAL emulation at ' + dir + ' (set TEXTDB_B2_* to enable Backblaze B2)');
   return new LocalDirStorage(dir);
 }
 
-module.exports = { createStorage, LocalDirStorage, B2Storage };
+module.exports = { createStorage, isPrimaryWriter, LocalDirStorage, B2Storage };

@@ -18,18 +18,18 @@ function formatStat(num) {
 
 function SkeletonCard() {
   return (
-    <div className="bg-[#0b101e] border border-gray-800/60 rounded-lg p-3.5 md:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3.5 md:gap-4 animate-pulse">
+    <div className="tm-glass-card rounded-3xl p-4 md:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3.5 md:gap-4 animate-pulse">
       <div className="flex items-center gap-3 md:gap-4 flex-1">
-        <div className="w-10 h-11 md:w-11 md:h-12 rounded-lg bg-gray-800/60 flex-shrink-0" />
-        <div className="w-11 h-11 md:w-13 md:h-13 rounded-full bg-gray-800/60 flex-shrink-0" />
+        <div className="w-10 h-11 md:w-11 md:h-12 rounded-2xl bg-gray-200/70 dark:bg-white/10 flex-shrink-0" />
+        <div className="w-11 h-11 md:w-13 md:h-13 rounded-full bg-gray-200/70 dark:bg-white/10 flex-shrink-0" />
         <div className="flex-1 space-y-2 min-w-0">
-          <div className="h-4 bg-gray-800/60 rounded w-2/5" />
-          <div className="h-3 bg-gray-800/40 rounded w-1/4" />
+          <div className="h-4 bg-gray-200/70 dark:bg-white/10 rounded w-2/5" />
+          <div className="h-3 bg-gray-200/50 dark:bg-white/5 rounded w-1/4" />
         </div>
       </div>
-      <div className="flex items-center gap-6 pt-2.5 md:pt-0 border-t border-gray-800/40 md:border-t-0 pl-1 md:pl-0">
-        <div className="w-14 h-7 bg-gray-800/40 rounded" />
-        <div className="w-14 h-7 bg-gray-800/40 rounded" />
+      <div className="flex items-center gap-6 pt-2.5 md:pt-0 border-t border-gray-200/50 dark:border-white/10 md:border-t-0 pl-1 md:pl-0">
+        <div className="w-14 h-7 bg-gray-200/50 dark:bg-white/5 rounded" />
+        <div className="w-14 h-7 bg-gray-200/50 dark:bg-white/5 rounded" />
       </div>
     </div>
   );
@@ -169,20 +169,20 @@ export default function HallOfFameContent() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#050811] md:bg-[#F7F8FC] text-gray-100 md:text-gray-900 pb-24 md:pb-12 selection:bg-brand-600 selection:text-white">
+    <div className="min-h-screen tm-canvas text-gray-900 dark:text-slate-100 pb-24 md:pb-12 selection:bg-brand-600 selection:text-white">
       <div className="max-w-3xl md:max-w-5xl mx-auto px-4 md:px-8 pt-6 md:pt-10">
 
         {/* Header Section */}
         <div className="flex items-center justify-between mb-8">
           <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-lg bg-gradient-to-b from-brand-600 to-brand-800 border border-brand-400/30 flex items-center justify-center text-white shadow-[0_0_25px_-5px_rgba(43, 62, 232,0.4)] flex-shrink-0">
+            <div className="w-12 h-12 rounded-full bg-brand-600 flex items-center justify-center text-white flex-shrink-0">
               <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current text-white" strokeWidth="0">
                 <path d="M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0011 15.9V19H7v2h10v-2h-4v-3.1c1.77-.41 3.22-1.6 3.61-3.06C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z" />
               </svg>
             </div>
             <div>
-              <h1 className="text-2xl md:text-3xl font-black text-white md:text-gray-900 tracking-tight">Hall of Fame</h1>
-              <p className="text-xs md:text-sm text-gray-400 md:text-gray-500 mt-0.5 font-medium">Top 5 • by likes + followers • all time</p>
+              <h1 className="text-2xl md:text-3xl font-black text-gray-900 dark:text-slate-100 tracking-tight">Hall of Fame</h1>
+              <p className="text-xs md:text-sm text-gray-500 dark:text-slate-400 mt-0.5 font-medium">Top 5 • by likes + followers • all time</p>
             </div>
           </div>
 
@@ -191,7 +191,7 @@ export default function HallOfFameContent() {
               onClick={() => fetchLeaderboard(true)}
               disabled={refreshing}
               title="Refresh"
-              className="w-10 h-10 rounded-full bg-[#101524] md:bg-white border border-gray-800 md:border-[#E7EAF2] flex items-center justify-center text-gray-400 md:text-gray-500 hover:text-white md:hover:text-gray-900 hover:border-gray-700 md:hover:border-brand-200 transition-all active:scale-95 disabled:opacity-40 shadow-sm"
+              className="w-10 h-10 rounded-full tm-glass border border-gray-200/70 dark:border-white/10 flex items-center justify-center text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white transition-all active:scale-90 disabled:opacity-40 tm-no-shadow"
             >
               <svg viewBox="0 0 24 24" className={cn("w-4 h-4 fill-none stroke-current", refreshing && "animate-spin")} strokeWidth="2.2">
                 <polyline points="23 4 23 10 17 10" />
@@ -200,7 +200,7 @@ export default function HallOfFameContent() {
             </button>
             <button
               onClick={() => setShowRankTips(true)}
-              className="flex items-center gap-1.5 h-10 px-4 rounded-full bg-[#101524] md:bg-white border border-brand-900/60 md:border-brand-100 text-xs font-bold text-brand-400 md:text-brand-600 hover:bg-brand-950/40 md:hover:bg-brand-50 hover:border-brand-700/60 active:scale-95 transition-all shadow-sm"
+              className="flex items-center gap-1.5 h-10 px-4 rounded-full tm-glass border border-gray-200/70 dark:border-white/10 text-xs font-bold text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-white/10 active:scale-95 transition-all tm-no-shadow"
             >
               <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2">
                 <circle cx="12" cy="12" r="10" />
@@ -244,14 +244,14 @@ export default function HallOfFameContent() {
                 <div
                   key={user.id || user.username || idx}
                   className={cn(
-                    "rounded-2xl p-3.5 md:p-6 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-5 transition-all duration-200 relative shadow-sm md:shadow-md",
+                    "rounded-3xl tm-glass-card p-3.5 md:p-6 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-5 transition-all duration-200 relative",
                     isGold
-                      ? "bg-[#0b101e] md:bg-white border border-amber-500/40 md:border-amber-200 shadow-[0_0_30px_-8px_rgba(245,158,11,0.18)] md:shadow-md hover:border-amber-500/60"
+                      ? "border-amber-400/60 dark:border-amber-500/40"
                       : isSilver
-                      ? "bg-[#0b101e] md:bg-white border border-slate-700/60 md:border-[#E7EAF2] shadow-[0_0_20px_-10px_rgba(148,163,184,0.12)] md:shadow-sm hover:border-slate-600 md:hover:border-slate-300"
+                      ? "border-slate-300/80 dark:border-slate-600/50"
                       : isBronze
-                      ? "bg-[#0b101e] md:bg-white border border-amber-800/40 md:border-orange-200 shadow-[0_0_20px_-10px_rgba(217,119,6,0.12)] md:shadow-sm hover:border-amber-700/60"
-                      : "bg-[#0b101e] md:bg-white border border-gray-800/60 md:border-[#E7EAF2] hover:border-gray-700/80 md:hover:border-brand-200"
+                      ? "border-orange-300/70 dark:border-orange-500/40"
+                      : "hover:border-brand-300 dark:hover:border-brand-500/40"
                   )}
                 >
                   {/* Top Row on Mobile / Left Group on Desktop: Rank Badge + Avatar + User Info + Mobile Menu */}
@@ -305,7 +305,7 @@ export default function HallOfFameContent() {
                           <a
                             href={`/@${user.username}`}
                             data-lexum={true}
-                            className="text-sm md:text-base font-bold text-white md:text-gray-900 truncate hover:underline hover:text-brand-400 md:hover:text-brand-600 transition-colors"
+                            className="text-sm md:text-base font-bold text-gray-900 dark:text-slate-100 truncate hover:underline hover:text-brand-600 transition-colors"
                           >
                             {user.fullname || user.username}
                           </a>

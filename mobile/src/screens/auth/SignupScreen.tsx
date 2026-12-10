@@ -33,7 +33,6 @@ const STEPS: Step[] = [
     fields: [
       { name: 'email', label: 'Email address', type: 'email', required: true },
       { name: 'phone', label: 'Phone number', type: 'phone', required: false },
-      { name: 'profile_type', label: 'Profile type', type: 'select', required: true, options: ['Individual', 'Organisation'] },
     ],
   },
   {
@@ -57,7 +56,7 @@ export default function SignupScreen({ navigation, route }: { navigation: any; r
   const [error, setError] = useState('');
   const [form, setForm] = useState<Record<string, string>>({
     fullName: '', username: '', phone: '', email: '',
-    password: '', confirmPassword: '', profile_type: '',
+    password: '', confirmPassword: '', profile_type: 'Organisation',
   });
 
   useEffect(() => {

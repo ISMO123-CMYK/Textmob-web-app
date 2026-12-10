@@ -1,4 +1,4 @@
-﻿import { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { apiFetch } from '../../config/api';
 import { cn } from '../../utils/classNames';
 
@@ -93,23 +93,23 @@ export default function GiftCoinsModal({ open, onClose, recipientUsername, recip
 
  return (
  <>
- <div className="fixed inset-0 bg-black/40 z-40" onClick={onClose} />
+ <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-40" onClick={onClose} />
  <div
  className={cn(
- 'fixed bottom-0 left-0 right-0 bg-white rounded-t-lg z-50 flex flex-col',
- 'md:inset-0 md:m-auto md:rounded-lg md:max-w-sm md:h-fit md:border md:border-gray-100 md:shadow-2xl'
+ 'fixed bottom-0 left-0 right-0 tm-glass-card rounded-t-3xl z-50 flex flex-col',
+ 'md:inset-0 md:m-auto md:rounded-3xl md:max-w-sm md:h-fit border border-gray-200/70 dark:border-white/10'
  )}
  >
  <div className="md:hidden flex justify-center pt-2.5 pb-1">
- <div className="w-8 h-1 rounded-full bg-gray-200 " />
+ <div className="w-8 h-1 rounded-full bg-gray-300 dark:bg-white/20" />
  </div>
 
  {/* Header */}
- <div className="flex items-center justify-between px-5 pt-3 pb-3 border-b border-gray-100 ">
- <h3 className="text-sm font-black text-gray-900 ">Gift Mobcoins</h3>
+ <div className="flex items-center justify-between px-5 pt-3 pb-3 border-b border-gray-200/60 dark:border-white/10">
+ <h3 className="text-sm font-black text-gray-900 dark:text-slate-100">Gift Mobcoins</h3>
  <button
  onClick={onClose}
- className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:bg-gray-100 transition-colors"
+ className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 transition-colors tm-no-shadow"
  >
  <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2.5">
  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />

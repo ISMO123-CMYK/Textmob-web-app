@@ -9,6 +9,14 @@ function tsSlug() {
   return new Date().toISOString().replace(/[:.]/g, '-');
 }
 
+function countRows(engine, table) {
+  try {
+    return Number(engine.rawGet('SELECT COUNT(*) AS c FROM "' + table + '"', []).c);
+  } catch {
+    return 0;
+  }
+}
+
 class Replicator {
   constructor(engines, storage, opts) {
     this.engines = engines;
@@ -54,6 +62,18 @@ class Replicator {
     if (prevTs && engine.lastWriteAt && engine.lastWriteAt <= prevTs) {
       return;
     }
+    // Regression guard: never let a smaller/older database become the manifest.
+    // A stale instance sharing this bucket used to overwrite manifest-main.json
+    // with fewer users, and the next cloud cold boot restored the stale data.
+    const usersNow = countRows(engine, 'users');
+    if (prev && prev.users && usersNow && usersNow < prev.users * 0.9) {
+      console.error(
+        '[textdb:replicator] REFUSED snapshot for ' + ns + ': local users=' + usersNow +
+        ' < manifest users=' + prev.users + ' (would roll the cloud back). ' +
+        'This instance is probably NOT the primary writer — see TEXTDB_CLOUD_WRITER.'
+      );
+      return;
+    }
     const ts = new Date().toISOString();
     const tmpFile = path.join(this.tmpDir, ns + '-' + tsSlug() + '.db');
     try {
@@ -64,7 +84,7 @@ class Replicator {
       const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
       const name = 'snapshots/' + ns + '/snap-' + tsSlug() + '.db.gz';
       await this.storage.put(name, buf);
-      const manifest = { ns, latest: name, sha256, ts, size: buf.length };
+      const manifest = { ns, latest: name, sha256, ts, size: buf.length, users: usersNow || undefined };
       await this.storage.put('manifest-' + ns + '.json', JSON.stringify(manifest));
       this.lastSnapshot[ns] = manifest;
       await this._prune(ns);

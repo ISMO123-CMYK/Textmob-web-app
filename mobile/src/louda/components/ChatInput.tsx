@@ -525,7 +525,7 @@ export function ChatInput({
         mimeType: a.mimeType || '',
         fileSize: a.size,
       })) as any;
-      const audioAssets = assets.filter((asset) => asset.mimeType.startsWith('audio/'));
+      const audioAssets = assets.filter((asset: any) => asset.mimeType.startsWith('audio/'));
       if (audioAssets.length < assets.length) {
         loudaAlert({ title: 'Unsupported item', message: 'Only audio files can be attached here. Photos and videos use the media picker.' });
       }

@@ -1,2 +1,4 @@
-import SnapsContent from './SnapsContent';
-export default function SnapsMobile({ id }) { return <SnapsContent startSnapId={id} />; }
+import HomeMobile from '../home/HomeMobile';
+export default function SnapsMobile({ id }) {
+  return <HomeMobile initialView="snaps" startSnapId={id} />;
+}

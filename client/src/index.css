@@ -8,6 +8,53 @@
   --ease-silky: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --ease-smooth: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --tm-canvas-bg: radial-gradient(circle at 15% 15%, rgba(255,255,255,0.92), rgba(232,235,240,0.88) 48%, rgba(218,222,229,0.92) 100%);
+  --tm-glass-bg: rgba(255, 255, 255, 0.68);
+  --tm-card-bg: rgba(255, 255, 255, 0.88);
+  --tm-surface-subtle: rgba(241, 243, 247, 0.85);
+  --tm-border: rgba(15, 23, 42, 0.08);
+  --tm-text: #0f172a;
+  --tm-muted: #64748b;
+}
+
+html.dark {
+  --tm-canvas-bg: radial-gradient(circle at 15% 15%, rgba(24, 28, 38, 0.96), rgba(16, 19, 27, 0.98) 55%, rgba(11, 13, 19, 1) 100%);
+  --tm-glass-bg: rgba(22, 26, 36, 0.72);
+  --tm-card-bg: rgba(24, 28, 38, 0.88);
+  --tm-surface-subtle: rgba(34, 40, 54, 0.8);
+  --tm-border: rgba(255, 255, 255, 0.09);
+  --tm-text: #f1f5f9;
+  --tm-muted: #94a3b8;
+}
+
+/* Greyish-whitish blurry canvas (auto-adapts to dark mode) */
+.tm-canvas {
+  background: var(--tm-canvas-bg);
+  color: var(--tm-text);
+}
+
+.tm-glass {
+  background: var(--tm-glass-bg);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border-color: var(--tm-border);
+}
+
+.tm-glass-card {
+  background: var(--tm-card-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--tm-border);
+  box-shadow: none !important;
+}
+
+/* No shadows on focused/active controls */
+.tm-no-shadow,
+.tm-no-shadow:focus,
+.tm-no-shadow:focus-visible,
+button:focus,
+button:focus-visible {
+  box-shadow: none !important;
 }
 
 /* Font smoothing */
@@ -26,13 +73,12 @@ button, a, input, select, textarea, [role="button"] {
               transform 0.15s var(--ease-silky);
 }
 
-/* Milky focus rings */
+/* Clean focus rings (no heavy box shadows) */
 input:focus, select:focus, textarea:focus {
   outline: none;
   border-color: #2B3EE8 !important;
-  box-shadow: 0 0 0 3px rgba(43, 62, 232, 0.08);
-  transition: border-color 0.25s var(--ease-silky),
-              box-shadow 0.25s var(--ease-silky);
+  box-shadow: none;
+  transition: border-color 0.2s var(--ease-silky);
 }
 
 /* Smooth image rendering */
@@ -49,9 +95,12 @@ img {
   color: #2B3EE8 !important;
 }
 
-/* Solid panels (no frosted glass) */
+/* Frosted solid panels (light + dark aware) */
 .panel-solid {
-  background: #ffffff !important;
+  background: var(--tm-glass-bg) !important;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-color: var(--tm-border) !important;
 }
 
 /* ═══ SNAPS NUCLEAR RESET ═══════════════════════════════════════════
@@ -118,6 +167,72 @@ img {
   animation: none !important;
 }
 
+/* ═══ SNAP MUSIC PILL + OPTIONS MENU ═══════════════════════════════ */
+.snap-eq-bar {
+  width: 2px;
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #67e8f9, #a78bfa);
+  box-shadow: 0 0 6px rgba(103, 232, 249, 0.45);
+}
+/* The .snaps-context reset kills animations/backdrop filters — re-enable ours */
+.snaps-context .snap-music-pill {
+  animation: snapMusicIn 0.35s cubic-bezier(0.22, 0.68, 0, 1) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+}
+.snaps-context .snap-eq-bar {
+  animation: snapEqPulse 0.9s ease-in-out infinite !important;
+}
+.snaps-context .snap-disc-spin {
+  animation: snapDiscSpin 7s linear infinite !important;
+}
+@keyframes snapMusicIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes snapEqPulse {
+  0%, 100% { height: 4px; opacity: 0.6; }
+  50% { height: 13px; opacity: 1; }
+}
+@keyframes snapDiscSpin {
+  to { transform: rotate(360deg); }
+}
+/* Options menu (rendered in a portal, outside the snaps reset scope) */
+@keyframes tmSnapBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes tmSnapSheetUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+@keyframes tmSnapModalIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Mobile collapsible bottom nav */
+.tm-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.tm-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+@keyframes tmNavFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes tmNavExpand {
+  from { opacity: 0; transform: translateY(22px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes tmNavSheetUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
 @keyframes slide-up {
   from { transform: translateY(100%); opacity: 0; }
   to { transform: translateY(0); opacity: 1; }
@@ -174,19 +289,30 @@ img {
 
 /* ═══ TEXTMOB ACCOUNT CENTER — scoped design system ═════════════════ */
 .accounts-center-page {
-  --ac-canvas: #F7F8FC;
-  --ac-surface: #FFFFFF;
-  --ac-border: #E7EAF2;
+  --ac-canvas: transparent;
+  --ac-surface: var(--tm-card-bg);
+  --ac-border: var(--tm-border);
   --ac-primary: #2B3EE8;
-  --ac-text: #172033;
-  --ac-muted: #64748B;
+  --ac-text: var(--tm-text);
+  --ac-muted: var(--tm-muted);
 }
 .accounts-center-page .bg-white.border.border-gray-200.rounded-lg,
 .accounts-center-page .bg-white.border.border-gray-200.rounded-xl,
 .accounts-center-page .bg-white.border.border-gray-200 {
+  background: var(--ac-surface) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border-color: var(--ac-border) !important;
-  border-radius: 16px !important;
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.035), 0 5px 18px rgba(16, 24, 40, 0.025);
+  border-radius: 20px !important;
+  box-shadow: none !important;
+}
+html.dark .accounts-center-page .bg-white {
+  background: var(--tm-card-bg) !important;
+  color: var(--tm-text);
+}
+html.dark .accounts-center-page .bg-gray-50,
+html.dark .accounts-center-page .bg-gray-100 {
+  background: var(--tm-surface-subtle) !important;
 }
 .accounts-center-page h2 {
   color: var(--ac-text);

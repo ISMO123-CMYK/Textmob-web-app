@@ -41,6 +41,9 @@ server.js ──> supabase / supabase2 (shim clients)
 | `textdb/scripts/cleanup-b2.js` | One-off B2 cleanup helper (paginated delete). |
 | `textdb/scripts/test-textdb.js` | 39-check suite: CRUD, filters, embeds, outbox drain, snapshot, wipe+restore. |
 | `textdb/scripts/test-contains.js` | 7-check suite for the `contains` operator. |
+| `textdb/scripts/check-backups.js` | **Disaster check (read-only)**: lists every B2 snapshot with its user/post count + newest signup, the overwritten `manifest-main.json` versions, and how many user ids exist as row events. Reports the best snapshot to restore plus what an event replay would add on top of it. `node textdb/scripts/check-backups.js [--no-count]` |
+| `textdb/scripts/restore-to-cloud.js` | **Cloud restore**: rebuilds a snapshot from a local baseline (default: newest file in `server/data/textdb/recovery/`) plus every row that exists *only* as a B2 row event (never applies delete events, never overwrites existing ids), then with `--apply` uploads it as `snapshots/main/snap-<ts>.db.gz` and flips `manifest-main.json`. Dry run by default. |
+| `textdb/scripts/activity-report.js` | **Activity report**: signups + active users for a trailing window (default 7d), most active users ranked by post views vs snap views. `node textdb/scripts/activity-report.js [--days N] [--top N] [--json] [--from-b2]` — `--from-b2` pulls the newest snapshot from Backblaze and replays row events newer than it (use it when the local `main.db` is stale). |
 
 ## One database (merged from the two Supabase projects)
 
@@ -135,7 +138,25 @@ TEXTDB_OUTBOX_INTERVAL_MS=500    # row-event drain interval
 TEXTDB_SNAPSHOT_INTERVAL_MS=300000  # full snapshot every 5 min
 TEXTDB_SNAPSHOT_KEEP=10          # snapshots kept per namespace
 TEXTDB_ADMIN_PASSWORD=1375       # dashboard password
+TEXTDB_CLOUD_WRITER=true         # only on the ONE instance that owns the bucket
 ```
+
+## One writer per bucket
+
+`manifest-main.json` is a single global pointer, so two instances sharing a bucket
+fight over it: whichever snapshots last wins, and the next cold boot restores
+the loser's data. That is exactly how a 413-user production DB was rolled back to
+341 users on 2026-11-06 by a dev machine holding stale `TEXTDB_B2_*` credentials.
+
+Two guards now prevent it:
+
+1. **Write guard** (`textdb/b2.js`) — reads stay open everywhere, but `put`/`delete`
+   throw unless the instance is the primary writer: `RENDER=true` (set by Render
+   automatically) or `TEXTDB_CLOUD_WRITER=true`. A dev box with production
+   credentials boots as `READ-ONLY — not the primary writer` and cannot upload.
+2. **Rollback guard** (`textdb/replicator.js`) — the manifest now records `users`,
+   and a snapshot that would drop the user count by >10% is refused instead of
+   published (logged as `REFUSED snapshot ... would roll the cloud back`).
 
 ## B2 bucket layout (`TextDB`)
 

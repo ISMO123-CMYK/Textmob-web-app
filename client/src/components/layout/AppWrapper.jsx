@@ -1,10 +1,12 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import NotificationBanner from './NotificationBanner';
 import SaveCredentialsBanner from '../ui/SaveCredentialsBanner';
+import ShareModal from '../ui/ShareModal';
 import { SnapUploadProvider } from '../../utils/SnapUploadContext';
 import { apiFetch } from '../../config/api';
 import { fetchProfile } from '../../utils/useProfileCache';
 import AuthPromptModal from '../ui/AuthPromptModal';
+import GlobalOverlays from '../ui/GlobalOverlays';
 import { warmClickSound, initGlobalClickListener } from '../../utils/playMilkyClick';
 
 const STYLES = {
@@ -241,6 +243,8 @@ export default function AppWrapper({ children }) {
           </div>
         </div>
       )}
+      <ShareModal />
+      <GlobalOverlays />
     </SnapUploadProvider>
   );
 }

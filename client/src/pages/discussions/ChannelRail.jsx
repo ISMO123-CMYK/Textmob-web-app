@@ -37,21 +37,21 @@ function loadRailData(user) {
 function ChannelRow({ room, active, locked, unread = 0 }) {
   return (
     <a href={`/discussions/${room.id}`} data-lexum
-      className={`group flex items-center gap-2 mx-2 px-2 py-[7px] rounded-lg text-sm transition-colors ${active ? 'bg-white shadow-sm ring-1 ring-gray-200/70 text-brand-600 font-semibold' : 'text-gray-600 hover:bg-white/70 hover:text-gray-900'}`}>
-      {locked ? <LockIcon className="w-4 h-4 shrink-0 text-gray-400" /> : <HashIcon className="w-4 h-4 shrink-0 text-gray-400 group-hover:text-gray-500" />}
-      <span className={`flex-1 truncate ${unread > 0 ? 'font-bold text-gray-900' : 'font-medium'}`}>{room.title}</span>
+      className={`group flex items-center gap-2 mx-2 px-2.5 py-[7px] rounded-full text-sm transition-colors tm-no-shadow ${active ? 'bg-brand-600 text-white font-semibold' : 'text-gray-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-white'}`}>
+      {locked ? <LockIcon className={`w-4 h-4 shrink-0 ${active ? 'text-white/80' : 'text-gray-400'}`} /> : <HashIcon className={`w-4 h-4 shrink-0 ${active ? 'text-white/90' : 'text-gray-400 group-hover:text-gray-500'}`} />}
+      <span className={`flex-1 truncate ${active ? 'font-bold text-white' : unread > 0 ? 'font-bold text-gray-900 dark:text-slate-100' : 'font-medium'}`}>{room.title}</span>
       {unread > 0 && (
-        <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-brand-600 text-white text-[10px] font-bold flex items-center justify-center">
+        <span className={`shrink-0 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center ${active ? 'bg-white text-brand-600' : 'bg-brand-600 text-white'}`}>
           {unread > 99 ? '99+' : unread}
         </span>
       )}
       {room.status === 'live' ? (
-        <span className="flex items-center gap-1 shrink-0 text-[10px] font-bold text-brand-600">
-          <span className="w-1.5 h-1.5 rounded-full bg-brand-600 animate-pulse" />
+        <span className={`flex items-center gap-1 shrink-0 text-[10px] font-bold ${active ? 'text-white' : 'text-brand-600'}`}>
+          <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${active ? 'bg-white' : 'bg-brand-600'}`} />
           {room.participant_count || 0}
         </span>
       ) : (
-        <span className="text-[10px] text-gray-300 shrink-0">{timeAgo(room.ended_at || room.created_at)}</span>
+        <span className={`text-[10px] shrink-0 ${active ? 'text-white/75' : 'text-gray-300 dark:text-slate-500'}`}>{timeAgo(room.ended_at || room.created_at)}</span>
       )}
     </a>
   );
@@ -153,12 +153,12 @@ export default function ChannelRail({ activeRoomId = '', onNew, onHome }) {
   const toggle = useCallback((key) => setCollapsed(prev => ({ ...prev, [key]: !prev[key] })), []);
 
   return (
-    <div className="hidden md:flex w-60 shrink-0 flex-col h-full bg-gray-50/80 border-r border-gray-200/70 overflow-y-auto scrollbar-thin">
-      <button onClick={onHome} className="h-12 shrink-0 px-3 flex items-center gap-2 border-b border-gray-200/70 hover:bg-gray-100/60 transition-colors">
-        <span className="w-6 h-6 rounded-lg bg-brand-600 flex items-center justify-center shrink-0">
-          <HashIcon className="w-4 h-4 text-white" />
+    <div className="hidden md:flex w-60 shrink-0 flex-col h-full tm-glass border-r border-gray-200/60 dark:border-white/10 overflow-y-auto scrollbar-thin">
+      <button onClick={onHome} className="h-12 shrink-0 px-3 flex items-center gap-2 border-b border-gray-200/60 dark:border-white/10 hover:bg-white/50 dark:hover:bg-white/10 transition-colors">
+        <span className="w-6 h-6 rounded-full bg-brand-600 flex items-center justify-center shrink-0">
+          <HashIcon className="w-3.5 h-3.5 text-white" />
         </span>
-        <span className="font-bold text-sm text-gray-900 flex-1 text-left truncate">Discussions</span>
+        <span className="font-bold text-sm text-gray-900 dark:text-slate-100 flex-1 text-left truncate">Discussions</span>
         {totalUnread > 0 && (
           <span className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-full bg-brand-600 text-white text-[10px] font-bold flex items-center justify-center">
             {totalUnread > 99 ? '99+' : totalUnread}
@@ -199,10 +199,9 @@ export default function ChannelRail({ activeRoomId = '', onNew, onHome }) {
         ))}
       </div>
 
-      {/* pinned CTA - where a Discord-style "start" belongs, not in the page header */}
-      <div className="sticky bottom-0 mt-auto p-3 pt-8 bg-gradient-to-t from-gray-50 via-gray-50/95 to-transparent">
+      <div className="sticky bottom-0 mt-auto p-3 pt-6 bg-gradient-to-t from-white/70 dark:from-slate-900/70 to-transparent">
         <button onClick={onNew}
-          className="w-full py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold rounded-lg transition-all active:scale-[0.98] shadow-md shadow-brand-500/10 flex items-center justify-center gap-1.5">
+          className="w-full py-2.5 bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold rounded-full transition-all active:scale-[0.96] tm-no-shadow flex items-center justify-center gap-1.5">
           <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2.5"><path strokeLinecap="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
           Start a discussion
         </button>
@@ -213,19 +212,16 @@ export default function ChannelRail({ activeRoomId = '', onNew, onHome }) {
 
 /**
  * Discord-style app chrome: site sidebar | discussion channel rail | content.
- * On mobile: `fillMobile` pins content to the viewport (chat), otherwise the
- * children keep their own page scrolling (list views).
  */
 export function DiscussionsShell({ activeRoomId, onNew, onHome, rightPanel = null, fillMobile = false, children }) {
   const desktop = useMediaQuery('(min-width: 768px)');
   if (!desktop) {
-    if (!fillMobile) return children;
-    return <div className="flex flex-col h-screen min-h-0 overflow-hidden bg-[#f8fafc]">{children}</div>;
+    if (!fillMobile) return <>{children}</>;
+    return <div className="flex flex-col h-screen min-h-0 overflow-hidden tm-canvas">{children}</div>;
   }
   return (
-    <div className="flex h-screen bg-[#f8fafc]">
+    <div className="flex h-screen tm-canvas">
       <Sidebar />
-      <ChannelRail activeRoomId={activeRoomId} onNew={onNew} onHome={onHome} />
       <div className="flex-1 flex flex-col min-w-0 h-full">{children}</div>
       {rightPanel}
     </div>

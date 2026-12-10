@@ -61,48 +61,60 @@ export default function MobileHeader() {
 
   if (!isLoggedIn) {
     return (
-      <header className="fixed top-0 left-0 right-0 z-40 bg-white border-b border-gray-200 h-14 flex items-center justify-between px-4">
-        <button onClick={() => window.Lexum?.navigate('/')} className="text-xl font-black text-brand-600 tracking-tighter select-none active:scale-95 transition-transform">textmob</button>
-        <button
-          onClick={() => { window.Lexum?.navigate('/auth'); }}
-          className="px-4 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition-all active:scale-[0.97]"
-        >
-          Log in
-        </button>
+      <header className="fixed top-0 left-0 right-0 z-40 tm-glass border-b border-gray-200/60 dark:border-white/10 h-14 flex items-center justify-between px-4">
+        <button onClick={() => window.Lexum?.navigate('/')} className="text-xl font-black tracking-tighter select-none active:scale-95 transition-transform text-brand-600 dark:text-brand-400">textmob</button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => window.dispatchEvent(new CustomEvent('open-search-modal'))}
+            className="p-2 rounded-full hover:bg-gray-200/60 dark:hover:bg-white/10 text-gray-700 dark:text-slate-200 active:scale-95 transition-all"
+            aria-label="Search"
+          >
+            <NavIcons.Search className="w-5 h-5" />
+          </button>
+          <button
+            onClick={() => { window.Lexum?.navigate('/auth'); }}
+            className="px-4 py-1.5 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition-all active:scale-[0.97]"
+          >
+            Log in
+          </button>
+        </div>
       </header>
     );
   }
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 z-40 panel-solid border-b border-gray-200/50 h-14 flex items-center justify-between px-4">
+      <header className="fixed top-0 left-0 right-0 z-40 tm-glass border-b border-gray-200/60 dark:border-white/10 h-14 flex items-center justify-between px-4">
         {/* Left: Profile avatar button */}
         <button
-          onClick={() => setProfileOpen(true)}
-          className="w-9 h-9 rounded-full overflow-hidden border border-gray-200 active:scale-95 transition-all"
+          onClick={() => window.Lexum?.navigate(`/@${username}`)}
+          className="w-9 h-9 rounded-full overflow-hidden border border-gray-200/80 dark:border-white/15 active:scale-95 transition-all"
+          aria-label="Your profile"
         >
           <img src={profilePic} alt="Profile" className="w-full h-full object-cover" />
         </button>
 
         {/* Center: Branding Logo */}
-        <button onClick={() => window.Lexum?.navigate('/')} className="text-xl font-black text-brand-600 tracking-tighter select-none active:scale-95 transition-transform">
+        <button onClick={() => { window.Lexum?.navigate('/'); window.dispatchEvent(new CustomEvent('textmob-switch-view', { detail: 'posts' })); }} className="text-xl font-black tracking-tighter select-none active:scale-95 transition-transform text-brand-600 dark:text-brand-400">
           textmob
         </button>
 
-        {/* Right: Actions */}
+        {/* Right: In-place Overlay Actions */}
         <div className="flex items-center gap-1">
-          {/* Search Button */}
+          {/* Search Button (in-place modal) */}
           <button
-            onClick={() => window.Lexum?.navigate('/topsearch')}
-            className="p-2 rounded-full hover:bg-gray-100 text-gray-700 active:scale-95 transition-all"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-search-modal'))}
+            className="p-2 rounded-full hover:bg-gray-200/60 dark:hover:bg-white/10 text-gray-700 dark:text-slate-200 active:scale-95 transition-all"
+            aria-label="Search"
           >
             <NavIcons.Search className="w-5 h-5" />
           </button>
 
-          {/* Notification Button */}
+          {/* Notification Button (in-place drawer) */}
           <button
-            onClick={() => window.Lexum?.navigate('/activity')}
-            className="relative p-2 rounded-full hover:bg-gray-100 text-gray-700 active:scale-95 transition-all"
+            onClick={() => window.dispatchEvent(new CustomEvent('open-activity-drawer'))}
+            className="relative p-2 rounded-full hover:bg-gray-200/60 dark:hover:bg-white/10 text-gray-700 dark:text-slate-200 active:scale-95 transition-all"
+            aria-label="Notifications"
           >
             <NavIcons.Bell className="w-5 h-5" />
             {unreadNotifications > 0 && (
@@ -115,7 +127,8 @@ export default function MobileHeader() {
           {/* Menu button */}
           <button
             onClick={() => window.Lexum?.navigate('/menu')}
-            className="p-2 rounded-full hover:bg-gray-100 text-gray-700 active:scale-95 transition-all"
+            className="p-2 rounded-full hover:bg-gray-200/60 dark:hover:bg-white/10 text-gray-700 dark:text-slate-200 active:scale-95 transition-all"
+            aria-label="Menu"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h7" />

@@ -1,0 +1,7 @@
+start
+kind=b2 bucket=TextDB
+ERR B2 download failed: 403 {
+  "code": "download_cap_exceeded",
+  "message": "Cannot download file, download bandwidth or transaction (Class B) cap exceeded. See the Caps & Alerts page to increase your cap.",
+  "status": 403
+}

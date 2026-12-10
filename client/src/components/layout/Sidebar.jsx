@@ -8,7 +8,10 @@ import { LIVE_STREAMING_ENABLED } from '../../config/live';
 
 export default function Sidebar() {
   const [collapsed, setCollapsed] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('sidebar-collapsed') || 'false'); } catch { return false; }
+    try {
+      const saved = localStorage.getItem('sidebar-collapsed-v2');
+      return saved === null ? true : JSON.parse(saved);
+    } catch { return true; }
   });
   const [profile, setProfile] = useState(null);
   const [unread, setUnread] = useState(null);
@@ -142,7 +145,7 @@ export default function Sidebar() {
     { Icon: NavIcons.Feed, label: 'Feed', badge: null, to: '/' },
     { Icon: NavIcons.Snaps, label: 'Snaps', badge: null, to: '/snaps' },
     { Icon: NavIcons.Search, label: 'Discover', badge: null, to: '/topsearch' },
-    { Icon: NavIcons.Discussions, label: 'Discussions', badge: discUnread || null, to: '/discussions' },
+    { Icon: NavIcons.Discussions, label: 'Gists', badge: discUnread || null, to: '/discussions' },
     ...(LIVE_STREAMING_ENABLED ? [{ Icon: NavIcons.Live, label: 'Go Live', badge: null, to: '/create-live' }] : []),
 
     { Icon: NavIcons.Messages, label: 'Messages', badge: loudaUnread || null, to: '/chats' },
@@ -202,11 +205,26 @@ export default function Sidebar() {
 
   return (
     <>
-      <aside className={cn('hidden md:flex flex-col h-screen panel-solid border-r border-gray-200/50 overflow-y-auto sticky top-0 transition-[width] duration-300', collapsed ? 'w-20' : 'w-64')}>
+      <aside className={cn('hidden md:flex flex-col h-screen tm-glass border-r border-gray-200/60 dark:border-white/10 overflow-y-auto sticky top-0 transition-[width] duration-300 z-30', collapsed ? 'w-20' : 'w-64')}>
         {/* Header */}
-        <div className={cn('flex items-center px-4 pt-4 pb-2', collapsed ? 'justify-center' : 'justify-between')}>
-          {!collapsed && <button onClick={() => window.Lexum?.navigate('/')} className="text-sm font-bold text-gray-900 tracking-tight active:scale-95 transition-transform">Textmob</button>}
-          <button onClick={() => { const next = !collapsed; setCollapsed(next); try { localStorage.setItem('sidebar-collapsed', JSON.stringify(next)); } catch { } }} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+        <div className={cn('flex items-center px-4 pt-5 pb-3', collapsed ? 'justify-center' : 'justify-between')}>
+          {!collapsed ? (
+            <button
+              onClick={() => window.Lexum?.navigate('/')}
+              className="text-2xl font-black tracking-tight select-none active:scale-95 transition-transform text-brand-600 dark:text-brand-400"
+            >
+              textmob
+            </button>
+          ) : (
+            <button
+              onClick={() => window.Lexum?.navigate('/')}
+              className="text-xl font-black tracking-tight select-none active:scale-95 transition-transform text-brand-600 dark:text-brand-400"
+              title="textmob"
+            >
+              t
+            </button>
+          )}
+          <button onClick={() => { const next = !collapsed; setCollapsed(next); try { localStorage.setItem('sidebar-collapsed-v2', JSON.stringify(next)); } catch { } }} className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:bg-gray-200/60 dark:hover:bg-white/10 hover:text-gray-700 dark:hover:text-white transition-colors" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
             <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2.5">
               <path strokeLinecap="round" strokeLinejoin="round" d={collapsed ? 'M9 5l7 7-7 7' : 'M15 19l-7-7 7-7'} />
             </svg>
@@ -300,15 +318,47 @@ export default function Sidebar() {
         <div className="mx-4 border-t border-gray-200 mb-2" />
 
         {/* Nav items */}
-        <nav className="flex-1 px-3 space-y-0.5 overflow-y-auto">
+        <nav className="flex-1 px-3 space-y-1 overflow-y-auto">
           {navItems.map(({ Icon, label, badge, to }) => {
             const active = to === '/' ? currentPath === '/' : currentPath.startsWith(to);
+            const handleNavClick = (e) => {
+              if (to === '/snaps') {
+                e.preventDefault();
+                if (currentPath === '/' || currentPath === '/feed') {
+                  window.dispatchEvent(new CustomEvent('textmob-switch-view', { detail: 'snaps' }));
+                } else {
+                  window.Lexum?.navigate('/?view=snaps');
+                }
+                return;
+              }
+              if (to === '/topsearch') {
+                e.preventDefault();
+                window.dispatchEvent(new CustomEvent('open-search-modal'));
+                return;
+              }
+              if (to === '/' && (currentPath === '/' || currentPath === '/feed')) {
+                e.preventDefault();
+                window.dispatchEvent(new CustomEvent('textmob-switch-view', { detail: 'posts' }));
+                window.dispatchEvent(new Event('textmob-feed-refresh'));
+              }
+            };
             return (
-              <a href={to} data-lexum={true} className={cn('flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors', active ? 'bg-brand-50 text-brand-600 font-semibold' : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900')} title={collapsed ? label : undefined} key={label}>
-                <Icon className={cn('w-5 h-5 flex-shrink-0', active ? 'text-brand-600' : 'text-gray-400')} />
+              <a
+                href={to}
+                data-lexum={to !== '/snaps' && to !== '/topsearch'}
+                onClick={handleNavClick}
+                className={cn(
+                  'relative flex items-center gap-3 px-3 py-2.5 rounded-full text-sm font-medium transition-colors active:scale-95',
+                  collapsed ? 'justify-center px-0 w-12 h-12 mx-auto' : '',
+                  active ? 'bg-brand-600 text-white font-semibold' : 'text-gray-600 dark:text-slate-300 hover:bg-gray-200/60 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-white'
+                )}
+                title={collapsed ? label : undefined}
+                key={label}
+              >
+                <Icon className={cn('w-5 h-5 flex-shrink-0', active ? 'text-white' : 'text-gray-500 dark:text-slate-400')} />
                 {!collapsed && <span className="flex-1 truncate">{label}</span>}
                 {!collapsed && badge != null && badge > 0 && <span className="ml-auto text-[10px] font-bold bg-red-500 text-white rounded-full px-1.5 py-0.5 leading-none">{badge > 99 ? '99+' : badge}</span>}
-                {collapsed && badge != null && badge > 0 && <span className="absolute right-2.5 top-1.5 w-2 h-2 bg-red-500 rounded-full" />}
+                {collapsed && badge != null && badge > 0 && <span className="absolute right-2 top-2 w-2 h-2 bg-red-500 rounded-full" />}
               </a>
             );
           })}
@@ -319,7 +369,7 @@ export default function Sidebar() {
           <button
             onClick={() => setCreateMenuOpen(prev => !prev)}
             className={cn(
-              "w-full flex items-center justify-center gap-2 py-3 bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold rounded-lg active:scale-[0.98] transition-all shadow-md shadow-brand-500/10",
+              "w-full flex items-center justify-center gap-2 py-3 bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold rounded-full active:scale-[0.96] transition-all",
               collapsed ? "w-12 h-12 p-0 mx-auto rounded-full" : ""
             )}
             title={collapsed ? "Create" : undefined}
@@ -332,12 +382,12 @@ export default function Sidebar() {
 
           {createMenuOpen && (
             <div
-              className={cn("absolute z-50 bg-white/95 border border-gray-200/50 rounded-lg overflow-hidden shadow-2xl w-48 bottom-full mb-2", collapsed ? "left-2" : "left-3 right-3")}
+              className={cn("absolute z-50 tm-glass-card rounded-2xl overflow-hidden w-48 bottom-full mb-2", collapsed ? "left-2" : "left-3 right-3")}
               style={{ animation: 'sheetSlideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)' }}
             >
               <button
-                onClick={() => { setCreateMenuOpen(false); window.Lexum?.navigate('/make-post'); }}
-                className="w-full flex items-center gap-3 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 transition-colors text-left font-semibold border-b border-gray-100"
+                onClick={() => { setCreateMenuOpen(false); window.dispatchEvent(new CustomEvent('open-quick-compose')); }}
+                className="w-full flex items-center gap-3 px-4 py-3 text-sm text-gray-700 dark:text-slate-200 hover:bg-gray-100/80 dark:hover:bg-white/10 transition-colors text-left font-semibold border-b border-gray-200/60 dark:border-white/10"
               >
                 <NavIcons.Edit className="w-4 h-4 text-brand-500 flex-shrink-0" />
                 <span>Create Post</span>
@@ -345,25 +395,32 @@ export default function Sidebar() {
               {LIVE_STREAMING_ENABLED && (
                 <button
                   onClick={() => { setCreateMenuOpen(false); window.Lexum?.navigate('/create-live'); }}
-                  className="w-full flex items-center gap-3 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 transition-colors text-left font-semibold border-b border-gray-100"
+                  className="w-full flex items-center gap-3 px-4 py-3 text-sm text-gray-700 dark:text-slate-200 hover:bg-gray-100/80 dark:hover:bg-white/10 transition-colors text-left font-semibold border-b border-gray-200/60 dark:border-white/10"
                 >
                   <NavIcons.Live className="w-4 h-4 text-red-500 flex-shrink-0" />
                   <span>Go Live</span>
                 </button>
               )}
               <button
-                onClick={() => { setCreateMenuOpen(false); window.Lexum?.navigate('/snaps'); }}
-                className="w-full flex items-center gap-3 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 transition-colors text-left font-semibold border-b border-gray-100"
+                onClick={() => {
+                  setCreateMenuOpen(false);
+                  if (currentPath === '/' || currentPath === '/feed') {
+                    window.dispatchEvent(new CustomEvent('textmob-switch-view', { detail: 'snaps' }));
+                  } else {
+                    window.Lexum?.navigate('/?view=snaps');
+                  }
+                }}
+                className="w-full flex items-center gap-3 px-4 py-3 text-sm text-gray-700 dark:text-slate-200 hover:bg-gray-100/80 dark:hover:bg-white/10 transition-colors text-left font-semibold border-b border-gray-200/60 dark:border-white/10"
               >
                 <NavIcons.Snaps className="w-4 h-4 text-purple-500 flex-shrink-0" />
-                <span>Create Snap</span>
+                <span>Snaps</span>
               </button>
               <button
                 onClick={() => { setCreateMenuOpen(false); window.Lexum?.navigate('/discussions'); }}
-                className="w-full flex items-center gap-3 px-4 py-3 text-sm text-gray-700 hover:bg-gray-50 transition-colors text-left font-semibold"
+                className="w-full flex items-center gap-3 px-4 py-3 text-sm text-gray-700 dark:text-slate-200 hover:bg-gray-100/80 dark:hover:bg-white/10 transition-colors text-left font-semibold"
               >
                 <NavIcons.Discussions className="w-4 h-4 text-brand-500 flex-shrink-0" />
-                <span>Discussions</span>
+                <span>Gists</span>
               </button>
             </div>
           )}

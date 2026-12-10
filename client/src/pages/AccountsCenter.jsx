@@ -7,8 +7,9 @@ import SkeletonRow from '../components/ui/SkeletonRow';
 import Toggle from '../components/ui/Toggle';
 import RichText from '../components/ui/RichText';
 import AutocompleteDropdown from '../components/layout/AutocompleteDropdown';
+import MobileNav from '../components/layout/MobileNav';
 import NavIcons from '../utils/navIcons';
-import MakePostContent from './posts/MakePostContent';
+import MakePostContent from './posts/steps/MakePostContent.jsx';
 import { LIVE_STREAMING_ENABLED } from '../config/live';
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
@@ -47,6 +48,7 @@ const K = {
   Video: <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="23 7 16 12 23 17 23 7" /><rect x="1" y="5" width="15" height="14" rx="2" ry="2" /></svg>,
   CheckCircle: <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 11.08V12a10 10 0 11-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg>,
   Image: <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><circle cx="8.5" cy="8.5" r="1.5" /><polyline points="21 15 16 10 5 21" /></svg>,
+  Wallet: <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2"><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M16 12h2" /><path d="M2 10h20" /></svg>,
 };
 
 // ─── Nav items ────────────────────────────────────────────────────────────────
@@ -54,7 +56,7 @@ const NAV = [
   {
     section: 'Dashboard', items: [
       { key: 'home', label: 'Overview', icon: K.Home },
-      { key: 'monetize', label: 'Earnings', icon: K.Coin },
+      { key: 'wallet', label: 'Wallet & Earnings', icon: K.Wallet },
       { key: 'analytics', label: 'Analytics', icon: K.Chart },
     ]
   },
@@ -72,7 +74,7 @@ const NAV = [
   },
   {
     section: 'Settings', items: [
-      { key: 'verification', label: 'Textmob Plus', icon: K.Crown },
+      { key: 'verification', label: 'Verification', icon: K.Crown },
       { key: 'profile', label: 'Edit Profile', icon: K.Profile },
       { key: 'prefs', label: 'Preferences', icon: K.Prefs },
       { key: 'danger', label: 'Log Out', icon: K.Logout },
@@ -139,9 +141,17 @@ function SkeletonBlock() {
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
-export default function AccountsCenter() {
+export default function AccountsCenter({ initialTab }) {
   useEffect(() => { if (!localStorage.currentUser) { window.Lexum ? window.Lexum.navigate('/auth') : window.location.href = '/auth'; } }, []);
-  const [activeTab, setActiveTab] = useState('home');
+  const [activeTab, setActiveTab] = useState(() => {
+    if (initialTab) return initialTab === 'monetize' ? 'wallet' : initialTab;
+    if (typeof window !== 'undefined') {
+      const p = window.location.pathname;
+      const h = window.location.hash;
+      if (p === '/wallet' || h.includes('wallet') || h.includes('monetize')) return 'wallet';
+    }
+    return 'home';
+  });
   const [profile, setProfile] = useState(null);
   const [posts, setPosts] = useState([]);
   const [stats, setStats] = useState(null);
@@ -186,7 +196,7 @@ export default function AccountsCenter() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50">
+      <div className="min-h-screen tm-canvas">
         {[...Array(6)].map((_, i) => <SkeletonBlock key={i} />)}
       </div>
     );
@@ -195,59 +205,70 @@ export default function AccountsCenter() {
   const renderNav = (onItemClick) => NAV.map((section, si) => (
     <div key={si} className="mb-5">
       <p className="px-4 mb-2 text-[10px] font-extrabold text-slate-400 uppercase tracking-[0.18em]">{section.section}</p>
-      <div className="space-y-0.5">
-        {section.items.map(tab => (
-          <button
-            key={tab.key}
-            onClick={() => { setActiveTab(tab.key); onItemClick?.(); }}
-            className={cn(
-              'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl border text-sm font-semibold transition-all',
-              activeTab === tab.key ? cn('bg-[#EEF1FE] border-brand-100 text-brand-700 shadow-sm', accentLight) : 'border-transparent text-slate-500 hover:bg-slate-50 hover:text-slate-900'
-            )}
-          >
-            <span className={activeTab === tab.key ? accentText : 'text-gray-400'}>{tab.icon}</span>
-            {tab.label}
-          </button>
-        ))}
+      <div className="space-y-1">
+        {section.items.map(tab => {
+          const active = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              onClick={() => { setActiveTab(tab.key); onItemClick?.(); }}
+              className={cn(
+                'w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-sm font-semibold transition-all active:scale-95 tm-no-shadow',
+                active
+                  ? 'bg-brand-600 text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-gray-200/60 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-white'
+              )}
+            >
+              <span className={active ? 'text-white' : 'text-gray-400 dark:text-slate-400'}>{tab.icon}</span>
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
     </div>
   ));
 
   return (
-    <div className="accounts-center-page min-h-screen bg-[#F7F8FC] flex text-slate-900">
+    <>
+    <div className="accounts-center-page min-h-screen tm-canvas flex text-slate-900 dark:text-slate-100">
       {alertModal.open && (
-        <div className="fixed inset-0 bg-black/40 z-[200] flex items-center justify-center p-4" onClick={() => setAlertModal({ ...alertModal, open: false })}>
-          <div className="bg-white p-6 rounded-lg w-full max-w-sm shadow-2xl" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[200] flex items-center justify-center p-4" onClick={() => setAlertModal({ ...alertModal, open: false })}>
+          <div className="tm-glass-card p-6 rounded-3xl w-full max-w-sm border border-gray-200/80 dark:border-white/10" onClick={e => e.stopPropagation()}>
             <h3 className="text-lg font-bold mb-2">{alertModal.title}</h3>
-            <p className="text-sm text-gray-600 mb-6">{alertModal.message}</p>
-            <button onClick={() => setAlertModal({ ...alertModal, open: false })} className="w-full h-11 bg-brand-600 text-white rounded-lg font-bold">OK</button>
+            <p className="text-sm text-gray-600 dark:text-slate-300 mb-6">{alertModal.message}</p>
+            <button onClick={() => setAlertModal({ ...alertModal, open: false })} className="w-full h-11 bg-brand-600 text-white rounded-full font-bold active:scale-95 transition tm-no-shadow">OK</button>
           </div>
         </div>
       )}
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex flex-col w-[264px] flex-shrink-0 bg-white border-r border-[#E7EAF2] sticky top-0 h-screen overflow-y-auto z-30 shadow-[1px_0_0_rgba(15,23,42,0.02)]">
-        <div className="px-5 pt-6 pb-5 border-b border-[#E7EAF2]">
+      <aside className="hidden lg:flex flex-col w-[264px] flex-shrink-0 tm-glass border-r border-gray-200/60 dark:border-white/10 sticky top-0 h-screen overflow-y-auto z-30">
+        <div className="px-5 pt-6 pb-5 border-b border-gray-200/60 dark:border-white/10">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-brand-600 flex items-center justify-center text-white text-xl font-black shadow-lg shadow-brand-600/20">T</div>
             <div className="min-w-0">
-              <p className="text-base font-extrabold tracking-tight text-gray-900 leading-none">TextMob</p>
-              <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-brand-600 mt-1.5">Account Center</p>
+              <a
+                href="/"
+                data-lexum
+                className="text-2xl font-black tracking-tight select-none leading-none block text-brand-600 dark:text-brand-400"
+              >
+                textmob
+              </a>
+              <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-brand-600 dark:text-brand-400 mt-1.5">Account Center</p>
             </div>
           </div>
         </div>
-        <div className="mx-4 mt-4 mb-2 flex items-center gap-3 rounded-2xl border border-[#E7EAF2] bg-[#F8F9FD] p-3">
-          <img src={profile?.profile_pic || defaultPic} alt="" className="w-9 h-9 rounded-full object-cover border border-gray-200 flex-shrink-0" />
+        <div className="mx-4 mt-4 mb-2 flex items-center gap-3 rounded-2xl border border-gray-200/70 dark:border-white/10 bg-white/70 dark:bg-white/5 p-3">
+          <img src={profile?.profile_pic || defaultPic} alt="" className="w-9 h-9 rounded-full object-cover border border-gray-200/80 dark:border-white/15 flex-shrink-0" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              <p className="text-sm font-semibold text-gray-900 truncate">{profile?.fullname || username}</p>
-              {isOrg && <span className="text-[9px] font-bold text-white bg-brand-600 rounded px-1 py-px flex-shrink-0">ORG</span>}
+              <p className="text-sm font-semibold text-gray-900 dark:text-slate-100 truncate">{profile?.fullname || username}</p>
+              {isOrg && <span className="text-[9px] font-bold text-white bg-brand-600 rounded-full px-1.5 py-px flex-shrink-0">ORG</span>}
             </div>
-            <p className="text-xs text-gray-400 truncate">@{username}</p>
+            <p className="text-xs text-gray-400 dark:text-slate-400 truncate">@{username}</p>
           </div>
         </div>
         <nav className="flex-1 py-5 px-3">{renderNav()}</nav>
-        <div className="px-4 py-4 border-t border-[#E7EAF2]">
-          <a href="/" data-lexum className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-500 hover:bg-slate-50 hover:text-brand-600 transition-colors">
+        <div className="px-4 py-4 border-t border-gray-200/60 dark:border-white/10">
+          <a href="/" data-lexum className="flex items-center gap-2.5 rounded-full px-3 py-2.5 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-gray-200/60 dark:hover:bg-white/10 hover:text-brand-600 transition-colors">
             <span className="text-brand-600">{K.Home}</span>
             Back to TextMob
           </a>
@@ -259,14 +280,14 @@ export default function AccountsCenter() {
       {sidebarOpen && (
         <>
           <Overlay onClose={() => setSidebarOpen(false)} />
-          <div className="fixed inset-y-0 left-0 w-64 bg-white z-50 flex flex-col lg:hidden">
-            <div className="flex items-center justify-between px-3 py-3 border-b border-gray-200">
+          <div className="fixed inset-y-0 left-0 w-64 tm-glass-card z-50 flex flex-col lg:hidden">
+            <div className="flex items-center justify-between px-3 py-3 border-b border-gray-200/60 dark:border-white/10">
               <div className="flex items-center gap-2.5">
-                <img src={profile?.profile_pic || defaultPic} alt="" className="w-9 h-9 rounded-full object-cover border border-gray-200" />
+                <img src={profile?.profile_pic || defaultPic} alt="" className="w-9 h-9 rounded-full object-cover border border-gray-200/70 dark:border-white/15" />
                 <div>
                   <div className="flex items-center gap-1.5">
-                    <p className="text-sm font-semibold text-gray-900">{profile?.fullname || username}</p>
-                    {isOrg && <span className="text-[9px] font-bold text-white bg-brand-600 rounded px-1 py-px">ORG</span>}
+                    <p className="text-sm font-semibold text-gray-900 dark:text-slate-100">{profile?.fullname || username}</p>
+                    {isOrg && <span className="text-[9px] font-bold text-white bg-brand-600 rounded-full px-1.5 py-px">ORG</span>}
                   </div>
                   <p className="text-xs text-gray-400">@{username}</p>
                 </div>
@@ -274,42 +295,50 @@ export default function AccountsCenter() {
               <CloseBtn onClick={() => setSidebarOpen(false)} />
             </div>
             <nav className="flex-1 overflow-y-auto py-3 px-2">{renderNav(() => setSidebarOpen(false))}</nav>
+            <div className="px-4 py-3 border-t border-gray-200/60 dark:border-white/10">
+              <a href="/" data-lexum className="flex items-center gap-2.5 rounded-full px-3 py-2.5 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-gray-200/60 dark:hover:bg-white/10 hover:text-brand-600 transition-colors">
+                <span className="text-brand-600">{K.Home}</span>
+                Back to TextMob
+              </a>
+            </div>
           </div>
         </>
       )}
 
       {/* Main */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 border-b border-[#E7EAF2] bg-white/95 backdrop-blur">
-          <button onClick={() => setSidebarOpen(true)} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-500 hover:bg-gray-100 transition-colors">
+      <div className="flex-1 flex flex-col min-w-0 backdrop-blur-xl bg-white/30 dark:bg-black/20">
+        <header className="lg:hidden sticky top-0 z-30 h-14 px-3 flex items-center gap-2.5 border-b border-gray-200/60 dark:border-white/10 tm-glass">
+          <button onClick={() => setSidebarOpen(true)} aria-label="Open account sections" className="w-9 h-9 -ml-0.5 rounded-full flex items-center justify-center text-gray-700 dark:text-slate-200 hover:bg-gray-200/60 dark:hover:bg-white/10 active:scale-90 transition-all tm-no-shadow flex-shrink-0">
             <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2"><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" /></svg>
           </button>
-          <div className="text-center min-w-0">
-            <p className="text-sm font-extrabold text-gray-900">{NAV.flatMap(s => s.items).find(t => t.key === activeTab)?.label}</p>
-            <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-brand-600">Account Center</p>
+          <div className="min-w-0 flex-1">
+            <p className="text-[15px] font-extrabold tracking-tight text-gray-900 dark:text-slate-100 truncate leading-tight">{NAV.flatMap(s => s.items).find(t => t.key === activeTab)?.label}</p>
+            <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-brand-600 dark:text-brand-400 leading-tight mt-0.5">Account Center</p>
           </div>
-          <img src={profile?.profile_pic || defaultPic} alt="" className="w-8 h-8 rounded-full object-cover border border-gray-200" />
+          <button onClick={() => username && window.Lexum?.navigate(`/@${username}`)} aria-label="Your profile" className="w-8 h-8 rounded-full overflow-hidden border border-gray-200/70 dark:border-white/15 active:scale-90 transition-transform flex-shrink-0">
+            <img src={profile?.profile_pic || defaultPic} alt="" className="w-full h-full object-cover" />
+          </button>
         </header>
 
-        <header className="hidden lg:flex sticky top-0 z-20 h-[76px] items-center justify-between gap-6 px-8 xl:px-10 border-b border-[#E7EAF2] bg-white/90 backdrop-blur">
+        <header className="hidden lg:flex sticky top-0 z-20 h-[72px] items-center justify-between gap-6 px-8 xl:px-10 border-b border-gray-200/60 dark:border-white/10 tm-glass">
           <div>
-            <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-brand-600">Creator workspace</p>
-            <p className="text-sm font-semibold text-slate-500 mt-1">Manage your identity, content and growth in one place.</p>
+            <p className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-brand-600 dark:text-brand-400">Creator workspace</p>
+            <p className="text-sm font-semibold text-slate-500 dark:text-slate-400 mt-0.5">Manage your identity, content and growth in one place.</p>
           </div>
           <div className="flex items-center gap-3">
             <div className="hidden xl:block text-right">
-              <p className="text-xs font-bold text-slate-800">{profile?.fullname || username}</p>
+              <p className="text-xs font-bold text-slate-800 dark:text-slate-100">{profile?.fullname || username}</p>
               <p className="text-[11px] text-slate-400">@{username}</p>
             </div>
-            <img src={profile?.profile_pic || defaultPic} alt="" className="w-9 h-9 rounded-full object-cover border border-[#E7EAF2]" />
-            <a href={username ? `/@${encodeURIComponent(username)}` : '/'} data-lexum className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm shadow-brand-600/20 transition-all">View profile</a>
+            <img src={profile?.profile_pic || defaultPic} alt="" className="w-9 h-9 rounded-full object-cover border border-gray-200/70 dark:border-white/15" />
+            <a href={username ? `/@${encodeURIComponent(username)}` : '/'} data-lexum className="inline-flex items-center gap-2 h-9 px-4 rounded-full bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold active:scale-95 transition-all tm-no-shadow">View profile</a>
           </div>
         </header>
 
         <main className="flex-1 min-w-0 overflow-y-auto w-full px-4 py-5 sm:px-6 lg:px-8 xl:px-10">
-          <div className="mx-auto w-full max-w-[1160px] pb-12">
+          <div className="mx-auto w-full max-w-[1160px] pb-28 lg:pb-12">
           {activeTab === 'home' && <OverviewTab profile={profile} stats={stats} posts={posts} setTab={setActiveTab} isOrg={isOrg} accent={accent} accentText={accentText} />}
-          {activeTab === 'monetize' && <MonetizationTab username={username} stats={stats} posts={posts} isOrg={isOrg} accent={accent} verified={!!profile?.verified} setTab={setActiveTab} showAlert={showAlert} />}
+          {(activeTab === 'wallet' || activeTab === 'monetize') && <WalletTab username={username} stats={stats} posts={posts} isOrg={isOrg} accent={accent} verified={!!profile?.verified} setTab={setActiveTab} showAlert={showAlert} />}
           {activeTab === 'analytics' && <AnalyticsTab posts={posts} stats={stats} profile={profile} isOrg={isOrg} accentText={accentText} />}
           {activeTab === 'composer' && <CreateWorkspaceTab username={username} posts={posts} setPosts={setPosts} setTab={setActiveTab} isOrg={isOrg} isPlus={!!profile?.verified} />}
           {activeTab === 'profile' && <EditProfileTab profile={profile} setProfile={setProfile} username={username} isOrg={isOrg} accent={accent} accentText={accentText} />}
@@ -329,6 +358,8 @@ export default function AccountsCenter() {
         </main>
       </div>
     </div>
+    <MobileNav />
+    </>
   );
 }
 
@@ -352,7 +383,7 @@ function VerificationTab({ username, profile, accent, setTab }) {
           if (active) setStatus(data);
         }
       } catch (error) {
-        console.error("Textmob Plus status:", error);
+        console.error("Verification status:", error);
       } finally {
         if (active) setLoading(false);
       }
@@ -361,26 +392,26 @@ function VerificationTab({ username, profile, accent, setTab }) {
     return () => { active = false; };
   }, [username]);
 
-  const isPlus = !!(status && status.verified);
+  const isVerified = !!(status && status.verified);
   const daysLeft = status && status.verified_until
     ? Math.max(0, Math.ceil((new Date(status.verified_until).getTime() - Date.now()) / 86400000))
     : 0;
-  const waMessage = "I want to " + (isPlus ? "renew" : "join") + " Textmob Plus. Username: @" + (username || "") + ". Monthly fee: ₦1,000.";
+  const waMessage = "I want to " + (isVerified ? "renew" : "get") + " Account Verification. Username: @" + (username || "") + ". Monthly fee: ₦1,000.";
   const waLink = "https://wa.me/" + waNumber + "?text=" + encodeURIComponent(waMessage);
   const waDisplay = waNumber === "2347057581322" ? "+234 705 758 1322" : "+234 708 742 1125";
 
   if (loading) {
-    return <div className="rounded-lg border border-gray-200 bg-white p-5 text-xs text-gray-500">Checking Textmob Plus membership…</div>;
+    return <div className="rounded-lg border border-gray-200 bg-white p-5 text-xs text-gray-500">Checking verification status…</div>;
   }
 
   if (!isOrg) {
     return (
       <section className="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
         <div>
-          <h2 className="text-base font-bold text-gray-900">Textmob Plus</h2>
-          <p className="mt-1 text-xs text-gray-500">Plus membership is available to Organisation accounts.</p>
+          <h2 className="text-base font-bold text-gray-900">Account Verification</h2>
+          <p className="mt-1 text-xs text-gray-500">Verification is available to Organisation accounts.</p>
         </div>
-        <p className="text-xs leading-relaxed text-gray-600">Switch this profile to an Organisation account before joining Plus. Your existing content remains on your account.</p>
+        <p className="text-xs leading-relaxed text-gray-600">Switch this profile to an Organisation account before getting verified. Your existing content remains on your account.</p>
         <button onClick={() => setTab("profile")} className="h-9 rounded-lg bg-brand-600 px-4 text-xs font-bold text-white">Set up Organisation account</button>
       </section>
     );
@@ -390,25 +421,25 @@ function VerificationTab({ username, profile, accent, setTab }) {
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-gray-900">Textmob Plus</h2>
-          <p className="text-xs text-gray-500">A membership for creators who want more from Textmob.</p>
+          <h2 className="text-lg font-bold text-gray-900">Account Verification</h2>
+          <p className="text-xs text-gray-500">Build trust and unlock creator earnings and premium tools on Textmob.</p>
         </div>
-        {isPlus && <span className="rounded-full border border-brand-100 bg-brand-50 px-2.5 py-1 text-[10px] font-bold text-brand-700">Plus member</span>}
+        {isVerified && <span className="rounded-full border border-brand-100 bg-brand-50 px-2.5 py-1 text-[10px] font-bold text-brand-700">Verified account</span>}
       </div>
 
       <div className="rounded-lg border border-gray-200 bg-white p-4">
-        {isPlus ? (
+        {isVerified ? (
           <div className="space-y-3">
             <div>
-              <p className="text-sm font-bold text-brand-700">You are a Textmob Plus member</p>
-              <p className="mt-1 text-xs text-gray-600">{daysLeft > 0 ? daysLeft + " days remaining." : "Your membership is nearing expiry."} Your verified blue tick and Plus tools are active.</p>
+              <p className="text-sm font-bold text-brand-700">Your account is Verified</p>
+              <p className="mt-1 text-xs text-gray-600">{daysLeft > 0 ? daysLeft + " days remaining." : "Your verification is nearing expiry."} Your blue tick, creator earnings, and verified tools are active.</p>
             </div>
-            <a href={waLink} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center justify-center rounded-lg bg-brand-600 px-4 text-xs font-bold text-white hover:bg-brand-700">Renew through WhatsApp · ₦1,000</a>
+            <a href={waLink} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center justify-center rounded-lg bg-brand-600 px-4 text-xs font-bold text-white hover:bg-brand-700">Renew verification · ₦1,000</a>
           </div>
         ) : (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-sm font-bold text-gray-900">Join Textmob Plus</p>
+              <p className="text-sm font-bold text-gray-900">Get Verified</p>
               <p className="mt-1 text-[11px] text-gray-500">Manual activation through our team on WhatsApp.</p>
               <p className="mt-1 text-lg font-black text-brand-600">₦1,000 <span className="text-[10px] font-medium text-gray-400">/ month</span></p>
             </div>
@@ -418,14 +449,14 @@ function VerificationTab({ username, profile, accent, setTab }) {
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3 text-[10px] text-gray-500">
           <span>WhatsApp support: <strong className="text-gray-700">{waDisplay}</strong></span>
           <button type="button" onClick={() => setWaNumber(function(previous){ return previous === "2347057581322" ? "2347087421125" : "2347057581322"; })} className="font-semibold text-brand-600 hover:underline">Use other line</button>
-          <span className="w-full text-gray-400">Our team confirms payment manually and activates your membership and blue tick for 30 days.</span>
+          <span className="w-full text-gray-400">Our team confirms payment manually and activates your verification and blue tick for 30 days.</span>
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {[
           ["Verified badge", "A verified blue tick on your profile and posts."],
-          ["MobUI Studio", "Create interactive quizzes, charts, diagrams, tables and more."],
+          ["Creator earnings", "Eligible to earn Mobcoin rewards and withdraw to your bank or airtime."],
           ["AI writing helper", "Turn a plain-language prompt into a complete post or interactive experience."],
           ["Enhanced discovery", "A modest feed-discovery weight, not a promise of reach."]
         ].map(function(item) {
@@ -435,7 +466,7 @@ function VerificationTab({ username, profile, accent, setTab }) {
           </div>;
         })}
       </div>
-      <p className="text-[11px] text-gray-400">Plus does not exempt an account from reports, moderation or account restrictions. All members follow the same Textmob rules.</p>
+      <p className="text-[11px] text-gray-400">Verification does not exempt an account from reports, moderation or account restrictions. All members follow the same Textmob rules.</p>
     </div>
   );
 }
@@ -456,31 +487,31 @@ function OverviewTab({ profile, stats, posts, setTab, isOrg, accent, accentText 
       {!profile?.verified && (
         <div
           onClick={() => setTab('verification')}
-          className="bg-white border border-brand-100 rounded-2xl p-5 md:p-6 flex items-center gap-4 hover:shadow-md transition-all cursor-pointer"
+          className="bg-white border border-gray-200 rounded-2xl p-5 md:p-6 flex items-center gap-4 hover:border-brand-200 transition-all cursor-pointer"
         >
           <div className="w-12 h-12 rounded-full bg-brand-50 text-brand-600 flex items-center justify-center text-xl flex-shrink-0">
             {K.CheckCircle || K.Check}
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold text-gray-900">Unlock your potential</p>
-            <p className="text-xs text-gray-500">Get a blue tick to increase trust and visibility.</p>
+            <p className="text-sm font-bold text-gray-900">Unlock your creator potential</p>
+            <p className="text-xs text-gray-500">Get verified to unlock creator earnings and build credibility.</p>
           </div>
           <button
             onClick={(e) => { e.stopPropagation(); setTab('verification'); }}
             className="h-9 px-4 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-xs font-bold inline-flex items-center flex-shrink-0"
           >
-            Textmob Plus
+            Get Verified
           </button>
         </div>
       )}
       {!isOrg && (
-        <div className="bg-white border border-brand-100 rounded-2xl p-5 md:p-6 flex items-center gap-4">
+        <div className="bg-white border border-gray-200 rounded-2xl p-5 md:p-6 flex items-center gap-4">
           <div className="w-12 h-12 rounded-full bg-brand-50 text-brand-600 flex items-center justify-center text-xl">{K.Bolt}</div>
           <div className="flex-1">
             <p className="text-sm font-bold text-gray-900">Switch to Organisation</p>
-            <p className="text-xs text-gray-500">Unlock monetization, analytics, and more.</p>
+            <p className="text-xs text-gray-500">Unlock creator tools, advanced analytics, and more.</p>
           </div>
-          <button onClick={() => setTab('profile')} className="h-12 px-8 bg-brand-600 text-white rounded-full text-sm font-bold hover:bg-brand-700 transition-all">Switch Now</button>
+          <button onClick={() => setTab('profile')} className="h-10 px-6 bg-brand-600 text-white rounded-lg text-xs font-bold hover:bg-brand-700 transition-all">Switch Now</button>
         </div>
       )}
       <div className="flex items-center justify-between">
@@ -497,7 +528,7 @@ function OverviewTab({ profile, stats, posts, setTab, isOrg, accent, accentText 
       </div>
 
       {/* Hero card */}
-      <div className='rounded-xl md:rounded-2xl p-4 md:p-5 text-white bg-brand-600 shadow-sm border border-brand-700/20'>
+      <div className='rounded-xl md:rounded-2xl p-4 md:p-5 text-white bg-brand-600 border border-brand-700/20'>
         <div className="flex items-center gap-3 mb-5">
           <img
             src={profile?.profile_pic || DEFAULT_AVATAR}
@@ -515,7 +546,7 @@ function OverviewTab({ profile, stats, posts, setTab, isOrg, accent, accentText 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
             { label: 'Followers', value: followers.toLocaleString() },
-            { label: 'Balance', value: `₦${ngnValue}` },
+            { label: 'Wallet Balance', value: `₦${ngnValue}` },
             { label: 'Interactions', value: totalInteractions.toLocaleString() },
           ].map(stat => (
             <div key={stat.label} className="bg-white/10 rounded-2xl p-4 border border-white/15 backdrop-blur-sm">
@@ -531,11 +562,11 @@ function OverviewTab({ profile, stats, posts, setTab, isOrg, accent, accentText 
       <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-2 gap-3">
         {[
           { label: 'New Post', icon: K.Plus, tab: 'composer', color: 'bg-brand-50 text-brand-600' },
-          { label: 'Earnings', icon: K.Coin, tab: 'monetize', color: 'bg-brand-50 text-brand-700' },
+          { label: 'Wallet & Earnings', icon: K.Wallet || K.Coin, tab: 'wallet', color: 'bg-brand-50 text-brand-700' },
           { label: 'Analytics', icon: K.Chart, tab: 'analytics', color: 'bg-brand-50 text-brand-600' },
           { label: 'Profile', icon: K.Profile, tab: 'profile', color: 'bg-orange-50 text-orange-600' },
         ].map(a => (
-          <button key={a.tab} onClick={() => setTab(a.tab)} className="flex flex-col items-center gap-2.5 p-4 md:p-5 rounded-2xl bg-white border border-[#E7EAF2] shadow-sm hover:border-brand-200 hover:shadow-md transition-all">
+          <button key={a.tab} onClick={() => setTab(a.tab)} className="flex flex-col items-center gap-2.5 p-4 md:p-5 rounded-2xl bg-white border border-gray-200 hover:border-brand-200 transition-all">
             <div className={cn("w-9 h-9 rounded-lg flex items-center justify-center", a.color)}>{a.icon}</div>
             <p className="text-[10px] font-medium text-gray-700">{a.label}</p>
           </button>
@@ -544,7 +575,7 @@ function OverviewTab({ profile, stats, posts, setTab, isOrg, accent, accentText 
 
       <div className="space-y-4">
       {/* Engagement bar */}
-      <div className="bg-white border border-[#E7EAF2] rounded-2xl p-5 md:p-6 shadow-sm">
+      <div className="bg-white border border-gray-200 rounded-2xl p-5 md:p-6">
         <div className="flex items-center justify-between mb-2">
           <p className="text-sm font-medium text-gray-700">Avg. interactions per post</p>
           <span className={cn('text-base font-bold', accentText)}>{avgInteractions}</span>
@@ -557,7 +588,7 @@ function OverviewTab({ profile, stats, posts, setTab, isOrg, accent, accentText 
 
       {/* Rank */}
       {rank && (
-        <div className="flex items-center gap-3 bg-white border border-[#E7EAF2] rounded-2xl px-4 py-4 shadow-sm">
+        <div className="flex items-center gap-3 bg-white border border-gray-200 rounded-2xl px-4 py-4">
           <div className="w-9 h-9 rounded-lg bg-yellow-50 flex items-center justify-center text-yellow-500 flex-shrink-0">{K.Crown}</div>
           <div className="flex-1 min-w-0">
             <p className="text-sm font-semibold text-gray-900">#{rank} on the leaderboard</p>
@@ -572,128 +603,707 @@ function OverviewTab({ profile, stats, posts, setTab, isOrg, accent, accentText 
   );
 }
 
-// ─── 2. Monetization ─────────────────────────────────────────────────────────
-function MonetizationTab({ username, stats, posts = [], isOrg, accent, verified, setTab, showAlert }) {
-  const [balance, setBalance] = useState(stats && stats.mobcoins || 0);
+// ─── 2. Wallet & Earnings (Unified) ──────────────────────────────────────────
+function WalletTab({ username, stats, posts = [], isOrg, accent, verified, setTab, showAlert }) {
+  const [balance, setBalance] = useState(stats?.mobcoins || 0);
   const [payouts, setPayouts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [showBalance, setShowBalance] = useState(true);
+  const [currencyMode, setCurrencyMode] = useState('mobcoin'); // 'mobcoin' or 'naira'
+  const [subTab, setSubTab] = useState('wallet'); // 'wallet' or 'earnings'
+  const [showSendModal, setShowSendModal] = useState(false);
+  const [showGiftModal, setShowGiftModal] = useState(false);
   const [showRedeem, setShowRedeem] = useState(false);
-  const [redeemType, setRedeemType] = useState("CASH");
-  const [redeemAmount, setRedeemAmount] = useState("");
-  const [details, setDetails] = useState({ bank:"", account_no:"", name:"", network:"MTN", phone:"" });
+  const [redeemType, setRedeemType] = useState('CASH'); // 'CASH' or 'AIRTIME'
+  const [redeemAmount, setRedeemAmount] = useState('');
+  const [details, setDetails] = useState({ bank: '', account_no: '', name: '', network: 'MTN', phone: '' });
   const [status, setStatus] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-  const [view, setView] = useState("overview");
-  const [plusActive, setPlusActive] = useState(false);
+  const [earningsView, setEarningsView] = useState('overview'); // 'overview', 'milestones', 'history'
+  const [isVerifiedUser, setIsVerifiedUser] = useState(!!verified);
+
+  // Send modal state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [selectedUsers, setSelectedUsers] = useState([]);
+  const [sendAmount, setSendAmount] = useState('');
+  const [sendMsg, setSendMsg] = useState('');
+  const [sending, setSending] = useState(false);
 
   useEffect(() => {
     let current = true;
-    async function checkMembership() {
+    async function checkVerification() {
       try {
-        const response = await apiFetch("/api/textmob-plus/status?username=" + encodeURIComponent(username));
+        const response = await apiFetch(`/api/textmob-plus/status?username=${encodeURIComponent(username)}`);
         const data = response.ok ? await response.json() : null;
-        if (current) setPlusActive(!!(isOrg && data && String(data.profile_type || "").toLowerCase() === "organisation" && (data.plus || data.verified)));
-      } catch (error) { if (current) setPlusActive(false); }
+        if (current) setIsVerifiedUser(!!(data && (data.verified || data.plus)));
+      } catch (e) {
+        if (current) setIsVerifiedUser(!!verified);
+      }
     }
-    if (username) checkMembership(); else setPlusActive(false);
+    if (username) checkVerification();
     return () => { current = false; };
-  }, [username, isOrg]);
+  }, [username, verified]);
 
   useEffect(() => {
     let active = true;
-    async function loadBalance() {
+    async function loadData() {
       try {
-        const response = await apiFetch("/api/user/stats?username=" + encodeURIComponent(username));
-        if (response.ok) {
-          const result = await response.json();
-          if (active) setBalance(Number(result.mobcoins) || 0);
+        const [statsRes, payoutsRes] = await Promise.allSettled([
+          apiFetch(`/api/user/stats?username=${encodeURIComponent(username)}`),
+          apiFetch(`/api/user/payouts?userId=${encodeURIComponent(username)}`)
+        ]);
+        if (active && statsRes.status === 'fulfilled' && statsRes.value.ok) {
+          const res = await statsRes.value.json();
+          setBalance(Number(res.mobcoins) || 0);
         }
-      } catch (error) { console.error("Earnings balance:", error); }
+        if (active && payoutsRes.status === 'fulfilled' && payoutsRes.value.ok) {
+          const p = await payoutsRes.value.json();
+          setPayouts(Array.isArray(p) ? p : []);
+        }
+      } catch (err) {
+        console.error('Wallet load error:', err);
+      } finally {
+        if (active) setLoading(false);
+      }
     }
-    if (username) loadBalance();
+    if (username) loadData();
+    else setLoading(false);
     return () => { active = false; };
   }, [username]);
 
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      try {
-        const response = await apiFetch("/api/user/payouts?userId=" + encodeURIComponent(username));
-        if (response.ok) { const result = await response.json(); if (active) setPayouts(Array.isArray(result) ? result : []); }
-      } catch (error) { console.error("Payout history:", error); }
-      finally { if (active) setLoading(false); }
+  async function handleSearch(q) {
+    if (!q?.trim()) { setSearchResults([]); return; }
+    try {
+      const res = await apiFetch(`/search?query=${encodeURIComponent(q)}&currentUsername=${encodeURIComponent(username)}`);
+      if (res.ok) setSearchResults(await res.json());
+      else setSearchResults([]);
+    } catch {
+      setSearchResults([]);
     }
-    if (username) load(); else setLoading(false);
-    return () => { active = false; };
-  }, [username]);
+  }
+
+  async function handleSend() {
+    if (!selectedUsers.length || !sendAmount) {
+      setSendMsg('Please select a recipient and enter an amount');
+      return;
+    }
+    const num = Number(sendAmount);
+    if (num <= 0) {
+      setSendMsg('Amount must be greater than 0');
+      return;
+    }
+    if (num > balance) {
+      setSendMsg('Insufficient Mobcoins');
+      return;
+    }
+    setSending(true);
+    setSendMsg('Sending…');
+    try {
+      const res = await apiFetch('/t/send-mobcoins', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fromId: username,
+          toIds: selectedUsers.map(u => u.username),
+          amount: num
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Transfer failed');
+      setSendMsg(data.message || 'Sent successfully!');
+      setBalance(prev => Math.max(0, prev - num));
+      setTimeout(() => {
+        setShowSendModal(false);
+        setSendMsg('');
+        setSelectedUsers([]);
+        setSendAmount('');
+        setSearchQuery('');
+      }, 1300);
+    } catch (e) {
+      setSendMsg(e.message || 'Error sending coins');
+    } finally {
+      setSending(false);
+    }
+  }
 
   async function handleRedeem() {
     const amount = Number(redeemAmount);
-    if (amount < 2000) { setStatus({ ok:false, text:"Minimum 2,000 Mobcoins required." }); return; }
-    if (amount > balance) { setStatus({ ok:false, text:"Not enough Mobcoins." }); return; }
+    if (!amount || amount < 2000) {
+      setStatus({ ok: false, text: 'Minimum 2,000 Mobcoins required.' });
+      return;
+    }
+    if (amount > balance) {
+      setStatus({ ok: false, text: 'Insufficient Mobcoins balance.' });
+      return;
+    }
+    if (redeemType === 'CASH' && (!details.bank || !details.account_no || !details.name)) {
+      setStatus({ ok: false, text: 'Please fill in all bank details.' });
+      return;
+    }
+    if (redeemType === 'AIRTIME' && (!details.network || !details.phone)) {
+      setStatus({ ok: false, text: 'Please enter your network and phone number.' });
+      return;
+    }
+
     setSubmitting(true);
+    setStatus(null);
     try {
-      const response = await apiFetch("/api/redeem", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ userId:localStorage.currentUser, amount:amount, type:redeemType, details:redeemType==="CASH" ? { bank:details.bank, account_no:details.account_no, name:details.name } : { network:details.network, phone:details.phone } }) });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Withdrawal request failed.");
-      setStatus({ ok:true, text:"Withdrawal request submitted." });
-      setBalance(previous => previous - amount);
-      const latest = await apiFetch("/api/user/payouts?userId=" + encodeURIComponent(username));
+      const res = await apiFetch('/api/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: username,
+          amount,
+          type: redeemType,
+          details: redeemType === 'CASH'
+            ? { bank: details.bank, account_no: details.account_no, name: details.name }
+            : { network: details.network, phone: details.phone }
+        })
+      });
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error || result.message || 'Withdrawal request failed.');
+      setStatus({ ok: true, text: 'Withdrawal request submitted! Payouts process weekly.' });
+      setBalance(prev => Math.max(0, prev - amount));
+      const latest = await apiFetch(`/api/user/payouts?userId=${encodeURIComponent(username)}`);
       if (latest.ok) setPayouts(await latest.json());
-      setTimeout(() => setShowRedeem(false), 1400);
-    } catch (error) { setStatus({ ok:false, text:error.message || "Withdrawal request failed." }); }
-    finally { setSubmitting(false); }
+      setTimeout(() => {
+        setShowRedeem(false);
+        setStatus(null);
+        setRedeemAmount('');
+      }, 1600);
+    } catch (err) {
+      setStatus({ ok: false, text: err.message || 'Withdrawal request failed.' });
+    } finally {
+      setSubmitting(false);
+    }
   }
 
-  const mine = (posts || []).filter(post => post.disabled_for_now !== true && post.disabled !== true);
-  const likes = mine.reduce((sum,post) => sum + (Array.isArray(post.likes) ? post.likes.length : 0), 0);
-  const milestones = mine.reduce((sum,post) => sum + Math.floor((post.likes && post.likes.length || 0) / 5), 0);
-  const postMilestones = mine.filter(post => post.type !== "snap").reduce((sum,post) => sum + Math.floor((post.likes && post.likes.length || 0) / 5), 0);
-  const snapMilestones = mine.filter(post => post.type === "snap").reduce((sum,post) => sum + Math.floor((post.likes && post.likes.length || 0) / 5), 0);
+  const mine = (posts || []).filter(p => !p.disabled_for_now && !p.disabled);
+  const likes = mine.reduce((sum, p) => sum + (Array.isArray(p.likes) ? p.likes.length : 0), 0);
+  const milestones = mine.reduce((sum, p) => sum + Math.floor((p.likes?.length || 0) / 5), 0);
+  const postMilestones = mine.filter(p => p.type !== 'snap').reduce((sum, p) => sum + Math.floor((p.likes?.length || 0) / 5), 0);
+  const snapMilestones = mine.filter(p => p.type === 'snap').reduce((sum, p) => sum + Math.floor((p.likes?.length || 0) / 5), 0);
 
   function beginWithdrawal() {
-    if (!isOrg) { setTab("profile"); return; }
-    if (!plusActive) { setTab("verification"); return; }
-    if (balance < 2000) { showAlert("Minimum balance", "You need at least 2,000 Mobcoins before withdrawing."); return; }
-    setStatus(null); setShowRedeem(true);
+    if (!isVerifiedUser) {
+      showAlert('Verification required', 'You are not yet eligible to earn or withdraw because your account is not verified. Get verified to unlock withdrawals.');
+      return;
+    }
+    if (balance < 2000) {
+      showAlert('Minimum balance', 'You need at least 2,000 Mobcoins (₦200) before requesting a withdrawal.');
+      return;
+    }
+    setStatus(null);
+    setShowRedeem(true);
   }
 
+  const nairaValue = (balance * 0.1).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold text-gray-900">Earnings</h2><p className="text-xs text-gray-500">Manage your Mobcoins, performance and withdrawals.</p></div><span className="rounded-full bg-brand-50 px-2 py-1 text-[10px] font-semibold text-brand-700">Creator balance</span></div>
-      <div className="rounded-lg border border-brand-700/20 bg-brand-600 p-4 text-white">
-        <div className="flex items-end justify-between gap-3"><div><p className="text-[11px] text-blue-100">Available balance</p><p className="mt-1 text-2xl font-bold">₦{(balance * 0.1).toLocaleString()}</p><p className="text-[11px] text-blue-100">{balance.toLocaleString()} Mobcoins</p></div><div className="text-right"><p className="text-[10px] text-blue-100">Minimum withdrawal</p><p className="text-sm font-semibold">2,000 coins</p></div></div>
-        <button onClick={beginWithdrawal} className="mt-3 h-9 w-full rounded-lg bg-white px-3 text-xs font-bold text-brand-700 hover:bg-blue-50">{!isOrg ? "Set up an Organisation account" : !plusActive ? "Join Textmob Plus to withdraw" : "Manage withdrawal"}</button>
-      </div>
-      {(!isOrg || !plusActive) && <div className="rounded-lg border border-brand-100 bg-brand-50 p-3 text-xs text-brand-800">{!isOrg ? "You can manage earnings here. Withdrawals are for Organisation accounts." : "Your balance and rewards are visible. An active Textmob Plus membership is required before withdrawal."}</div>}
-      <div className="inline-flex gap-1 rounded-lg bg-gray-100 p-1">
-        {[["overview","Overview"],["posts","Post performance"],["history","Payout history"]].map(item => <button key={item[0]} onClick={() => setView(item[0])} className={cn("h-8 rounded-md px-3 text-xs font-semibold",view===item[0]?"bg-white text-brand-700 shadow-sm":"text-gray-500")}>{item[1]}</button>)}
-      </div>
-      {view === "overview" && <div className="space-y-3">
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-lg border border-gray-100 bg-white px-1 py-3"><p className="text-lg font-black text-gray-900">{likes.toLocaleString()}</p><p className="text-[10px] text-gray-500">Total likes</p></div>
-          <div className="rounded-lg border border-gray-100 bg-white px-1 py-3"><p className="text-lg font-black text-gray-900">{milestones.toLocaleString()}</p><p className="text-[10px] text-gray-500">Milestones</p></div>
-          <div className="rounded-lg border border-gray-100 bg-white px-1 py-3"><p className="text-lg font-black text-brand-700">{balance.toLocaleString()}</p><p className="text-[10px] text-gray-500">Mobcoins available</p></div>
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-gray-900">Wallet & Earnings</h2>
+          <p className="text-xs text-gray-500">Track your Mobcoins, milestone progress, transfers and cash withdrawals.</p>
         </div>
-        <div className="grid grid-cols-2 gap-2 text-xs font-semibold"><div className="rounded-lg bg-brand-50 px-3 py-2 text-brand-700">Post like milestones: {postMilestones.toLocaleString()}</div><div className="rounded-lg bg-brand-50 px-3 py-2 text-brand-700">Snap like milestones: {snapMilestones.toLocaleString()}</div></div>
-        <div className="rounded-lg border border-gray-200 bg-white p-3"><p className="text-xs font-bold text-gray-900">How Mobcoin rewards work</p><p className="mt-1 text-xs leading-relaxed text-gray-600">Each new five-like milestone on a post or snap earns 100 Mobcoins. Progress is tracked separately for every post and snap.</p></div>
-      </div>}
-      {view === "posts" && <div className="rounded-lg border border-gray-200 bg-white p-3">
-        <p className="mb-2 text-xs font-bold text-gray-900">Post performance</p>
-        {mine.length === 0 ? <p className="py-5 text-center text-xs text-gray-400">Your post performance will appear here.</p> : mine.slice(0,20).map(post => { const count=post.likes && post.likes.length || 0; const progress=count%5; return <div key={post.id} className="flex items-center gap-3 border-t border-gray-100 py-2"><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-gray-800">{String(post.text || "Media post").replace(/<[^>]*>/g,"").slice(0,70)}</p><p className="text-[10px] text-gray-500">{count} likes · {progress}/5 toward next 100 Mobcoins</p><div className="mt-1 h-1.5 overflow-hidden rounded-full bg-gray-100"><div className="h-full rounded-full bg-brand-600" style={{width:(progress*20)+"%"}} /></div></div><span className="text-xs font-bold text-brand-700">{Math.floor(count/5)} milestones</span></div>; })}
-      </div>}
-      {view === "history" && <div className="rounded-lg border border-gray-200 bg-white p-3">
-        <p className="mb-2 text-xs font-bold text-gray-900">Payout history</p>
-        {loading ? <SkeletonRow /> : payouts.length === 0 ? <p className="py-5 text-center text-xs text-gray-400">No withdrawals yet.</p> : payouts.map(payout => <div key={payout.id} className="flex items-center justify-between border-t border-gray-100 py-2"><div><p className="text-xs font-medium text-gray-800">{payout.type === "CASH" ? "Bank transfer" : "Airtime"}</p><p className="text-[10px] text-gray-400">{new Date(payout.created_at).toLocaleDateString()}</p></div><div className="text-right"><p className="text-xs font-semibold text-gray-900">₦{Number(payout.naira_value).toLocaleString()}</p><span className="text-[10px] text-gray-500">{payout.status}</span></div></div>)}
-      </div>}
-      <BottomSheet open={showRedeem} onClose={() => setShowRedeem(false)} title="Manage withdrawal" wide>
+        <div className="flex items-center gap-2">
+          {isVerifiedUser ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 border border-blue-200 px-3 py-1 text-[11px] font-bold text-brand-700">
+              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-current"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+              Verified Creator
+            </span>
+          ) : (
+            <button
+              onClick={() => setTab('verification')}
+              className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100 transition-colors"
+            >
+              Get Verified to Earn
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main Dual-Currency Balance Card */}
+      <div className="relative rounded-2xl bg-brand-600 text-white p-5 sm:p-6 border border-brand-700/30">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-blue-100">
+                {currencyMode === 'naira' ? 'Estimated Naira Value' : 'Mobcoins Balance'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setCurrencyMode(prev => prev === 'mobcoin' ? 'naira' : 'mobcoin')}
+                className="text-[10px] font-semibold underline text-blue-200 hover:text-white"
+              >
+                Switch to {currencyMode === 'mobcoin' ? '₦ Naira' : 'Mobcoins'}
+              </button>
+            </div>
+
+            <div className="mt-2 flex items-baseline gap-3">
+              <span className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-none">
+                {!showBalance ? '••••••' : (currencyMode === 'naira' ? `₦${nairaValue}` : `${balance.toLocaleString()} MC`)}
+              </span>
+            </div>
+
+            {/* Sub-currency preview */}
+            <p className="mt-2 text-xs font-medium text-blue-100">
+              {!showBalance ? '••••••' : (currencyMode === 'mobcoin' ? `≈ ₦${nairaValue} NGN` : `≈ ${balance.toLocaleString()} Mobcoins`)}
+              <span className="mx-2 opacity-60">·</span>
+              <span className="text-[11px] opacity-90">1 Mobcoin = ₦0.10</span>
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowBalance(prev => !prev)}
+            aria-label={showBalance ? 'Hide balance' : 'Show balance'}
+            className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors flex-shrink-0"
+          >
+            {showBalance ? K.Eye : K.EyeOff}
+          </button>
+        </div>
+
+        {/* Quick action bar inside hero */}
+        <div className="mt-5 pt-4 border-t border-white/15 flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => { setShowSendModal(true); setSendMsg(''); }}
+            className="h-9 px-4 rounded-lg bg-white text-brand-700 hover:bg-blue-50 text-xs font-bold transition-colors inline-flex items-center gap-1.5"
+          >
+            <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+            Send Coins
+          </button>
+          <button
+            onClick={() => setShowGiftModal(true)}
+            className="h-9 px-4 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors inline-flex items-center gap-1.5"
+          >
+            <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18M12 8a3 3 0 10-3-3 3 3 0 003 3zm0 0a3 3 0 113-3 3 3 0 01-3 3z"/></svg>
+            Gift
+          </button>
+          <button
+            onClick={beginWithdrawal}
+            className="h-9 px-4 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors inline-flex items-center gap-1.5 ml-auto"
+          >
+            Withdraw Cash
+          </button>
+        </div>
+      </div>
+
+      {/* Verification Guard Notice */}
+      {!isVerifiedUser && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="space-y-0.5">
+            <p className="font-bold text-amber-950">You are not yet eligible to earn because your account is not verified.</p>
+            <p className="text-amber-800 text-[11px]">Get verified to unlock Mobcoin payouts, cash withdrawals to your bank or airtime, and creator bonuses.</p>
+          </div>
+          <button
+            onClick={() => setTab('verification')}
+            className="h-9 px-4 bg-brand-600 hover:bg-brand-700 text-white rounded-lg font-bold text-xs shrink-0 self-start sm:self-auto transition-colors"
+          >
+            Get Verified
+          </button>
+        </div>
+      )}
+
+      {/* Sub-tab Navigation (Progressive UI) */}
+      <div className="flex border-b border-gray-200 gap-6">
+        <button
+          onClick={() => setSubTab('wallet')}
+          className={cn(
+            'pb-3 text-sm font-bold border-b-2 transition-all flex items-center gap-2',
+            subTab === 'wallet' ? 'border-brand-600 text-brand-600' : 'border-transparent text-gray-500 hover:text-gray-900'
+          )}
+        >
+          <span>Wallet</span>
+        </button>
+        <button
+          onClick={() => setSubTab('earnings')}
+          className={cn(
+            'pb-3 text-sm font-bold border-b-2 transition-all flex items-center gap-2',
+            subTab === 'earnings' ? 'border-brand-600 text-brand-600' : 'border-transparent text-gray-500 hover:text-gray-900'
+          )}
+        >
+          <span>Earnings & Withdraw</span>
+        </button>
+      </div>
+
+      {/* ── Sub-Tab 1: Wallet ── */}
+      {subTab === 'wallet' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-xl border border-gray-200 bg-white p-4">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Mobcoin Rate</p>
+              <p className="text-base font-extrabold text-gray-900 mt-1">1 MC = ₦0.10</p>
+              <p className="text-[11px] text-gray-500 mt-0.5">Fixed creator conversion rate</p>
+            </div>
+            <div className="rounded-xl border border-gray-200 bg-white p-4">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Welcome Reward</p>
+              <p className="text-base font-extrabold text-brand-600 mt-1">500 Mobcoins</p>
+              <p className="text-[11px] text-gray-500 mt-0.5">Credited to every new creator</p>
+            </div>
+            <div className="rounded-xl border border-gray-200 bg-white p-4">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Minimum Payout</p>
+              <p className="text-base font-extrabold text-gray-900 mt-1">2,000 MC (₦200)</p>
+              <p className="text-[11px] text-gray-500 mt-0.5">Airtime or Bank transfer</p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-gray-200 bg-white p-5 space-y-3">
+            <h3 className="text-sm font-bold text-gray-900">How Mobcoins Work</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
+              <div className="rounded-lg bg-gray-50 border border-gray-100 p-3">
+                <p className="font-bold text-gray-800">Earn from Engagement</p>
+                <p className="text-gray-600 mt-1 leading-relaxed">
+                  Every 5 likes on your posts or snaps earns you 499 Mobcoins once your account is verified.
+                </p>
+              </div>
+              <div className="rounded-lg bg-gray-50 border border-gray-100 p-3">
+                <p className="font-bold text-gray-800">Send & Transfer</p>
+                <p className="text-gray-600 mt-1 leading-relaxed">
+                  Tip your favorite creators or transfer coins instantly to any friend by their username.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Sub-Tab 2: Earnings & Withdraw ── */}
+      {subTab === 'earnings' && (
+        <div className="space-y-4">
+          {/* Sub-view switcher */}
+          <div className="inline-flex gap-1 rounded-lg bg-gray-100 p-1">
+            {[
+              ['overview', 'Summary'],
+              ['milestones', 'Post Milestones'],
+              ['history', 'Payout History'],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                onClick={() => setEarningsView(id)}
+                className={cn(
+                  'h-8 rounded-md px-3 text-xs font-semibold transition-all',
+                  earningsView === id ? 'bg-white text-brand-700' : 'text-gray-500 hover:text-gray-900'
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {earningsView === 'overview' && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3 text-center">
+                <div className="rounded-xl border border-gray-200 bg-white p-3">
+                  <p className="text-xl sm:text-2xl font-black text-gray-900">{likes.toLocaleString()}</p>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mt-1">Total Likes</p>
+                </div>
+                <div className="rounded-xl border border-gray-200 bg-white p-3">
+                  <p className="text-xl sm:text-2xl font-black text-gray-900">{milestones.toLocaleString()}</p>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mt-1">Milestones</p>
+                </div>
+                <div className="rounded-xl border border-gray-200 bg-white p-3">
+                  <p className="text-xl sm:text-2xl font-black text-brand-700">{balance.toLocaleString()}</p>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mt-1">Mobcoins</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="rounded-xl border border-gray-200 bg-white p-4">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-gray-800">Post Like Milestones</span>
+                    <span className="font-extrabold text-brand-700">{postMilestones} milestones</span>
+                  </div>
+                  <p className="text-[11px] text-gray-500 mt-1">Total coins earned: {(postMilestones * 499).toLocaleString()} MC</p>
+                </div>
+                <div className="rounded-xl border border-gray-200 bg-white p-4">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-gray-800">Snap Like Milestones</span>
+                    <span className="font-extrabold text-brand-700">{snapMilestones} milestones</span>
+                  </div>
+                  <p className="text-[11px] text-gray-500 mt-1">Total coins earned: {(snapMilestones * 499).toLocaleString()} MC</p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-gray-200 bg-white p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-bold text-gray-900">Ready to cash out?</p>
+                  <p className="text-xs text-gray-500 mt-0.5">Withdraw your earnings directly to your Nigerian bank account or as mobile airtime.</p>
+                </div>
+                <button
+                  onClick={beginWithdrawal}
+                  className="h-10 px-5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs transition-colors shrink-0"
+                >
+                  Request Withdrawal
+                </button>
+              </div>
+            </div>
+          )}
+
+          {earningsView === 'milestones' && (
+            <div className="rounded-xl border border-gray-200 bg-white p-4">
+              <p className="text-sm font-bold text-gray-900 mb-3">Post Milestone Progress</p>
+              {mine.length === 0 ? (
+                <p className="py-8 text-center text-xs text-gray-400">Create posts and snaps to begin racking up like milestones.</p>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  {mine.slice(0, 20).map(post => {
+                    const count = post.likes?.length || 0;
+                    const progress = count % 5;
+                    const completed = Math.floor(count / 5);
+                    return (
+                      <div key={post.id} className="py-3 flex items-center gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold text-gray-800">
+                            {String(post.text || 'Media post').replace(/<[^>]*>/g, '').slice(0, 70)}
+                          </p>
+                          <div className="mt-1 flex items-center justify-between text-[10px] text-gray-500">
+                            <span>{count} likes · {progress}/5 toward next 499 MC</span>
+                            <span className="font-bold text-brand-700">{completed} milestones completed</span>
+                          </div>
+                          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-100">
+                            <div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${(progress / 5) * 100}%` }} />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {earningsView === 'history' && (
+            <div className="rounded-xl border border-gray-200 bg-white p-4">
+              <p className="text-sm font-bold text-gray-900 mb-3">Withdrawal & Payout History</p>
+              {loading ? (
+                <SkeletonRow />
+              ) : payouts.length === 0 ? (
+                <p className="py-8 text-center text-xs text-gray-400">No withdrawal requests yet.</p>
+              ) : (
+                <div className="divide-y divide-gray-100">
+                  {payouts.map(payout => (
+                    <div key={payout.id} className="py-3 flex items-center justify-between">
+                      <div>
+                        <p className="text-xs font-bold text-gray-800">
+                          {payout.type === 'CASH' ? 'Bank Transfer' : 'Airtime Top-up'}
+                        </p>
+                        <p className="text-[10px] text-gray-400">
+                          {new Date(payout.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-xs font-extrabold text-gray-900">₦{Number(payout.naira_value || 0).toLocaleString()}</p>
+                        <span className="inline-block text-[10px] font-semibold text-brand-700 uppercase">{payout.status || 'Pending'}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Send Coins Modal ── */}
+      {showSendModal && (
+        <>
+          <div className="fixed inset-0 bg-black/40 z-[100]" onClick={() => setShowSendModal(false)} />
+          <div className="fixed bottom-0 left-0 right-0 md:inset-0 md:flex md:items-center md:justify-center z-[110] pointer-events-none">
+            <div className="pointer-events-auto w-full md:max-w-md bg-white rounded-t-2xl md:rounded-2xl border-t md:border border-gray-200 max-h-[90vh] overflow-y-auto p-5">
+              <div className="flex items-center justify-between mb-4">
+                <p className="text-base font-bold text-gray-900">Send Mobcoins</p>
+                <button onClick={() => setShowSendModal(false)} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 hover:bg-gray-100">
+                  <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2.5"><path d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+              </div>
+
+              <div className="rounded-lg bg-blue-50 border border-blue-100 px-3 py-2 text-xs text-brand-800 mb-4">
+                Available balance: <span className="font-bold">{balance.toLocaleString()} Mobcoins</span>
+              </div>
+
+              <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5">Recipient</label>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={e => { setSearchQuery(e.target.value); handleSearch(e.target.value); }}
+                placeholder="Search username…"
+                className="w-full h-10 px-3 rounded-lg border border-gray-200 bg-gray-50 text-xs outline-none focus:border-brand-500 mb-2"
+              />
+
+              {searchResults.length > 0 && (
+                <div className="rounded-lg border border-gray-200 overflow-hidden mb-3 max-h-40 overflow-y-auto">
+                  {searchResults.slice(0, 5).map(u => (
+                    <button
+                      key={u.username}
+                      onClick={() => {
+                        if (!selectedUsers.some(x => x.username === u.username)) setSelectedUsers([u]);
+                        setSearchResults([]);
+                        setSearchQuery('');
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 hover:bg-gray-50 text-left border-b border-gray-100 last:border-0"
+                    >
+                      <img src={u.profile_pic || DEFAULT_AVATAR} className="w-7 h-7 rounded-full object-cover" alt="" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-gray-900 truncate">{u.fullname || u.username}</p>
+                        <p className="text-[10px] text-gray-400">@{u.username}</p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {selectedUsers.length > 0 && (
+                <div className="flex items-center gap-2 mb-3 bg-brand-50 border border-brand-100 text-brand-800 px-3 py-1.5 rounded-lg text-xs">
+                  <span className="font-bold">Sending to:</span>
+                  <span>@{selectedUsers[0].username}</span>
+                  <button onClick={() => setSelectedUsers([])} className="ml-auto text-brand-600 hover:underline text-[11px] font-bold">Change</button>
+                </div>
+              )}
+
+              <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-1.5">Amount in Mobcoins</label>
+              <input
+                type="number"
+                min="1"
+                value={sendAmount}
+                onChange={e => setSendAmount(e.target.value)}
+                placeholder="e.g. 50"
+                className="w-full h-10 px-3 rounded-lg border border-gray-200 bg-gray-50 text-xs outline-none focus:border-brand-500 mb-3"
+              />
+
+              {sendMsg && (
+                <p className={cn("text-xs text-center mb-3 font-semibold", sendMsg.toLowerCase().includes('fail') || sendMsg.toLowerCase().includes('insufficient') ? 'text-red-500' : 'text-green-600')}>
+                  {sendMsg}
+                </p>
+              )}
+
+              <div className="flex gap-2">
+                <button onClick={() => setShowSendModal(false)} className="flex-1 h-10 rounded-lg bg-gray-100 text-xs font-bold text-gray-600 hover:bg-gray-200">
+                  Cancel
+                </button>
+                <button
+                  onClick={handleSend}
+                  disabled={sending || !selectedUsers.length || !sendAmount}
+                  className="flex-1 h-10 rounded-lg bg-brand-600 hover:bg-brand-700 text-xs font-bold text-white disabled:opacity-40"
+                >
+                  {sending ? 'Sending…' : 'Confirm Transfer'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ── Gift Modal ── */}
+      {showGiftModal && (
+        <>
+          <div className="fixed inset-0 bg-black/40 z-[100]" onClick={() => setShowGiftModal(false)} />
+          <div className="fixed bottom-0 left-0 right-0 md:inset-0 md:flex md:items-center md:justify-center z-[110] pointer-events-none">
+            <div className="pointer-events-auto w-full md:max-w-sm bg-white rounded-t-2xl md:rounded-2xl border border-gray-200 p-5 text-center">
+              <div className="w-12 h-12 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center mx-auto mb-3">
+                <svg viewBox="0 0 24 24" className="w-6 h-6 fill-none stroke-current" strokeWidth="2"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18M12 8a3 3 0 10-3-3 3 3 0 003 3zm0 0a3 3 0 113-3 3 3 0 01-3 3z"/></svg>
+              </div>
+              <h3 className="text-base font-bold text-gray-900">Coin Gifting</h3>
+              <p className="text-xs text-gray-500 mt-1 mb-5 leading-relaxed">
+                Send Mobcoins seamlessly using the Transfer tool to share with any creator!
+              </p>
+              <button
+                onClick={() => { setShowGiftModal(false); setShowSendModal(true); }}
+                className="w-full h-10 rounded-lg bg-brand-600 hover:bg-brand-700 text-xs font-bold text-white"
+              >
+                Open Transfer Window
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ── Withdrawal BottomSheet ── */}
+      <BottomSheet open={showRedeem} onClose={() => setShowRedeem(false)} title="Request Cash Withdrawal" wide>
         <div className="space-y-3 p-4 pb-8">
-          <div className="flex gap-1 rounded-lg bg-gray-100 p-1"><button onClick={() => setRedeemType("CASH")} className={cn("h-8 flex-1 rounded-md text-xs font-semibold",redeemType==="CASH"?"bg-white text-brand-700 shadow-sm":"text-gray-500")}>Bank transfer</button><button onClick={() => setRedeemType("AIRTIME")} className={cn("h-8 flex-1 rounded-md text-xs font-semibold",redeemType==="AIRTIME"?"bg-white text-brand-700 shadow-sm":"text-gray-500")}>Airtime</button></div>
-          <label className="block text-xs font-semibold text-gray-600">Amount in Mobcoins<input type="number" min="2000" value={redeemAmount} onChange={event=>setRedeemAmount(event.target.value)} placeholder="Minimum 2,000" className="mt-1 h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm outline-none focus:border-brand-400"/></label>
-          <p className="text-xs text-gray-500">Estimated payout: ₦{(Number(redeemAmount || 0) * 0.1).toLocaleString()}</p>
-          {redeemType === "CASH" ? <div className="space-y-2"><input value={details.bank} onChange={event=>setDetails(Object.assign({},details,{bank:event.target.value}))} placeholder="Bank name" className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-xs"/><input value={details.account_no} onChange={event=>setDetails(Object.assign({},details,{account_no:event.target.value}))} placeholder="Account number" className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-xs"/><input value={details.name} onChange={event=>setDetails(Object.assign({},details,{name:event.target.value}))} placeholder="Account name" className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-xs"/></div> : <div className="space-y-2"><select value={details.network} onChange={event=>setDetails(Object.assign({},details,{network:event.target.value}))} className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-xs"><option>MTN</option><option>Airtel</option><option>Glo</option><option>9Mobile</option></select><input value={details.phone} onChange={event=>setDetails(Object.assign({},details,{phone:event.target.value}))} placeholder="Phone number" className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-xs"/></div>}
-          <StatusMsg msg={status}/>
-          <button onClick={handleRedeem} disabled={submitting || !redeemAmount} className="h-10 w-full rounded-lg bg-brand-600 text-xs font-bold text-white disabled:opacity-40">{submitting ? "Submitting…" : "Submit withdrawal request"}</button>
+          <div className="flex gap-1 rounded-lg bg-gray-100 p-1">
+            <button
+              onClick={() => setRedeemType('CASH')}
+              className={cn('h-8 flex-1 rounded-md text-xs font-semibold', redeemType === 'CASH' ? 'bg-white text-brand-700' : 'text-gray-500')}
+            >
+              Bank Transfer
+            </button>
+            <button
+              onClick={() => setRedeemType('AIRTIME')}
+              className={cn('h-8 flex-1 rounded-md text-xs font-semibold', redeemType === 'AIRTIME' ? 'bg-white text-brand-700' : 'text-gray-500')}
+            >
+              Airtime
+            </button>
+          </div>
+
+          <label className="block text-xs font-semibold text-gray-600">
+            Amount in Mobcoins
+            <input
+              type="number"
+              min="2000"
+              value={redeemAmount}
+              onChange={e => setRedeemAmount(e.target.value)}
+              placeholder="Minimum 2,000"
+              className="mt-1 h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-sm outline-none focus:border-brand-400"
+            />
+          </label>
+          <p className="text-xs text-gray-500">
+            Estimated payout: <strong className="text-gray-900">₦{(Number(redeemAmount || 0) * 0.1).toLocaleString(undefined, { minimumFractionDigits: 2 })}</strong>
+          </p>
+
+          {redeemType === 'CASH' ? (
+            <div className="space-y-2">
+              <input
+                value={details.bank}
+                onChange={e => setDetails(Object.assign({}, details, { bank: e.target.value }))}
+                placeholder="Bank Name (e.g. GTBank, OPay, Zenith)"
+                className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-xs"
+              />
+              <input
+                value={details.account_no}
+                onChange={e => setDetails(Object.assign({}, details, { account_no: e.target.value }))}
+                placeholder="Account Number (10 digits)"
+                className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-xs"
+              />
+              <input
+                value={details.name}
+                onChange={e => setDetails(Object.assign({}, details, { name: e.target.value }))}
+                placeholder="Account Name"
+                className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-xs"
+              />
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <select
+                value={details.network}
+                onChange={e => setDetails(Object.assign({}, details, { network: e.target.value }))}
+                className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-xs"
+              >
+                <option>MTN</option>
+                <option>Airtel</option>
+                <option>Glo</option>
+                <option>9Mobile</option>
+              </select>
+              <input
+                value={details.phone}
+                onChange={e => setDetails(Object.assign({}, details, { phone: e.target.value }))}
+                placeholder="Phone number (e.g. 080...)"
+                className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-xs"
+              />
+            </div>
+          )}
+
+          <StatusMsg msg={status} />
+
+          <button
+            onClick={handleRedeem}
+            disabled={submitting || !redeemAmount}
+            className="h-10 w-full rounded-lg bg-brand-600 text-xs font-bold text-white hover:bg-brand-700 disabled:opacity-40 transition-colors"
+          >
+            {submitting ? 'Submitting…' : 'Submit Withdrawal Request'}
+          </button>
         </div>
       </BottomSheet>
     </div>
@@ -722,7 +1332,7 @@ function CreateWorkspaceTab({ username, posts, setPosts, setTab, isOrg, isPlus, 
   }, [username, isOrg]);
   return <div className="space-y-3">
     <div className="flex items-center justify-between gap-3"><div><h2 className="text-lg font-bold text-gray-900">Create</h2><p className="text-xs text-gray-500">Write a post or manage your Snaps.</p></div>{plusActive && <span className="rounded-full border border-brand-100 bg-brand-50 px-2 py-1 text-[10px] font-bold text-brand-700">PLUS TOOLS</span>}</div>
-    <div className="inline-flex gap-1 rounded-lg bg-gray-100 p-1"><button onClick={() => setActive("post")} className={cn("h-8 rounded-md px-4 text-xs font-semibold",active==="post"?"bg-white text-brand-700 shadow-sm":"text-gray-500")}>Write post</button><button onClick={() => setActive("snaps")} className={cn("h-8 rounded-md px-4 text-xs font-semibold",active==="snaps"?"bg-white text-brand-700 shadow-sm":"text-gray-500")}>Snap Studio</button></div>
+    <div className="inline-flex gap-1 rounded-lg bg-gray-100 p-1"><button onClick={() => setActive("post")} className={cn("h-8 rounded-md px-4 text-xs font-semibold",active==="post"?"bg-white text-brand-700":"text-gray-500")}>Write post</button><button onClick={() => setActive("snaps")} className={cn("h-8 rounded-md px-4 text-xs font-semibold",active==="snaps"?"bg-white text-brand-700":"text-gray-500")}>Snap Studio</button></div>
     {active === "post" ? <ComposerTab username={username} setTab={setTab} isOrg={isOrg} isPlus={plusActive}/> : <SnapsTab posts={posts} setPosts={setPosts} username={username} setTab={setTab} isOrg={isOrg} accent="bg-brand-600" accentText="text-brand-600"/>}
   </div>;
 }
@@ -1083,7 +1693,7 @@ function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentTe
           {/* Migration Confirmation Modal */}
           {migrationModalOpen && (
             <div className="fixed inset-0 bg-black/40 z-[200] flex items-center justify-center p-4" onClick={() => setMigrationModalOpen(false)}>
-              <div className="bg-white p-6 rounded-lg w-full max-w-sm shadow-2xl" onClick={e => e.stopPropagation()}>
+              <div className="bg-white p-6 rounded-lg w-full max-w-sm border border-gray-200" onClick={e => e.stopPropagation()}>
                 <h3 className="text-lg font-bold mb-2">Migrate Friends?</h3>
                 <p className="text-sm text-gray-600 mb-6">Do you want to migrate your friends to followers for your new Organisation account?</p>
                 <div className="flex gap-3">
@@ -1117,7 +1727,7 @@ function PostsTab({ posts, setPosts, username, setTab }) {
   // Mirror the feed: hidden/moderated posts never surface in the manager either.
   const visible = posts.filter(p => p.type !== 'snap' && p.disabled_for_now !== true && p.disabled !== true);
   const likeCount = p => p.likes?.length || 0;
-  const earnedOf = p => Math.floor(likeCount(p) / 5) * 100;
+  const earnedOf = p => Math.floor(likeCount(p) / 5) * 499;
   const progressOf = p => likeCount(p) % 5;
   const filtered = visible
     .filter(p => {
@@ -1210,7 +1820,7 @@ function PostsTab({ posts, setPosts, username, setTab }) {
       {/* Milestone explainer */}
       <div className="bg-brand-50 border border-brand-100 rounded-lg px-4 py-3 flex items-center gap-3">
         <div className="w-9 h-9 rounded-lg bg-brand-100 text-brand-600 flex items-center justify-center flex-shrink-0">{K.Coin}</div>
-        <p className="text-xs text-brand-800 leading-relaxed"><strong>Every 5 likes = 100 Mobcoins.</strong> Each post earns at every five-like milestone.</p>
+        <p className="text-xs text-brand-800 leading-relaxed"><strong>Every 5 likes = 499 Mobcoins.</strong> Each post earns at every five-like milestone (5, 10, 15, 20…).</p>
       </div>
 
       {/* Toolbar: search + sort + view toggle */}
@@ -1234,8 +1844,8 @@ function PostsTab({ posts, setPosts, username, setTab }) {
             <option value="earned">Top earning</option>
           </select>
           <div className="flex p-1 bg-gray-100 rounded-lg">
-            <button onClick={() => setView('list')} className={cn('h-8 px-3 rounded-lg text-xs font-semibold transition-all', view === 'list' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500')}>List</button>
-            <button onClick={() => setView('grid')} className={cn('h-8 px-3 rounded-lg text-xs font-semibold transition-all', view === 'grid' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500')}>Grid</button>
+            <button onClick={() => setView('list')} className={cn('h-8 px-3 rounded-lg text-xs font-semibold transition-all', view === 'list' ? 'bg-white text-gray-900' : 'text-gray-500')}>List</button>
+            <button onClick={() => setView('grid')} className={cn('h-8 px-3 rounded-lg text-xs font-semibold transition-all', view === 'grid' ? 'bg-white text-gray-900' : 'text-gray-500')}>Grid</button>
           </div>
         </div>
       </div>
@@ -1283,14 +1893,14 @@ function PostsTab({ posts, setPosts, username, setTab }) {
           {/* Milestone progress */}
           {(() => {
             const likes = post.likes?.length || 0;
-            const earned = Math.floor(likes / 5) * 100;
+            const earned = Math.floor(likes / 5) * 499;
             const into = likes % 5;
             const away = into === 0 && likes > 0 ? 0 : 5 - into;
             return (
               <div className="bg-gray-50 border border-gray-100 rounded-lg p-3 space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-gray-700">
-                    {away === 0 ? `🎉 Milestone hit: +100 Mobcoins earned` : `${away} like${away !== 1 ? 's' : ''} to +100 Mobcoins`}
+                    {away === 0 ? `🎉 Milestone hit: +499 Mobcoins earned` : `${away} like${away !== 1 ? 's' : ''} to +499 Mobcoins`}
                   </span>
                   <span className="font-bold text-brand-700">{earned > 0 ? `+${earned} earned` : `${into}/5`}</span>
                 </div>
@@ -1380,7 +1990,7 @@ function SnapsTab({ posts, setPosts, username, setTab, isOrg, accent, accentText
   const visible = posts.filter(p => p.type === 'snap' && p.disabled_for_now !== true && p.disabled !== true);
   const likeCount = s => s.likes?.length || 0;
   const viewCount = s => (Array.isArray(s.views) ? s.views.length : 0);
-  const earnedOf = s => Math.floor(likeCount(s) / 5) * 100;
+  const earnedOf = s => Math.floor(likeCount(s) / 5) * 499;
   const snaps = [...visible].sort((a, b) => {
     if (sort === 'liked') return likeCount(b) - likeCount(a);
     if (sort === 'viewed') return viewCount(b) - viewCount(a);
@@ -1408,7 +2018,7 @@ function SnapsTab({ posts, setPosts, username, setTab, isOrg, accent, accentText
       {/* Milestone explainer */}
       <div className="bg-brand-50 border border-brand-100 rounded-lg px-4 py-3 flex items-center gap-3">
         <div className="w-9 h-9 rounded-lg bg-brand-100 text-brand-600 flex items-center justify-center flex-shrink-0">{K.Coin}</div>
-        <p className="text-xs text-brand-800 leading-relaxed"><strong>Every 5 likes = 100 Mobcoins</strong>. Each snap earns at every five-like milestone.</p>
+        <p className="text-xs text-brand-800 leading-relaxed"><strong>Every 5 likes = 499 Mobcoins</strong>. Each snap earns at every five-like milestone (5, 10, 15, 20…).</p>
       </div>
 
       {snaps.length > 0 && (
@@ -1456,7 +2066,7 @@ function SnapsTab({ posts, setPosts, username, setTab, isOrg, accent, accentText
                     </div>
                     <div>
                       <div className="flex items-center justify-between text-[10px] mb-1">
-                        <span className="font-semibold text-gray-500">{away === 0 ? '🎉 Milestone hit!' : `${away} to +100 Mobcoins`}</span>
+                        <span className="font-semibold text-gray-500">{away === 0 ? '🎉 Milestone hit!' : `${away} to +499 Mobcoins`}</span>
                         <span className="font-bold text-brand-700">{into}/5</span>
                       </div>
                       <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
@@ -1502,7 +2112,7 @@ function SnapsTab({ posts, setPosts, username, setTab, isOrg, accent, accentText
                 { label: 'Likes', value: (preview.likes?.length || 0).toLocaleString() },
                 { label: 'Comments', value: (preview.comments?.length || 0).toLocaleString() },
                 { label: 'Views', value: (Array.isArray(preview.views) ? preview.views.length : 0).toLocaleString() },
-                { label: 'Earned', value: `+${Math.floor((preview.likes?.length || 0) / 5) * 100}` },
+                { label: 'Earned', value: `+${Math.floor((preview.likes?.length || 0) / 5) * 499}` },
               ].map(s => (
                 <div key={s.label} className="bg-gray-50 border border-gray-100 rounded-lg py-2">
                   <p className="text-sm font-bold text-gray-900">{s.value}</p>

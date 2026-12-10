@@ -7,14 +7,14 @@ import { apiFetch } from '../../config/api';
 
 function MenuRow({ item, active, onClick }) {
   const base =
-    'group flex items-center gap-3 rounded-lg border px-3 py-3 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/30 active:scale-[0.98]';
+    'group flex items-center gap-3 rounded-2xl border px-3.5 py-3 transition-all duration-200 focus:outline-none active:scale-[0.98] tm-no-shadow';
   const state = active
-    ? 'border-brand-200 bg-brand-50/60 text-brand-700'
-    : 'border-gray-200/80 bg-white text-gray-900 hover:border-gray-300 hover:bg-gray-50';
+    ? 'border-brand-500/40 bg-brand-600/10 text-brand-600 dark:text-brand-400'
+    : 'border-gray-200/70 dark:border-white/10 tm-glass-card text-gray-900 dark:text-slate-100 hover:border-brand-300 dark:hover:border-brand-500/40';
 
   const iconWrap = active
-    ? 'bg-brand-100 text-brand-700'
-    : 'bg-gray-100 text-gray-600 group-hover:bg-gray-200';
+    ? 'bg-brand-600 text-white'
+    : 'bg-gray-100/90 dark:bg-white/10 text-gray-600 dark:text-slate-300 group-hover:bg-gray-200/80 dark:group-hover:bg-white/15';
 
   const chevron = active
     ? 'text-brand-400'
@@ -62,21 +62,21 @@ function MenuRow({ item, active, onClick }) {
 
 function FeaturedCard({ username }) {
   return (
-    <div className="rounded-lg border border-brand-100 bg-gradient-to-br from-brand-50 via-white to-brand-50 p-4 shadow-sm">
+    <div className="rounded-3xl tm-glass-card p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-brand-500">
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-brand-600 dark:text-brand-400">
             Your next move
           </p>
-          <h2 className="mt-1 text-base font-bold text-gray-900">Grow faster from here</h2>
-          <p className="mt-1 text-xs leading-relaxed text-gray-500">
+          <h2 className="mt-1 text-base font-bold text-gray-900 dark:text-slate-100">Grow faster from here</h2>
+          <p className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-slate-400">
             {username
               ? `@${username}, manage your profile, earnings, and account tools in one place.`
               : 'Manage your profile, earnings, and account tools in one place.'}
           </p>
         </div>
 
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-white shadow-sm">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white">
           <NavIcons.Cog className="h-5 w-5" />
         </div>
       </div>
@@ -99,7 +99,7 @@ function FeaturedCard({ username }) {
   );
 }
 
-export default function MenuContent() {
+export default function MenuContent({ embedded = false }) {
   const [username, setUsername] = useState('');
   const [path, setPath] = useState('');
   const [savedAccounts, setSavedAccounts] = useState([]);
@@ -184,13 +184,13 @@ export default function MenuContent() {
             label: 'Snaps',
             description: 'Short content. Fast attention',
             Icon: NavIcons.Camera,
-            href: '/snaps',
+            href: '/?view=snaps',
           },
           {
             label: 'Discover',
             description: 'Find what is trending now',
             Icon: NavIcons.Search,
-            href: '/topsearch',
+            onClick: () => window.dispatchEvent(new CustomEvent('open-search-modal')),
           },
           {
             label: 'Discussions',
@@ -268,37 +268,39 @@ export default function MenuContent() {
   );
 
   return (
-    <div className="min-h-full bg-white text-gray-900">
-      <div className="sticky top-0 z-30 border-b border-[#E7EAF2] bg-white/95 backdrop-blur">
-        <div className="flex h-14 md:h-20 items-center justify-between px-4 sm:px-6 md:px-8">
-          <div>
-            <h1 className="text-base md:text-2xl font-extrabold tracking-tight">Menu</h1>
-            {username ? (
-              <p className="text-xs text-gray-500">@{username}</p>
-            ) : (
-              <p className="text-xs text-gray-400">Loading account</p>
-            )}
-          </div>
+    <div className="min-h-full tm-canvas text-gray-900 dark:text-slate-100">
+      {!embedded && (
+        <div className="sticky top-0 z-30 border-b border-gray-200/60 dark:border-white/10 tm-glass">
+          <div className="flex h-14 md:h-20 items-center justify-between px-4 sm:px-6 md:px-8">
+            <div>
+              <h1 className="text-base md:text-2xl font-extrabold tracking-tight">Menu</h1>
+              {username ? (
+                <p className="text-xs text-gray-500 dark:text-slate-400">@{username}</p>
+              ) : (
+                <p className="text-xs text-gray-400">Loading account</p>
+              )}
+            </div>
 
-          <div className="flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-gray-50 text-gray-500">
-            <NavIcons.User className="h-4 w-4" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-full border border-gray-200/70 dark:border-white/15 bg-gray-100/80 dark:bg-white/10 text-gray-600 dark:text-slate-300">
+              <NavIcons.User className="h-4 w-4" />
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <div className="mx-auto max-w-xl md:max-w-5xl space-y-5 md:space-y-0 md:grid md:grid-cols-2 md:gap-5 px-4 py-4 sm:px-6 md:px-8 md:py-8">
         <div className="md:col-span-2"><FeaturedCard username={username} /></div>
 
-        <div className="rounded-2xl border border-[#E7EAF2] bg-white p-4 shadow-sm">
+        <div className="rounded-3xl tm-glass-card p-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-700">
+            <div className="flex h-11 w-11 items-center justify-center rounded-full border border-gray-200/70 dark:border-white/15 bg-gray-100/80 dark:bg-white/10 text-gray-700 dark:text-slate-200">
               <NavIcons.User className="h-5 w-5" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-semibold">
                 {username ? `@${username}` : 'Your account'}
               </div>
-              <div className="truncate text-xs text-gray-500">
+              <div className="truncate text-xs text-gray-500 dark:text-slate-400">
                 Everything that moves your account forward
               </div>
             </div>

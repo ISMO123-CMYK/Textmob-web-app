@@ -59,6 +59,7 @@
       function applyDarkMode(mode) {
         const isSystemDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
         const shouldBeDark = mode === "dark" ? true : mode === "light" ? false : isSystemDark;
+        document.documentElement.classList.toggle("dark", shouldBeDark);
 
         safeCallDarkReader(() => {
           try { if (window.DarkReader && typeof window.DarkReader.setFetchMethod === "function") { window.DarkReader.setFetchMethod(window.fetch); } } catch (e) { }
@@ -89,12 +90,14 @@
   </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
-    tailwind.config = {
+    if (typeof tailwind !== 'undefined') {
+      tailwind.config = {
+      darkMode: 'class',
       theme: {
         extend: {
           colors: {
             brand: {
-              50:  '#EEF1FE', 100: '#DDE4FE', 200: '#C1CBFD', 300: '#98A7FB',
+              50: '#EEF1FE', 100: '#DDE4FE', 200: '#C1CBFD', 300: '#98A7FB',
               400: '#6E7CF7', 500: '#4555F2', 600: '#2B3EE8', 700: '#2130CB',
               800: '#1B28A3', 900: '#1A2780', 950: '#121A4D',
             },
@@ -103,9 +106,10 @@
             sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
             display: ['Inter', 'sans-serif'],
           },
-          borderRadius: { lg: '12px', xl: '12px', '2xl': '12px', '3xl': '12px' },
+          borderRadius: { lg: '14px', xl: '18px', '2xl': '22px', '3xl': '28px' },
         },
       },
+    };
     }
   </script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
@@ -114,11 +118,9 @@
   <!-- Font: Inter (clean, neutral, cool — not the quirky Space Grotesk/Outfit) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="preload"
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
+  <link rel="preload" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
     as="style">
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
     rel="stylesheet">
   <script>
     if ('serviceWorker' in navigator) {
@@ -920,7 +922,8 @@
         Nigerians are discussing, share your take, and find your community. Free on web and Android.</p>
       <h3>How do MobCoins work?</h3>
       <p>MobCoins reward the people who start conversations people care about. Earn them when your posts and Snaps
-        gain traction, then convert them to real money (NGN) and withdraw to your bank account via the in-app Wallet.</p>
+        gain traction, then convert them to real money (NGN) and withdraw to your bank account via the in-app Wallet.
+      </p>
       <h3>Is Textmob free?</h3>
       <p>Yes. Join conversations, post, message, go live, and watch Snaps without paying anything.</p>
       <h3>Who created Textmob?</h3>

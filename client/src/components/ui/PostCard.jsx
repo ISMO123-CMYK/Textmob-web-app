@@ -2,14 +2,16 @@ import { DEFAULT_AVATAR } from '../../utils/defaultAvatar.js';
 import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
 import { apiFetch } from '../../config/api';
 import { sharePostToLouda } from '../../bridge/connector.js';
+import { openShare } from './ShareModal';
 import { cn } from '../../utils/classNames';
 import useProfileCache from '../../utils/useProfileCache';
 import timeAgo from '../../utils/timeAgo';
 import RichText from './RichText';
-import { hasMobUIBlocks } from '../../utils/mobui';
+
 import { SnapPlayer } from '../../pages/snaps/SnapsContent';
 import GiftCoinsModal from './GiftCoinsModal';
 import StickerPicker from './StickerPicker';
+import { VerifiedBadge } from './VerifiedBadge';
 import { makeStickerText, withSticker } from '../../utils/stickerUtils';
 import { replaceTokenAt } from '../../utils/autocomplete';
 // NB: lucide-react also exports an `Image` icon - importing it here would
@@ -108,15 +110,6 @@ function isVerifiedBadge(post, profile) {
   return isVerifiedFlag(profile && profile.verified);
 }
 
-/* ─── VerifiedBadge ─── */
-function VerifiedBadge({ className = "w-3.5 h-3.5" }) {
- return (
- <svg viewBox="0 0 24 24" className={cn("text-brand-500 fill-current", className)}>
- <path d="M22.5 12.5c0-1.58-.8-2.95-2.03-3.76.54-1.51.18-3.22-1.07-4.47-1.25-1.25-2.96-1.61-4.47-1.07C14.12 2.03 12.5 1.25 11 1.25c-1.5 0-3.12.78-3.93 1.95-1.51-.54-3.22-.18-4.47 1.07-1.25 1.25-1.61 2.96-1.07 4.47C.3 9.55-.5 10.92-.5 12.5c0 1.58.8 2.95 2.03 3.76-.54 1.51-.18 3.22 1.07 4.47 1.25 1.25 2.96 1.61 4.47 1.07.81 1.17 2.43 1.95 3.93 1.95 1.5 0 3.12-.78 3.93-1.95 1.51.54 3.22.18 4.47-1.07 1.25-1.25 1.61-2.96 1.07-4.47 1.23-.81 2.03-2.18 2.03-3.76zM11 18l-4.5-4.5 1.5-1.5L11 15l7-7 1.5 1.5L11 18z" />
- </svg>
- );
-}
-
 /* ─── BoostedBadge ─── */
 function BoostedBadge({ className = "w-3.5 h-3.5" }) {
  return (
@@ -179,12 +172,7 @@ function PostMenu({ post, open, setOpen, navigate, onNegativeSignal, onGift, onD
   { label: 'Share', icon: 'M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z', onClick: () => {
     const url = `https://textmob.web.app/post/${post.id}`;
     const text = post.text ? String(post.text).slice(0, 120) : 'Check this out on Textmob';
-    if (navigator.share) {
-      navigator.share({ title: 'Textmob', text, url }).catch(() => {});
-    } else if (navigator.clipboard) {
-      navigator.clipboard.writeText(url).catch(() => {});
-      window.showNotification?.({ title: 'Link copied', message: 'Post link copied to clipboard', type: 'success' });
-    }
+    openShare({ type: 'link', title: post.title || `@${post.username} on Textmob`, text, url });
   } },
   { label: 'Share to Messages', icon: 'louda', onClick: () => sharePostToLouda(post) },
   { label: 'Copy link', icon: 'M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1' },
@@ -396,11 +384,11 @@ function PostHeader({ post, authorProfile, groupProfiles, menuOpen, setMenuOpen,
  </div>
  )}
  <div className="min-w-0 flex-1">
- <div className="flex flex-wrap items-center gap-x-1 text-[15px] leading-5">
- <a href={`/@${post.username}`} data-lexum onClick={e => { e.preventDefault(); phNavigate(`/@${post.username}`, 'Create an account to view profiles'); }} className="font-bold text-gray-900 hover:underline truncate max-w-[14rem]">
+ <div className="flex flex-wrap items-center gap-x-1 text-[14px] leading-4">
+ <a href={`/@${post.username}`} data-lexum onClick={e => { e.preventDefault(); phNavigate(`/@${post.username}`, 'Create an account to view profiles'); }} className="font-bold text-gray-900 dark:text-slate-100 hover:underline truncate max-w-[14rem]">
  {authorProfile.fullname || post.username}
  </a>
- { isVerifiedBadge(post, authorProfile) && <VerifiedBadge /> }
+ { isVerifiedBadge(post, authorProfile) && <VerifiedBadge className="w-3.5 h-3.5" /> }
  {(post.boost_score || 0) > 0 && (
  <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-orange-500 bg-orange-50 px-1.5 py-0.5 rounded-full">
  <BoostedBadge className="w-3 h-3" />
@@ -409,17 +397,17 @@ function PostHeader({ post, authorProfile, groupProfiles, menuOpen, setMenuOpen,
  )}
  {groupInfo && (
  <Fragment>
- <span className="text-[14px] text-gray-500">in</span>
- <a href={`/group/${groupId}`} data-lexum onClick={e => { e.preventDefault(); phNavigate(`/group/${groupId}`, 'Create an account to view groups'); }} className="text-[14px] font-semibold text-brand-600 hover:underline truncate">
+ <span className="text-[13px] text-gray-500">in</span>
+ <a href={`/group/${groupId}`} data-lexum onClick={e => { e.preventDefault(); phNavigate(`/group/${groupId}`, 'Create an account to view groups'); }} className="text-[13px] font-semibold text-brand-600 hover:underline truncate">
  {groupInfo.name}
  </a>
  </Fragment>
  )}
  {post.activities && (
- <span className="text-[14px] text-gray-500 ">· feeling {post.activities}</span>
+ <span className="text-[13px] text-gray-500 dark:text-slate-400">· feeling {post.activities}</span>
  )}
  </div>
- <div className="flex items-center gap-1 text-[14px] leading-4 text-gray-500 truncate">
+ <div className="flex items-center gap-1 text-[12.5px] leading-4 text-gray-500 dark:text-slate-400 truncate mt-0.5">
  <span className="truncate">@{post.username}</span>
  <span>·</span>
  <span className="whitespace-nowrap hover:underline">{timeAgo(post.created_at)}</span>
@@ -476,17 +464,17 @@ function QuotedPost({ postId, navigate }) {
 /* ─── PostText – truncated text with "See more" ─── */
 function PostText({ text, contentFormat, postId }) {
  var [expanded, setExpanded] = useState(false);
- var LIMIT = 200;
- var hasInteractive = contentFormat === 'markdown' && hasMobUIBlocks(text);
- var isLong = text && text.length > LIMIT && !hasInteractive;
+ var LIMIT = 800;
+ 
+ var isLong = text && text.length > LIMIT;
  var display = !expanded && isLong ? text.slice(0, LIMIT) + '…' : text;
   return (
-  <div className="mt-1 mb-3">
-  <div className="text-[15px] leading-[21px] text-gray-900 whitespace-pre-wrap break-words">
+  <div className="mt-1 mb-1.5">
+  <div className="text-[14.5px] leading-[19px] text-gray-900 dark:text-slate-100 whitespace-pre-wrap break-words">
   <RichText html={display} contentFormat={contentFormat} postId={postId} />
   </div>
   {isLong && (
-  <button onClick={function (e) { e.stopPropagation(); setExpanded(!expanded); }} className="mt-0.5 text-[15px] font-normal text-brand-600 hover:underline">
+  <button onClick={function (e) { e.stopPropagation(); setExpanded(!expanded); }} className="mt-0.5 text-[13.5px] font-medium text-brand-600 hover:underline">
   {expanded ? 'Show less' : 'Show more'}
   </button>
   )}
@@ -681,7 +669,7 @@ function ActionButtons({ post, currentUser, handleLike, handleComment, showComme
   }
 
  return (
- <div className="mt-1.5">
+ <div className="mt-1">
  <div className="flex items-center -ml-1.5">
  {/* Like */}
  <button
@@ -706,8 +694,8 @@ function ActionButtons({ post, currentUser, handleLike, handleComment, showComme
 
  {/* Quote */}
  <button
- onClick={() => { if (!currentUser) { window.showAuthPrompt?.('Log in to quote posts'); return; } navigate(`/make-post/${post.id}`); }}
- className="tm-ripple flex items-center gap-1.5 px-2 py-1.5 rounded-full text-[13px] font-medium text-gray-500 hover:text-green-600 hover:bg-green-50  transition-colors"
+ onClick={() => { if (!currentUser) { window.showAuthPrompt?.('Log in to quote posts'); return; } window.dispatchEvent(new CustomEvent('open-quick-compose', { detail: { quoteId: post.id } })); }}
+ className="tm-ripple flex items-center gap-1.5 px-2 py-1.5 rounded-full text-[13px] font-medium text-gray-500 hover:text-green-600 hover:bg-green-50 dark:text-slate-400 dark:hover:bg-green-950/40 transition-colors"
  >
  <Repeat2 className="w-[18px] h-[18px] stroke-current" strokeWidth={2} />
  </button>
@@ -823,16 +811,16 @@ function PollContent({ post, handlePollVote }) {
 /* ─── _Component27 – video play overlay icon ─── */
 function PlayOverlay() {
  return (
- <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
- <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
- <svg viewBox="0 0 24 24" width="20" height="20" fill="white"><path d="M8 5v14l11-7z" /></svg>
+ <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+ <div className="flex h-10 w-10 items-center justify-center rounded-full border border-white/25 bg-black/40 shadow-lg backdrop-blur-md">
+ <svg viewBox="0 0 24 24" className="ml-0.5 h-5 w-5 fill-white"><path d="M8 5.14v13.72a1 1 0 001.5.86l11-6.86a1 1 0 000-1.72l-11-6.86A1 1 0 008 5.14z" /></svg>
  </div>
  </div>
  );
 }
 
 /* ─── _Component25 – custom video player ─── */
-function VideoPlayer({ src, qualities = ['360p', '720p', '1080p'] }) {
+function VideoPlayer({ src }) {
  const videoRef = useRef(null);
  const containerRef = useRef(null);
  const hideTimer = useRef(null);
@@ -842,15 +830,13 @@ function VideoPlayer({ src, qualities = ['360p', '720p', '1080p'] }) {
  const [volume, setVolume] = useState(1);
  const [currentTime, setCurrentTime] = useState(0);
  const [duration, setDuration] = useState(0);
+ const [buffered, setBuffered] = useState(0);
  const [buffering, setBuffering] = useState(true);
  const [showControls, setShowControls] = useState(true);
  const [fullscreen, setFullscreen] = useState(false);
  const [pip, setPip] = useState(false);
- const [theater, setTheater] = useState(false);
- const [settingsOpen, setSettingsOpen] = useState(false);
- const [settingsTab, setSettingsTab] = useState('speed');
+ const [rateOpen, setRateOpen] = useState(false);
  const [playbackRate, setPlaybackRate] = useState(1);
- const [quality, setQuality] = useState(qualities[qualities.length - 1]);
 
  useEffect(() => {
  const v = videoRef.current;
@@ -861,11 +847,17 @@ function VideoPlayer({ src, qualities = ['360p', '720p', '1080p'] }) {
  const onPause = () => setPlaying(false);
  const onWait = () => { if (!seeking.current) setBuffering(true); };
  const onCan = () => setBuffering(false);
+ const onProgress = () => {
+ try {
+ if (v.buffered.length) setBuffered(v.buffered.end(v.buffered.length - 1));
+ } catch { }
+ };
  const onFS = () => setFullscreen(!!document.fullscreenElement);
  const onPiP = () => setPip(!!document.pictureInPictureElement);
 
  v.addEventListener('loadedmetadata', onMeta);
  v.addEventListener('timeupdate', onTime);
+ v.addEventListener('progress', onProgress);
  v.addEventListener('play', onPlay);
  v.addEventListener('pause', onPause);
  v.addEventListener('waiting', onWait);
@@ -877,6 +869,7 @@ function VideoPlayer({ src, qualities = ['360p', '720p', '1080p'] }) {
  return () => {
  v.removeEventListener('loadedmetadata', onMeta);
  v.removeEventListener('timeupdate', onTime);
+ v.removeEventListener('progress', onProgress);
  v.removeEventListener('play', onPlay);
  v.removeEventListener('pause', onPause);
  v.removeEventListener('waiting', onWait);
@@ -894,7 +887,7 @@ function VideoPlayer({ src, qualities = ['360p', '720p', '1080p'] }) {
  const showUI = () => {
  setShowControls(true);
  clearTimeout(hideTimer.current);
- hideTimer.current = setTimeout(() => setShowControls(false), 3000);
+ hideTimer.current = setTimeout(() => { setShowControls(false); setRateOpen(false); }, 2600);
  };
 
  useEffect(() => () => clearTimeout(hideTimer.current), []);
@@ -903,7 +896,9 @@ function VideoPlayer({ src, qualities = ['360p', '720p', '1080p'] }) {
  const togglePlay = (e) => {
  e?.stopPropagation();
  const v = videoRef.current;
+ if (!v) return;
  v.paused ? v.play().catch(() => { }) : v.pause();
+ showUI();
  };
 
  const toggleMute = (e) => {
@@ -916,88 +911,199 @@ function VideoPlayer({ src, qualities = ['360p', '720p', '1080p'] }) {
 
  const toggleFullscreen = (e) => {
  e?.stopPropagation();
+ if (!containerRef.current) return;
  document.fullscreenElement ? document.exitFullscreen() : containerRef.current.requestFullscreen().catch(() => { });
  };
 
- const fmt = t => !t || isNaN(t) ? '0:00' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
- const pct = duration ? currentTime / duration * 100 : 0;
+ const togglePiP = async (e) => {
+ e?.stopPropagation();
+ const v = videoRef.current;
+ if (!v || !document.pictureInPictureEnabled) return;
+ try {
+ if (document.pictureInPictureElement) await document.exitPictureInPicture();
+ else await v.requestPictureInPicture();
+ } catch { }
+ };
 
- const ControlBtn = ({ onClick, label, children }) => (
- <button onClick={onClick} aria-label={label}
- style={{ color: '#fff', background: 'none', border: 'none', padding: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: 6, flexShrink: 0 }}
- onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.12)'}
- onMouseLeave={e => e.currentTarget.style.background = 'none'}
- >{children}</button>
- );
+ const changeRate = (rate) => {
+ const v = videoRef.current;
+ if (v) v.playbackRate = rate;
+ setPlaybackRate(rate);
+ setRateOpen(false);
+ };
+
+ const seekBy = (seconds) => {
+ const v = videoRef.current;
+ if (!v) return;
+ v.currentTime = Math.max(0, Math.min(duration || v.duration || 0, v.currentTime + seconds));
+ showUI();
+ };
+
+ const onKeyDown = (e) => {
+ if (e.target && ['INPUT', 'BUTTON', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+ if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+ else if (e.key === 'ArrowRight') { e.preventDefault(); seekBy(5); }
+ else if (e.key === 'ArrowLeft') { e.preventDefault(); seekBy(-5); }
+ else if (e.key === 'm' || e.key === 'M') toggleMute();
+ else if (e.key === 'f' || e.key === 'F') toggleFullscreen();
+ };
+
+ const fmt = t => {
+ if (!Number.isFinite(t) || t <= 0) return '0:00';
+ const mins = Math.floor(t / 60);
+ const secs = Math.floor(t % 60);
+ return `${mins}:${String(secs).padStart(2, '0')}`;
+ };
+ const pct = duration ? Math.min(100, currentTime / duration * 100) : 0;
+ const bufferedPct = duration ? Math.min(100, buffered / duration * 100) : 0;
+ const ctrl = 'flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full text-white/85 transition-all duration-200 hover:bg-white/15 hover:text-white active:scale-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/70';
 
  return (
- <div ref={containerRef} onMouseMove={showUI} onMouseLeave={() => playing && setShowControls(false)} onClick={togglePlay}
- style={{ position: 'relative', width: '100%', background: '#000', borderRadius: 12, overflow: 'hidden', aspectRatio: theater ? '21/9' : '16/9' }}>
- <video ref={videoRef} src={`${src}?quality=${quality}`} style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} playsInline />
+ <div
+ ref={containerRef}
+ tabIndex={0}
+ role="region"
+ aria-label="Video player"
+ onMouseMove={showUI}
+ onMouseLeave={() => { if (playing) setShowControls(false); setRateOpen(false); }}
+ onClick={togglePlay}
+ onKeyDown={onKeyDown}
+ className="relative w-full overflow-hidden rounded-2xl bg-[#06070c] outline-none ring-1 ring-black/10 shadow-[0_20px_60px_-28px_rgba(2,6,23,0.75)] transition-shadow focus-visible:ring-2 focus-visible:ring-brand-400/70 dark:ring-white/10"
+ style={{ aspectRatio: fullscreen ? 'auto' : '16 / 9' }}
+ >
+ <video ref={videoRef} src={src} className="absolute inset-0 h-full w-full object-contain" playsInline preload="metadata" />
+
+ {/* Ambient wash keeps the chrome readable without a heavy black box */}
+ <div className={`pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/25 transition-opacity duration-300 ${showControls || !playing ? 'opacity-100' : 'opacity-0'}`} />
 
  {/* Buffering spinner */}
  {buffering && !seeking.current && (
- <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.25)', pointerEvents: 'none' }}>
- <svg width="40" height="40" viewBox="0 0 24 24" fill="none" style={{ animation: 'spin 0.8s linear infinite' }}>
- <circle cx="12" cy="12" r="10" stroke="rgba(255,255,255,0.25)" strokeWidth="3" />
- <path d="M4 12a8 8 0 018-8" stroke="white" strokeWidth="3" strokeLinecap="round" />
- </svg>
+ <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+ <div className="relative h-12 w-12">
+ <div className="absolute inset-0 rounded-full border-2 border-white/15" />
+ <div className="absolute inset-0 animate-spin rounded-full border-2 border-transparent border-t-brand-400" />
+ </div>
  </div>
  )}
 
- {/* Big play button when paused */}
+ {/* Center play button */}
  {!playing && !buffering && (
- <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
- <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
- <svg viewBox="0 0 24 24" width="32" height="32" fill="white"><path d="M8 5v14l11-7z" /></svg>
- </div>
- </div>
+ <button
+ type="button"
+ onClick={e => { e.stopPropagation(); togglePlay(e); }}
+ aria-label="Play video"
+ className="absolute left-1/2 top-1/2 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white shadow-[0_16px_44px_rgba(0,0,0,0.55)] backdrop-blur-xl transition-all duration-300 hover:scale-105 hover:border-brand-300/60 hover:bg-brand-600/90 active:scale-95 sm:h-[72px] sm:w-[72px]"
+ >
+ <svg viewBox="0 0 24 24" className="ml-0.5 h-7 w-7 fill-current"><path d="M8 5.14v13.72a1 1 0 001.5.86l11-6.86a1 1 0 000-1.72l-11-6.86A1 1 0 008 5.14z" /></svg>
+ </button>
  )}
 
- {/* Controls bar */}
- <div onClick={e => e.stopPropagation()} style={{ position: 'absolute', bottom: 0, left: 0, right: 0, opacity: showControls ? 1 : 0, transition: 'opacity 0.25s', background: 'rgba(0,0,0,0.72)', padding: '8px 8px 6px' }}>
- {/* Progress bar */}
- <div style={{ position: 'relative', height: 20, display: 'flex', alignItems: 'center', marginBottom: 2 }}>
- <div style={{ position: 'absolute', left: 0, right: 0, height: 3, background: 'rgba(255,255,255,0.25)', borderRadius: 2 }} />
- <div style={{ position: 'absolute', left: 0, height: 3, background: '#4555F2', borderRadius: 2, width: `${pct}%`, pointerEvents: 'none' }} />
- <div style={{ position: 'absolute', width: 12, height: 12, background: '#fff', borderRadius: '50%', left: `calc(${pct}% - 6px)`, pointerEvents: 'none', boxShadow: '0 0 3px rgba(0,0,0,0.5)' }} />
- <input type="range" min="0" max={duration || 0} step="0.05" value={currentTime}
+ {/* Top chrome */}
+ <div className={`pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-3 transition-opacity duration-300 ${showControls || !playing ? 'opacity-100' : 'opacity-0'}`}>
+ <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/35 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-white/80 backdrop-blur-md">
+ <span className="h-1.5 w-1.5 rounded-full bg-brand-400 shadow-[0_0_8px_rgba(110,124,247,0.9)]" />
+ Video
+ </span>
+ {pip && (
+ <span className="rounded-full border border-white/15 bg-black/35 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-white/70 backdrop-blur-md">
+ Picture in picture
+ </span>
+ )}
+ </div>
+
+ {/* Floating control deck */}
+ <div
+ onClick={e => e.stopPropagation()}
+ className={`absolute inset-x-0 bottom-0 p-2.5 transition-all duration-300 sm:p-3.5 ${showControls || !playing ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-4 opacity-0'}`}
+ >
+ <div className="flex items-center gap-1.5 rounded-2xl border border-white/15 bg-black/45 px-2 py-1.5 shadow-[0_16px_40px_rgba(0,0,0,0.5)] backdrop-blur-2xl sm:gap-2.5 sm:px-3 sm:py-2">
+ <button type="button" onClick={togglePlay} aria-label={playing ? 'Pause' : 'Play'} className={ctrl}>
+ {playing
+ ? <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] fill-current"><path d="M7 5.5h3.2v13H7zM13.8 5.5H17v13h-3.2z" /></svg>
+ : <svg viewBox="0 0 24 24" className="ml-0.5 h-[19px] w-[19px] fill-current"><path d="M8 5.14v13.72a1 1 0 001.5.86l11-6.86a1 1 0 000-1.72l-11-6.86A1 1 0 008 5.14z" /></svg>
+ }
+ </button>
+
+ <span className="min-w-[30px] text-right text-[10px] font-semibold tabular-nums text-white/85 sm:min-w-[38px] sm:text-[11px]">{fmt(currentTime)}</span>
+
+ <div className="group/seek relative flex h-7 min-w-0 flex-1 items-center">
+ <div className="absolute inset-x-0 h-1 rounded-full bg-white/20" />
+ <div className="absolute left-0 h-1 rounded-full bg-white/35 transition-[width]" style={{ width: `${bufferedPct}%` }} />
+ <div className="absolute left-0 h-1 rounded-full bg-gradient-to-r from-brand-500 to-brand-300 transition-[width]" style={{ width: `${pct}%` }} />
+ <div className="absolute h-3 w-3 -translate-x-1/2 rounded-full bg-white shadow-[0_0_0_3px_rgba(69,85,242,0.35)] transition-transform group-hover/seek:scale-110" style={{ left: `${pct}%` }} />
+ <input
+ type="range"
+ min="0"
+ max={duration || 0}
+ step="0.05"
+ value={currentTime}
  onMouseDown={() => { seeking.current = true; }}
  onTouchStart={() => { seeking.current = true; }}
- onChange={e => { let t = parseFloat(e.target.value); setCurrentTime(t); videoRef.current.currentTime = t; }}
+ onChange={e => {
+ const t = parseFloat(e.target.value) || 0;
+ setCurrentTime(t);
+ if (videoRef.current) videoRef.current.currentTime = t;
+ }}
  onMouseUp={() => { seeking.current = false; setBuffering(false); }}
  onTouchEnd={() => { seeking.current = false; setBuffering(false); }}
- style={{ position: 'absolute', inset: 0, width: '100%', opacity: 0, cursor: 'pointer', height: '100%', margin: 0 }}
+ className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
  aria-label="Seek"
  />
  </div>
- {/* Button row */}
- <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
- <ControlBtn onClick={togglePlay} label={playing ? 'Pause' : 'Play'}>
- {playing
- ? <svg viewBox="0 0 24 24" width="20" height="20" fill="white"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" /></svg>
- : <svg viewBox="0 0 24 24" width="20" height="20" fill="white" style={{ marginLeft: 2 }}><path d="M8 5v14l11-7z" /></svg>
- }
- </ControlBtn>
- <ControlBtn onClick={toggleMute} label={muted ? 'Unmute' : 'Mute'}>
+
+ <span className="hidden min-w-[38px] text-[11px] font-medium tabular-nums text-white/55 sm:inline">{fmt(duration)}</span>
+
+ <button type="button" onClick={toggleMute} aria-label={muted ? 'Unmute' : 'Mute'} className={ctrl}>
  {muted || volume === 0
- ? <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" /></svg>
- : <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M19.07 4.93a10 10 0 010 14.14M15.54 8.46a5 5 0 010 7.07" /></svg>
+ ? <svg viewBox="0 0 24 24" className="h-[17px] w-[17px] fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" /></svg>
+ : <svg viewBox="0 0 24 24" className="h-[17px] w-[17px] fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M19.07 4.93a10 10 0 010 14.14M15.54 8.46a5 5 0 010 7.07" /></svg>
  }
- </ControlBtn>
- <span style={{ color: 'rgba(255,255,255,0.8)', fontSize: 11, fontWeight: 600, marginLeft: 4, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
- {fmt(currentTime)} / {fmt(duration)}
- </span>
- <div style={{ flex: 1 }} />
- <ControlBtn onClick={toggleFullscreen} label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}>
+ </button>
+
+ <div className="relative">
+ <button
+ type="button"
+ onClick={e => { e.stopPropagation(); setRateOpen(o => !o); showUI(); }}
+ aria-label="Playback speed"
+ aria-haspopup="true"
+ aria-expanded={rateOpen}
+ className="flex h-8 min-w-[36px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold tabular-nums text-white/85 transition-all hover:bg-white/15 hover:text-white active:scale-95 sm:h-9 sm:text-[11px]"
+ >
+ {playbackRate}×
+ </button>
+ {rateOpen && (
+ <div className="absolute bottom-10 right-0 z-20 flex w-20 flex-col gap-0.5 rounded-xl border border-white/15 bg-black/80 p-1 shadow-2xl backdrop-blur-xl">
+ {[0.5, 0.75, 1, 1.25, 1.5, 2].map(rate => (
+ <button
+ key={rate}
+ type="button"
+ onClick={e => { e.stopPropagation(); changeRate(rate); }}
+ className={`rounded-lg px-2 py-1.5 text-center text-[11px] font-semibold tabular-nums transition-colors ${playbackRate === rate ? 'bg-brand-600 text-white' : 'text-white/75 hover:bg-white/10 hover:text-white'}`}
+ >
+ {rate}×
+ </button>
+ ))}
+ </div>
+ )}
+ </div>
+
+ {typeof document !== 'undefined' && document.pictureInPictureEnabled && (
+ <button type="button" onClick={togglePiP} aria-label={pip ? 'Exit picture in picture' : 'Picture in picture'} className={`${ctrl} hidden sm:flex`}>
+ <svg viewBox="0 0 24 24" className="h-[17px] w-[17px] fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+ <rect x="3" y="4" width="18" height="16" rx="2" />
+ <rect x="12" y="12" width="7" height="5" rx="1" className="fill-current stroke-none" />
+ </svg>
+ </button>
+ )}
+
+ <button type="button" onClick={toggleFullscreen} aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} className={ctrl}>
  {fullscreen
- ? <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round"><path d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25" /></svg>
- : <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round"><path d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" /></svg>
+ ? <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth="2" strokeLinecap="round"><path d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25" /></svg>
+ : <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth="2" strokeLinecap="round"><path d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" /></svg>
  }
- </ControlBtn>
+ </button>
  </div>
  </div>
- <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
  </div>
  );
 }
@@ -1610,7 +1716,7 @@ const PostCard = ({
  };
 
  const mediaBlock = (
- <div className={cn('mt-3 mb-2.5 overflow-hidden rounded-lg border border-gray-200/70 ', stickyHeader && '-mx-4 md:mx-0')}>
+ <div className={cn('mt-2 mb-1.5 overflow-hidden rounded-2xl border border-gray-200/75 dark:border-white/10', stickyHeader && '-mx-4 md:mx-0 md:rounded-2xl rounded-none')}>
    <MediaGallery media={post.media} poster={authorProfile.profile_pic} />
  </div>
  );
@@ -1621,8 +1727,8 @@ const PostCard = ({
  <article
    onClick={stickyHeader ? undefined : openFromCard}
    className={cn(
-     'tm-post bg-white border-b border-gray-200/70  transition-colors',
-     stickyHeader ? 'px-4 pt-3 pb-3' : 'px-4 pt-3 pb-2 hover:bg-gray-50/50 cursor-pointer'
+     'tm-post bg-white/95 dark:bg-slate-900/90 border-b border-gray-200/70 dark:border-white/10 transition-colors',
+     stickyHeader ? 'px-4 pt-3 pb-3' : 'px-3.5 pt-2.5 pb-2 hover:bg-gray-50/60 dark:hover:bg-slate-800/60 cursor-pointer'
    )}
  >
    {stickyHeader ? (
@@ -1646,11 +1752,11 @@ const PostCard = ({
      <ActionButtons post={post} currentUser={currentUser} handleLike={handleLike} handleComment={handleComment} showCommentInput={showCommentInput} showViewButton={showViewButton} navigate={navigate} reactionsOpenFor={reactionsOpenFor} setReactionsOpenFor={setReactionsOpenFor} authorProfile={authorProfile} />
    </Fragment>
    ) : (
-   <div className="flex gap-3">
+   <div className="flex gap-2.5">
      {/* Avatar column */}
-     <div className="w-10 shrink-0">
+     <div className="w-9 shrink-0">
      <a href={`/@${post.username}`} data-lexum onClick={e => { e.preventDefault(); e.stopPropagation(); authNavigate(`/@${post.username}`, 'Create an account to view profiles'); }}>
-       <img src={authorProfile.profile_pic || `${DEFAULT_PIC}`} alt={authorProfile.fullname || post.username} className="w-10 h-10 rounded-full object-cover" loading="lazy" />
+       <img src={authorProfile.profile_pic || `${DEFAULT_PIC}`} alt={authorProfile.fullname || post.username} className="w-9 h-9 rounded-full object-cover" loading="lazy" />
      </a>
      {gInfo && (
        <a href={`/group/${groupId}`} data-lexum onClick={e => { e.preventDefault(); e.stopPropagation(); authNavigate(`/group/${groupId}`, 'Create an account to view groups'); }} className="relative -bottom-2 left-5 block w-5 h-5">

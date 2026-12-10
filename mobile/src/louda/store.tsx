@@ -289,7 +289,7 @@ export type LoudaStoreValue = {
   unarchiveChat: (chat: any) => Promise<void>;
   handleForwardInitiate: (payload: any) => void;
   handleConfirmForward: (targets: any[]) => Promise<boolean>;
-  handleConfirmShareMedia: (targets: any[]) => Promise<void>;
+  handleConfirmShareMedia: (targets: any[]) => Promise<boolean>;
   handleSave: (prefs: any) => Promise<void>;
   handleUpdateProfile: (updates: any) => Promise<void>;
   handleUpdateField: (id: string, field: string, value: any, isGroup: boolean) => Promise<void>;
@@ -1513,11 +1513,11 @@ export function LoudaStoreProvider({
 
   const handleConfirmShareMedia = useCallback(
     async (targets: any[]) => {
-      if (!sharePayload || !targets.length) return;
+      if (!sharePayload || !targets.length) return false;
       const shareText: string =
         typeof sharePayload.text === 'string' ? sharePayload.text.trim() : '';
       const rawFiles = Array.isArray(sharePayload.files) ? sharePayload.files : [];
-      if (!rawFiles.length && !shareText) return;
+      if (!rawFiles.length && !shareText) return false;
 
       const supportedFiles = rawFiles.filter((f: any) => {
         const mime = typeof f.type === 'string' ? f.type : '';
@@ -1541,7 +1541,7 @@ export function LoudaStoreProvider({
       if (validFiles.length === 0 && !shareText) {
         loudaAlert({ title: 'Error', message: 'No valid files to send.' });
         setSharePayload(null);
-        return;
+        return false;
       }
 
       // Memoized contact rows don't always carry a chat id — resolve like the
@@ -1557,7 +1557,7 @@ export function LoudaStoreProvider({
       }
       if (!resolved.length) {
         loudaAlert({ title: 'Error', message: 'Could not open the selected chat(s)' });
-        return;
+        return false;
       }
 
       if (validFiles.length) loudaAlert({ title: 'Sending...', message: 'Uploading media...' });
@@ -1603,9 +1603,11 @@ export function LoudaStoreProvider({
           title: 'Success',
           message: `${validFiles.length ? 'Media' : 'Message'} sent to ${resolved.length} chat(s)!`,
         });
+        return true;
       } catch (e) {
         console.error('[Louda] share media failed', e);
         loudaAlert({ title: 'Error', message: 'Failed to share media.' });
+        return false;
       }
     },
     [sharePayload, fetchChatId],

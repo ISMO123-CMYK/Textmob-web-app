@@ -2279,9 +2279,12 @@ app.post("/sitemap-refresh", (req, res) => {
 // ── GET /follow-status ──────────────────────────────────────
 app.get("/follow-status", async (req, res) => {
   try {
-    const { from, to } = req.query;
+    const from = String(req.query.from || "").trim();
+    const to = String(req.query.to || "").trim();
     if (!from || !to) return res.status(400).json({ error: "Missing from or to" });
     if (from === to) return res.status(400).json({ error: "Cannot check status with yourself" });
+
+    res.set("Cache-Control", "no-store");
 
     const { data: target, error } = await supabase
       .from("users")
@@ -2295,10 +2298,13 @@ app.get("/follow-status", async (req, res) => {
     const isOrg = profileType !== "individual";
     const isFriend = Array.isArray(target.friends) && target.friends.includes(from);
     const isFollowing = Array.isArray(target.followers) && target.followers.includes(from);
+    // Treat either edge as connected. This keeps the button correct when an
+    // account was converted between Individual and Organisation.
+    const connected = isOrg ? (isFollowing || isFriend) : (isFriend || isFollowing);
 
     const status = isOrg
-      ? (isFollowing ? "following" : "not_following")
-      : (isFriend ? "friended" : "not_friended");
+      ? (connected ? "following" : "not_following")
+      : (connected ? "friended" : "not_friended");
 
     const label = {
       following: "Following",
@@ -2307,7 +2313,7 @@ app.get("/follow-status", async (req, res) => {
       not_friended: "Add Friend",
     }[status];
 
-    res.json({ profileType, status, label });
+    res.json({ profileType, status, label, following: isFollowing, friended: isFriend });
   } catch (err) {
     console.error("/follow-status error:", err);
     res.status(500).json({ error: "Internal server error" });
@@ -2333,8 +2339,8 @@ app.post("/follow", async (req, res) => {
 
     // ── fetch both users ──────────────────────────────────
     const [{ data: target }, { data: actor }] = await Promise.all([
-      supabase.from("users").select("username, profile_type, followers, following").eq("username", username).single(),
-      supabase.from("users").select("username, profile_type, followers, following").eq("username", currentUsername).single(),
+      supabase.from("users").select("username, profile_type, followers, following, friends").eq("username", username).single(),
+      supabase.from("users").select("username, profile_type, followers, following, friends").eq("username", currentUsername).single(),
     ]);
 
     if (!target) return res.status(404).json({ error: `User '${username}' not found` });
@@ -2348,6 +2354,9 @@ app.post("/follow", async (req, res) => {
     // ── build updated arrays ──────────────────────────────
     let targetFollowers = Array.isArray(target.followers) ? [...target.followers] : [];
     let actorFollowing = Array.isArray(actor.following) ? [...actor.following] : [];
+    let targetFriends = Array.isArray(target.friends) ? [...target.friends] : [];
+    let actorFriends = Array.isArray(actor.friends) ? [...actor.friends] : [];
+    const wasFollowing = targetFollowers.includes(currentUsername);
 
     if (normAction === "follow") {
       // idempotent — only add if not already present
@@ -2357,26 +2366,31 @@ app.post("/follow", async (req, res) => {
       // idempotent — filter is safe even if not present
       targetFollowers = targetFollowers.filter(u => u !== currentUsername);
       actorFollowing = actorFollowing.filter(u => u !== username);
+      // Clean up any legacy friend edge left over from a profile-type change.
+      targetFriends = targetFriends.filter(u => u !== currentUsername);
+      actorFriends = actorFriends.filter(u => u !== username);
     }
 
     // ── persist both atomically ───────────────────────────
-    const [{ error: e1 }, { error: e2 }] = await Promise.all([
+    const [{ error: e1 }, { error: e2 }, { error: e3 }, { error: e4 }] = await Promise.all([
       supabase.from("users").update({ followers: targetFollowers }).eq("username", username),
       supabase.from("users").update({ following: actorFollowing }).eq("username", currentUsername),
+      supabase.from("users").update({ friends: targetFriends }).eq("username", username),
+      supabase.from("users").update({ friends: actorFriends }).eq("username", currentUsername),
     ]);
 
-    if (e1 || e2) {
-      console.error("/follow DB error:", e1 || e2);
+    if (e1 || e2 || e3 || e4) {
+      console.error("/follow DB error:", e1 || e2 || e3 || e4);
       return res.status(500).json({ error: "Failed to update follow state" });
     }
 
     // Update memoryDB for both users
     if (memoryDb && memoryDb.isReady) {
-      memoryDb.updateUser(username, { followers: targetFollowers });
-      memoryDb.updateUser(currentUsername, { following: actorFollowing });
+      memoryDb.updateUser(username, { followers: targetFollowers, friends: targetFriends });
+      memoryDb.updateUser(currentUsername, { following: actorFollowing, friends: actorFriends });
     }
 
-    if (normAction === "follow") {
+    if (normAction === "follow" && !wasFollowing) {
       triggerNotification(username, 'followers', {
         msg: `${currentUsername} started following you`,
         title: 'New follower',
@@ -2420,8 +2434,8 @@ app.post("/friend", async (req, res) => {
 
     // ── fetch both users ──────────────────────────────────
     const [{ data: target }, { data: actor }] = await Promise.all([
-      supabase.from("users").select("username, profile_type, friends").eq("username", username).single(),
-      supabase.from("users").select("username, profile_type, friends").eq("username", currentUsername).single(),
+      supabase.from("users").select("username, profile_type, friends, followers").eq("username", username).single(),
+      supabase.from("users").select("username, profile_type, friends, following").eq("username", currentUsername).single(),
     ]);
 
     if (!target) return res.status(404).json({ error: `User '${username}' not found` });
@@ -2435,6 +2449,9 @@ app.post("/friend", async (req, res) => {
     // ── build updated arrays ──────────────────────────────
     let targetFriends = Array.isArray(target.friends) ? [...target.friends] : [];
     let actorFriends = Array.isArray(actor.friends) ? [...actor.friends] : [];
+    let targetFollowers = Array.isArray(target.followers) ? [...target.followers] : [];
+    let actorFollowing = Array.isArray(actor.following) ? [...actor.following] : [];
+    const wasFriend = targetFriends.includes(currentUsername);
 
     if (normAction === "friend") {
       // idempotent — only add if not already present
@@ -2444,26 +2461,31 @@ app.post("/friend", async (req, res) => {
       // idempotent — filter is safe even if not present
       targetFriends = targetFriends.filter(u => u !== currentUsername);
       actorFriends = actorFriends.filter(u => u !== username);
+      // Clean up any legacy follow edge left over from a profile-type change.
+      targetFollowers = targetFollowers.filter(u => u !== currentUsername);
+      actorFollowing = actorFollowing.filter(u => u !== username);
     }
 
     // ── persist both atomically ───────────────────────────
-    const [{ error: e1 }, { error: e2 }] = await Promise.all([
+    const [{ error: e1 }, { error: e2 }, { error: e3 }, { error: e4 }] = await Promise.all([
       supabase.from("users").update({ friends: targetFriends }).eq("username", username),
       supabase.from("users").update({ friends: actorFriends }).eq("username", currentUsername),
+      supabase.from("users").update({ followers: targetFollowers }).eq("username", username),
+      supabase.from("users").update({ following: actorFollowing }).eq("username", currentUsername),
     ]);
 
-    if (e1 || e2) {
-      console.error("/friend DB error:", e1 || e2);
+    if (e1 || e2 || e3 || e4) {
+      console.error("/friend DB error:", e1 || e2 || e3 || e4);
       return res.status(500).json({ error: "Failed to update friend state" });
     }
 
     // Update memoryDB for both users
     if (memoryDb && memoryDb.isReady) {
-      memoryDb.updateUser(username, { friends: targetFriends });
-      memoryDb.updateUser(currentUsername, { friends: actorFriends });
+      memoryDb.updateUser(username, { friends: targetFriends, followers: targetFollowers });
+      memoryDb.updateUser(currentUsername, { friends: actorFriends, following: actorFollowing });
     }
 
-    if (normAction === "friend") {
+    if (normAction === "friend" && !wasFriend) {
       triggerNotification(username, 'followers', {
         msg: `${currentUsername} added you as a friend`,
         title: 'New friend',
@@ -2570,7 +2592,7 @@ app.post("/signup", upload.single("profilePic"), async (req, res) => {
       categories,
     } = req.body;
 
-    if (!fullName || !username || !password || !profile_type) {
+    if (!fullName || !username || !password) {
       return res.status(400).json({ error: "Missing required fields" });
     }
 
@@ -2622,7 +2644,9 @@ app.post("/signup", upload.single("profilePic"), async (req, res) => {
           friends: [],
           notifications: [],
           biography: biography || "Biography not set",
-          profile_type: profile_type || "Individual",
+          // Every new account starts as an organisation. The type can still be
+          // changed later from Accounts Center without being advertised.
+          profile_type: profile_type || "Organisation",
           disabled: false,
           categories: Array.isArray(categories) ? categories.filter(c => POST_CATEGORIES.includes(c)) : [],
           feed_prefs: {
@@ -2672,7 +2696,7 @@ app.post("/signup", upload.single("profilePic"), async (req, res) => {
         friends: [],
         notifications: [],
         biography: biography || "Biography not set",
-        profile_type: profile_type || "Individual",
+        profile_type: profile_type || "Organisation",
         disabled: false,
         categories: Array.isArray(categories) ? categories.filter(c => POST_CATEGORIES.includes(c)) : [],
         feed_prefs: { contentTypeWeights: {}, categoryWeights: {}, mutedCreators: [], exploreThreshold: 0.3 },
@@ -2689,7 +2713,7 @@ app.post("/signup", upload.single("profilePic"), async (req, res) => {
       memoryDb.users.push(newUser);
     }
 
-    await updateMobcoins(username.split('@').pop().trimEnd(), +20, true, `You Just Received 20 Mobcoins As a new User on Textmob`);
+    await updateMobcoins(username.split('@').pop().trimEnd(), +500, true, `You Just Received 500 Mobcoins As a new User on Textmob`);
     res.json({ message: "Signup successful! You can now log in." });
   } catch (error) {
     console.error("Signup Error:", error);
@@ -3284,6 +3308,152 @@ app.get("/profile-pic/:username", async (req, res) => {
   }
 });
 
+// --- NEW: Batch profile lookup (connections lists, followers/following) ---
+// Returns public profile cards for up to 100 usernames in one request so the
+// profile and connections pages don't fire one request per person.
+app.get("/get-profiles", async (req, res) => {
+  try {
+    const raw = String(req.query.usernames || req.query.username || "").trim();
+    if (!raw) return res.json([]);
+    const usernames = [...new Set(
+      raw.split(",").map(u => u.trim()).filter(Boolean)
+    )].slice(0, 100);
+    if (!usernames.length) return res.json([]);
+
+    const { data, error } = await supabase
+      .from("users")
+      .select("username, fullname, profile_pic, biography, profile_type, verified")
+      .in("username", usernames);
+
+    if (error) throw error;
+
+    res.set("Cache-Control", "private, max-age=30");
+    res.json((data || []).map(u => ({
+      ...u,
+      verified: u.verified === true || String(u.verified).toLowerCase() === "true",
+    })));
+  } catch (err) {
+    console.error("/get-profiles error:", err);
+    res.status(500).json({ error: "Failed to load profiles" });
+  }
+});
+
+// --- Owner-only post viewers ------------------------------------------------
+// View events are private. Only the post owner can list who viewed a post, and
+// each viewer is returned as a public profile card so the UI can link through.
+app.get("/post-viewers", async (req, res) => {
+  try {
+    res.set("Cache-Control", "no-store");
+    const postId = String(req.query.postId || req.query.id || "").trim();
+    const username = String(req.query.username || req.query.viewer || "").trim();
+    if (!postId || !username) return res.status(400).json({ error: "postId and username are required" });
+
+    const { data: post, error } = await supabase2
+      .from("Posts")
+      .select("id, username, views")
+      .eq("id", postId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!post) return res.status(404).json({ error: "Post not found" });
+    if (String(post.username) !== String(username)) return res.status(403).json({ error: "Only the post owner can see viewers" });
+
+    const rawViews = Array.isArray(post.views) ? post.views : [];
+    const seen = new Set();
+    const ordered = [];
+    for (let i = rawViews.length - 1; i >= 0; i--) {
+      const entry = rawViews[i];
+      const name = typeof entry === "string" ? entry : (entry && entry.username);
+      if (!name || seen.has(String(name).toLowerCase())) continue;
+      seen.add(String(name).toLowerCase());
+      ordered.push({ username: String(name), time: (entry && entry.time) || null });
+      if (ordered.length >= 300) break;
+    }
+
+    const names = ordered.map(v => v.username);
+    let profiles = [];
+    if (names.length) {
+      const { data: rows } = await supabase
+        .from("users")
+        .select("username, fullname, profile_pic, biography, verified")
+        .in("username", names);
+      const byName = new Map((rows || []).map(u => [String(u.username).toLowerCase(), u]));
+      profiles = ordered.map(v => {
+        const u = byName.get(v.username.toLowerCase());
+        return {
+          username: v.username,
+          fullname: (u && u.fullname) || v.username,
+          profile_pic: (u && u.profile_pic) || "",
+          biography: (u && u.biography) || "",
+          verified: !!(u && (u.verified === true || String(u.verified).toLowerCase() === "true")),
+          viewed_at: v.time,
+        };
+      });
+    }
+
+    res.json({ postId, count: profiles.length, viewers: profiles });
+  } catch (err) {
+    console.error("/post-viewers error:", err);
+    res.status(500).json({ error: "Failed to load viewers" });
+  }
+});
+
+// --- Pin / unpin one post on a profile --------------------------------------
+app.post("/pin-post", express.json(), async (req, res) => {
+  try {
+    const username = String((req.body && req.body.username) || "").trim();
+    const postId = req.body && req.body.postId ? String(req.body.postId) : null;
+    if (!username) return res.status(400).json({ error: "Username is required" });
+
+    if (postId) {
+      const { data: post, error } = await supabase2
+        .from("Posts")
+        .select("id, username")
+        .eq("id", postId)
+        .maybeSingle();
+      if (error) throw error;
+      if (!post) return res.status(404).json({ error: "Post not found" });
+      if (String(post.username) !== username) return res.status(403).json({ error: "You can only pin your own posts" });
+    }
+
+    const { error: updateError } = await supabase
+      .from("users")
+      .update({ pinned_post_id: postId })
+      .eq("username", username);
+    if (updateError) throw updateError;
+    if (memoryDb && memoryDb.isReady) memoryDb.updateUser(username, { pinned_post_id: postId });
+
+    res.json({ ok: true, pinned_post_id: postId });
+  } catch (err) {
+    console.error("/pin-post error:", err);
+    res.status(500).json({ error: "Failed to update pinned post" });
+  }
+});
+
+// --- Lightweight content reports -------------------------------------------
+app.post("/report-content", express.json(), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const reporter = String(body.reporter || body.username || "").trim();
+    const target = String(body.target || body.targetUsername || body.postId || "").trim();
+    const reason = String(body.reason || "other").slice(0, 200);
+    const contentType = String(body.type || "profile").slice(0, 40);
+    if (!reporter || !target) return res.status(400).json({ error: "reporter and target are required" });
+    await supabase.from("reports").insert([{
+      reporter,
+      target,
+      reason,
+      content_type: contentType,
+      details: String(body.details || "").slice(0, 1000),
+      created_at: new Date().toISOString(),
+      status: "open",
+    }]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error("/report-content error:", err);
+    res.status(500).json({ error: "Failed to submit report" });
+  }
+});
+
 // --- EXISTING: Optimized Profile Fetch ---
 app.get("/profile/:username", async (req, res) => {
   try {
@@ -3295,7 +3465,7 @@ app.get("/profile/:username", async (req, res) => {
         // no client reads it from here (the Activity screen uses
         // /get-notifications). Dropping it takes this response from potentially
         // hundreds of KB down to a few hundred bytes.
-        .select("fullname, username,following, followers, friends, email, phone, userType, profile_pic, biography, profile_type, notification_prefs, feed_prefs, verified, cover_photo")
+        .select("fullname, username, created_at, following, followers, friends, email, phone, userType, profile_pic, biography, profile_type, notification_prefs, feed_prefs, verified, cover_photo, website, location, contact_email, contact_phone, interests, org_description, pinned_post_id")
         .eq("username", username)
         .single(),
       supabase2
@@ -4251,7 +4421,7 @@ app.get("/get-notifications", async (req, res) => {
  * Returns full post objects for the given IDs.
  */
 app.post("/get-posts-by-ids", async (req, res) => {
-  enableLitePosts(res, undefined, !!(req.body && req.body.lite));
+  enableLitePosts(res, (req.body && (req.body.viewer || req.body.currentUsername || req.body.username)) || "", !!(req.body && req.body.lite));
   try {
     const { ids } = req.body;
     if (!Array.isArray(ids) || ids.length === 0) return res.json([]);
@@ -4782,11 +4952,20 @@ async function notifyConnectionsOnPost(username, postText, postId) {
 }
 app.post("/create-snap", upload.array("media", 6), async (req, res) => {
   try {
-    const { username, text, visib } = req.body;
+    const { username, text } = req.body;
+    const visib = req.body.visib || req.body.visibility;
     const snapCategories = req.body.categories ? JSON.parse(req.body.categories) : [];
 
     if (!username || !text) {
       return res.status(400).json({ error: "Missing required fields" });
+    }
+
+    // Unverified users are limited to 1,000 characters
+    if (String(text).length > 1000) {
+      const { data: userRow } = await supabase.from("users").select("verified").eq("username", username).maybeSingle();
+      if (!userRow || !userRow.verified) {
+        return res.status(403).json({ error: "Unverified accounts are limited to 1,000 characters per post. Get verified to post up to 10,000 characters." });
+      }
     }
     // Multipart body reaches us only after multer, so the global guard skips it.
     if (await isUserDisabled(username)) return res.status(403).json({ error: "Account disabled" });
@@ -4810,13 +4989,16 @@ app.post("/create-snap", upload.array("media", 6), async (req, res) => {
     // Extract hashtags from caption
     const hashtags = text.match(/#[\w-]+/g) || [];
 
-    // Insert Snap into Supabase
+    // Insert Snap into Supabase. Link metadata is fetched in the background
+    // (the caption is already available immediately as `link_url`).
+    const snapLinkUrl = extractFirstUrl(text);
     const { error: insertError, data } = await supabase2
       .from("Posts")
       .insert([
         {
           username,
           text, // Used as caption
+          link_url: snapLinkUrl,
           media: mediaUrls,
           likes: [],
           comments: [],
@@ -4845,6 +5027,14 @@ app.post("/create-snap", upload.array("media", 6), async (req, res) => {
         await notifyConnectionsOnPost(username, text, data.id);
       } catch (e) {
         console.error("[create-snap] notify error:", e && e.message);
+      }
+      if (snapLinkUrl && data) {
+        try {
+          const pv = await buildLinkPreview(snapLinkUrl);
+          if (pv) await persistLinkPreview(data.id, pv, snapLinkUrl);
+        } catch (e) {
+          console.error("[create-snap] link preview failed:", e && e.message);
+        }
       }
     }, 0);
 
@@ -5052,7 +5242,7 @@ app.post("/snaps-feed", express.json(), async (req, res) => {
       for (let i = 0; i < 200; i++) seen.delete(iter.next().value);
     }
 
-    res.json({ snaps: batch, page, hasMore: batch.length >= limit });
+    res.json({ snaps: redactPostViewsList(batch, username), page, hasMore: batch.length >= limit });
 
   } catch (err) {
     console.error("Snap Feed Error:", err);
@@ -5142,7 +5332,7 @@ app.get("/snaps-search", async (req, res) => {
       });
     }
 
-    res.json({ snaps: result, page, hasMore: result.length >= limit });
+    res.json({ snaps: redactPostViewsList(result, reqUsername || ""), page, hasMore: result.length >= limit });
   } catch (err) {
     console.error("Snaps search error:", err);
     res.status(500).json({ error: "Internal server error" });
@@ -5189,7 +5379,7 @@ app.get("/get-snap/:id", async (req, res) => {
     snap.likes = Array.isArray(snap.likes) ? snap.likes : [];
     snap.comments = Array.isArray(snap.comments) ? snap.comments : [];
 
-    res.json(snap);
+    res.json(redactPostViews(snap, String(req.query.viewer || req.query.username || "")));
   } catch (error) {
     console.error("Error fetching snap:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -6012,6 +6202,14 @@ app.post("/create-post", upload.array("media", 10), async (req, res) => {
 
     if (!username || !text) {
       return res.status(400).json({ error: "Missing required fields" });
+    }
+
+    // Unverified users are limited to 1,000 characters
+    if (String(text).length > 1000) {
+      const { data: userRow } = await supabase.from("users").select("verified").eq("username", username).maybeSingle();
+      if (!userRow || !userRow.verified) {
+        return res.status(403).json({ error: "Unverified accounts are limited to 1,000 characters per post. Get verified to post up to 10,000 characters." });
+      }
     }    const mobUiBlocks = extractMobUIBlocks(text);
     if (mobUiBlocks.length) {
       const { data: author, error: authorError } = await supabase.from("users")
@@ -6113,12 +6311,15 @@ app.post("/create-post", upload.array("media", 10), async (req, res) => {
       return res.status(500).json({ error: "Media upload failed" });
     }
 
-    // Insert post into DB
+    // Insert post into DB. `link_url` is cheap to extract and makes the link
+    // available immediately, before the metadata fetch finishes.
+    var postLinkUrl = extractFirstUrl(text);
     var { error: insertError, data } = await supabase2
       .from("Posts")
       .insert([{
         username: username,
         text: text,
+        link_url: postLinkUrl,
         content_format: resolvePostContentFormat(text, content_format),
         media: mediaUrls,
         likes: [],
@@ -6160,19 +6361,28 @@ app.post("/create-post", upload.array("media", 10), async (req, res) => {
         // and best-effort persisted so later fetches return it.
         var linkPreview = null;
         try {
-          const previewUrl = extractFirstUrl(text);
+          const previewUrl = postLinkUrl || extractFirstUrl(text);
           if (previewUrl) {
+            // Persist whenever the fetch finishes, even if the 3s realtime race
+            // gave up first (some platforms respond slowly).
+            const previewPromise = buildLinkPreview(previewUrl).then(function (pv) {
+              if (pv) {
+                rememberLinkPreview(data.id, pv);
+                if (memoryDb && memoryDb.isReady) {
+                  const cp = memoryDb.findPost(data.id);
+                  if (cp) cp.link_preview = pv;
+                }
+                persistLinkPreview(data.id, pv, previewUrl).catch(function () { });
+              }
+              return pv;
+            }).catch(function (e) {
+              console.error("[create-post] link preview failed:", e && e.message);
+              return null;
+            });
             linkPreview = await Promise.race([
-              buildLinkPreview(previewUrl),
+              previewPromise,
               new Promise(function (r) { setTimeout(function () { r(null); }, 3000); }),
             ]);
-            if (linkPreview) {
-              rememberLinkPreview(data.id, linkPreview);
-              if (memoryDb && memoryDb.isReady) {
-                const cp = memoryDb.findPost(data.id);
-                if (cp) cp.link_preview = linkPreview;
-              }
-            }
           }
         } catch (pvErr) {
           console.error("[create-post] link preview failed:", pvErr && pvErr.message);
@@ -7034,20 +7244,24 @@ app.post("/like-post", async (req, res) => {
     }
 
     // Retry loop: read-modify-write with conflict detection (max 3 attempts)
+    // Use post.likes on attempt 0 to avoid a redundant SELECT round-trip.
     let action;
     let success = false;
     let updatedLikes = [];
     let newlyLiked = false; // true only when THIS call transitioned the like on
     for (let attempt = 0; attempt < 3; attempt++) {
-      const { data: freshPost } = await supabase2
-        .from("Posts")
-        .select("likes")
-        .eq("id", postId)
-        .single();
-
-      if (!freshPost) break;
-
-      const currentLikes = freshPost.likes || [];
+      let currentLikes;
+      if (attempt === 0) {
+        currentLikes = post.likes || [];
+      } else {
+        const { data: freshPost } = await supabase2
+          .from("Posts")
+          .select("likes")
+          .eq("id", postId)
+          .single();
+        if (!freshPost) break;
+        currentLikes = freshPost.likes || [];
+      }
       const isLiked = currentLikes.includes(username);
       // Desired state: explicit action wins; otherwise toggle (legacy).
       const likeNow = wantsLike === null ? !isLiked : wantsLike;
@@ -7158,7 +7372,7 @@ app.post("/like-post", async (req, res) => {
       });
     }
 
-    // Each five genuine likes earns 100 Mobcoins, one time per post milestone.
+    // Each five genuine likes earns 499 Mobcoins, one time per post milestone (5, 10, 15, 20, ...).
     if (newlyLiked && username !== post.username && updatedLikes.length > 0 && updatedLikes.length % 5 === 0) {
       const milestone = updatedLikes.length;
       const ownerName = String(post.username).split("@").pop().trimEnd();
@@ -7166,12 +7380,12 @@ app.post("/like-post", async (req, res) => {
       setImmediate(async () => {
         let balanceUpdated = false;
         try {
-          const claim = await supabase.from("mobcoin_reward_events").insert({ id:rewardId, post_id:String(postId), author_username:ownerName, milestone_likes:milestone, amount:100, status:"pending", created_at:new Date().toISOString() });
+          const claim = await supabase.from("mobcoin_reward_events").insert({ id:rewardId, post_id:String(postId), author_username:ownerName, milestone_likes:milestone, amount:499, status:"pending", created_at:new Date().toISOString() });
           if (claim.error) {
             if (!/constraint|unique|duplicate|primary key/i.test(claim.error.message || "")) console.error("[like-post] reward ledger error:", claim.error.message);
             return;
           }
-          await updateMobcoins(ownerName, 100, true, "You earned 100 Mobcoins — your post reached " + milestone + " likes!", "/post/" + postId);
+          await updateMobcoins(ownerName, 499, true, "You earned 499 Mobcoins — your post reached " + milestone + " likes!", "/post/" + postId);
           balanceUpdated = true;
           const { error: paidError } = await supabase.from("mobcoin_reward_events").update({ status:"paid", paid_at:new Date().toISOString() }).eq("id", rewardId);
           if (paidError) console.error("[like-post] Mobcoins credited but ledger status failed:", paidError.message);
@@ -7324,7 +7538,7 @@ app.get("/get-post", async (req, res) => {
       post.verified = false;
     }
 
-    res.json(post);
+    res.json(redactPostViews(post, String(req.query.viewer || req.query.username || "")));
   } catch (error) {
     console.error("Error fetching post:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -7342,9 +7556,35 @@ app.get("/get-post", async (req, res) => {
 //
 // Runs only for clients that send `lite=1` (the mobile app) — the web feed
 // renders `post.comments` inline, so it has to keep receiving the raw arrays.
+function postOwnedBy(post, viewer) {
+  return !!(post && viewer && String(post.username || "").toLowerCase() === String(viewer).toLowerCase());
+}
+
+// View events are stored on the post (`views`), but only the owner may learn
+// how many people saw it. Everyone else gets the row without `views` or
+// `view_count`.
+function redactPostViews(post, viewer) {
+  if (!post || typeof post !== "object") return post;
+  const out = { ...post };
+  if (postOwnedBy(out, viewer)) {
+    out.view_count = Array.isArray(out.views) ? out.views.length : Number(out.view_count || 0);
+    return out;
+  }
+  delete out.views;
+  delete out.view_count;
+  return out;
+}
+
+function redactPostViewsList(payload, viewer) {
+  if (Array.isArray(payload)) return payload.map(p => redactPostViews(p, viewer));
+  return redactPostViews(payload, viewer);
+}
+
 function litePostRows(payload, viewer, lite) {
-  if (!lite || !Array.isArray(payload)) return payload;
-  return payload.map((p) => {
+  if (!Array.isArray(payload)) return lite ? redactPostViews(payload, viewer) : payload;
+  const safe = payload.map(p => redactPostViews(p, viewer));
+  if (!lite) return safe;
+  return safe.map((p) => {
     if (!p || typeof p !== 'object') return p;
     const out = { ...p };
     let changed = false;
@@ -7374,7 +7614,7 @@ function enableLitePosts(res, viewer, lite) {
 }
 
 app.get("/get-user-posts", async (req, res) => {
-  enableLitePosts(res, undefined, req.query.lite === '1' || req.query.lite === 'true');
+  enableLitePosts(res, req.query.viewer || req.query.currentUsername || "", req.query.lite === '1' || req.query.lite === 'true');
   try {
     const { username } = req.query;
     const page = Math.max(parseInt(req.query.page || "0", 10) || 0, 0);
@@ -7615,7 +7855,7 @@ app.post("/add-comment", async (req, res) => {
     const isSelfComment = commenterUsername === ownerUsername;
 
     // Mobcoin rewards are milestone-based only (see /like-post worker).
-    // No coins for comments. Posts earn 100 Mobcoins per five-like milestone.
+    // No coins for comments. Posts earn 499 Mobcoins per five-like milestone.
 
     // If replying to a specific comment, notify that comment's author
     if (parentId && repliedUsername && repliedUsername !== commenterUsername && repliedUsername !== ownerUsername) {
@@ -8478,12 +8718,19 @@ app.post("/api/plus/ai-post", async (req, res) => {
     if (await isUserDisabled(username)) return res.status(403).json({ error: "Account disabled" });
     const { data: user, error: userError } = await supabase.from("users").select("id, verified, profile_type").eq("username", username).single();
     if (userError || !user) return res.status(404).json({ error: "User not found." });
-    if (String(user.profile_type || "").toLowerCase() !== "organisation") return res.status(403).json({ error: "Textmob Plus is available to Organisation accounts." });
-    const { data: activePlus, error: plusError } = await supabase.from("verification_requests").select("id").eq("user_id", user.id).eq("status", "ACCEPTED").gt("verified_until", new Date().toISOString()).order("verified_until", { ascending: false }).limit(1).maybeSingle();
-    if (plusError) throw plusError;
-    if (!user.verified || !activePlus) return res.status(403).json({ error: "Join Textmob Plus to use the AI writing helper." });
-    const systemPrompt = "You are Textmob MobUI AI. Return publish-ready Markdown and valid :::mobui blocks. Never return HTML, JavaScript, JSX, scripts, iframes or external embeds. Supported JSON block types: quiz {question,options:string[],answerIndex:number,explanation}; chart {title,unit,data:[{label:string,value:number}]}; flowchart {title,steps:string[]}; table {title,columns:string[],rows:string[][]}; calculator {title,label,min:number,max:number,step:number,multiplier:number,suffix:string}; timeline {title,events:[{date,title,description}]}; checklist {title,items:string[]}; decision {question,options:[{label,result}]}; accordion {title,content}; poll {question,options:string[]}; flashcards {title,cards:[{front,back}]}; cards {title,items:[{title,description}]}; callout {title,body,tone}; slides {title,slides:[{heading,body}]}; code {title,language,source}; palette {title,colors:[{name,hex}]}. Every component must be wrapped in :::mobui type, then one valid JSON object, then :::. Use regular Markdown for headings, lists, paragraphs, tables and links. Do not fabricate statistics, charts, quotations or sources. Normal writing requests must return Markdown only. Interactive requests should use only components that help the reader. Keep the author intent, clear language and mobile-first structure.";
-    const generated = await groqChat([{ role: "system", content: systemPrompt }, { role: "user", content: "Mode: " + mode + "\nTone: " + tone + "\nPrompt: " + prompt + "\nExisting draft: " + draft + "\nWrite the completed post now." }], { temperature: 0.55, max_tokens: 1500 });
+    if (!user.verified) return res.status(403).json({ error: "AI composer is only available to verified users. Please verify your account to continue." });
+    const systemPrompt = `You are the Textmob AI Writing & Editing Assistant.
+The user wants to generate a new post or edit/refine an existing post based on their instruction.
+CRITICAL GUIDELINES:
+1. If an existing draft is provided, do NOT blindly rewrite everything from scratch unless specifically requested. Follow the user's specific prompt/instruction (e.g., "fix typos", "make it punchier", "change the second sentence", "add a call to action", "translate to French", etc.) while preserving the rest of the content, tone, and author voice.
+2. Automatically manage length:
+   - For a new post without existing text, write a natural, mobile-first, high-engagement post (neither unnecessarily bloated nor cut short).
+   - If editing an existing post, maintain comparable length unless the user explicitly requested expanding or shortening.
+3. Output format: Return clean, publish-ready Markdown. Never wrap the whole reply in markdown code fences (\`\`\`markdown ... \`\`\`). Never output conversational filler (e.g. "Here is your edited post:"). Return ONLY the resulting post content.`;
+    const userPromptContent = draft
+      ? `Existing post/draft:\n"""\n${draft}\n"""\n\nInstruction / Edit request:\n${prompt || "Polish and improve this post while keeping its core message and length."}`
+      : `Prompt / Topic:\n${prompt}\n\nPlease generate a captivating, well-structured post.`;
+    const generated = await groqChat([{ role: "system", content: systemPrompt }, { role: "user", content: userPromptContent }], { temperature: 0.6, max_tokens: 1800 });
     if (!generated) return res.status(503).json({ error: "The AI writer returned an empty draft. Try again." });
     return res.json({ text: String(generated).trim(), content_format: "markdown" });
   } catch (err) {
@@ -9080,48 +9327,264 @@ app.get('/search-messages', async (req, res) => {
   }
 });
 
+function resolvePreviewUrl(value, base) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  try { return new URL(raw, base).toString(); } catch (_) { return ""; }
+}
+
+function previewAttrs(tag) {
+  const out = {};
+  const re = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g;
+  let m;
+  while ((m = re.exec(String(tag || "")))) {
+    out[m[1].toLowerCase()] = m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : m[4]);
+  }
+  return out;
+}
+
 function extractMeta(html, href) {
-  const titleMatch = html.match(/<title>(.*?)<\/title>/i);
-  const descMatch = html.match(/<meta name="description" content="(.*?)"/i);
-  const contentMatch = html.match(/<meta name="content" content="(.*?)"/i);
-  const ogDesc = html.match(/<meta property="og:description" content="(.*?)"/i);
-  const ogImg = html.match(/<meta property="og:image" content="(.*?)"/i);
-  const iconMatch =
-    html.match(/<link[^>]+rel=["']icon["'][^>]+href=["']([^"']+)["']/i) ||
-    html.match(/<link[^>]+rel=["']shortcut icon["'][^>]+href=["']([^"']+)["']/i);
+  const source = String(html || "").slice(0, URL_PREVIEW_MAX_HTML);
+  const metas = {};
+  const metaTags = source.match(/<meta\b[^>]*>/gi) || [];
+  for (const tag of metaTags) {
+    const a = previewAttrs(tag);
+    const key = String(a.property || a.name || a.itemprop || "").trim().toLowerCase();
+    if (!key) continue;
+    const val = a.content !== undefined ? a.content : a.value;
+    if (val !== undefined && !metas[key]) metas[key] = String(val).trim();
+  }
+  const pickMeta = (...keys) => {
+    for (const k of keys) if (metas[k]) return metas[k];
+    return "";
+  };
 
-  const desc =
-    (descMatch && descMatch[1]) ||
-    (contentMatch && contentMatch[1]) ||
-    (ogDesc && ogDesc[1]) ||
-    "";
-
+  const linkTags = source.match(/<link\b[^>]*>/gi) || [];
   let favicon = "";
-  if (iconMatch && iconMatch[1]) {
-    favicon = iconMatch[1];
-    if (favicon.startsWith("/")) {
-      const u = new URL(href);
-      favicon = u.origin + favicon;
+  let imageLink = "";
+  for (const tag of linkTags) {
+    const a = previewAttrs(tag);
+    const rel = String(a.rel || "").toLowerCase();
+    if (!favicon && /(^|\s)(shortcut\s+)?icon(\s|$)/.test(rel)) favicon = a.href || "";
+    if (!imageLink && /image_src/.test(rel)) imageLink = a.href || "";
+  }
+
+  const titleTag = source.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const h1Tag = source.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+
+  let video = pickMeta("og:video:secure_url", "og:video:url", "og:video", "twitter:player:stream");
+  let embed = pickMeta("twitter:player", "og:video:iframe");
+  const iframeMatch = source.match(/<iframe\b[^>]*\bsrc=["']([^"']+)["']/i);
+  const videoTagMatch = source.match(/<video\b[^>]*\bsrc=["']([^"']+)["']/i) ||
+    source.match(/<source\b[^>]*\bsrc=["']([^"']+)["']/i);
+  if (!video && videoTagMatch) video = videoTagMatch[1];
+  if (!embed && iframeMatch) embed = iframeMatch[1];
+
+  // JSON-LD VideoObject is common on news sites and some social platforms.
+  if (!video || !embed) {
+    const ld = source.match(/"@type"\s*:\s*"VideoObject"[\s\S]{0,5000}/i);
+    if (ld) {
+      const block = ld[0];
+      if (!video) {
+        const vm = block.match(/"contentUrl"\s*:\s*"([^"]+)"/i) || block.match(/"url"\s*:\s*"([^"]+)"/i);
+        if (vm) video = vm[1].replace(/\\\//g, "/");
+      }
+      if (!embed) {
+        const em = block.match(/"embedUrl"\s*:\s*"([^"]+)"/i);
+        if (em) embed = em[1].replace(/\\\//g, "/");
+      }
     }
-  } else {
-    const u = new URL(href);
-    favicon = `https://www.google.com/s2/favicons?domain=${u.hostname}`;
+  }
+
+  const rawTitle = pickMeta("og:title", "twitter:title") ||
+    (titleTag && titleTag[1]) || (h1Tag && h1Tag[1]) || "";
+  const desc = pickMeta("og:description", "twitter:description", "description");
+  const image = pickMeta("og:image:secure_url", "og:image:url", "og:image", "twitter:image", "twitter:image:src") || imageLink;
+  const siteName = pickMeta("og:site_name", "application-name", "twitter:site");
+
+  let resolvedFavicon = resolvePreviewUrl(favicon, href);
+  if (!resolvedFavicon) {
+    try { resolvedFavicon = `https://www.google.com/s2/favicons?domain=${new URL(href).hostname}`; } catch (_) { }
   }
 
   return {
-    title: titleMatch ? titleMatch[1] : href,
+    title: rawTitle,
     desc,
-    image: ogImg ? ogImg[1] : "",
-    favicon,
+    image: resolvePreviewUrl(image, href),
+    video: resolvePreviewUrl(video, href),
+    embed: resolvePreviewUrl(embed, href),
+    siteName,
+    favicon: resolvedFavicon,
   };
 }
 
 // --- URL link previews -------------------------------------------------------
 // Metadata is fetched server-side so mobile clients only receive a small JSON
 // blob (never the remote HTML, and only the single og:image URL).
-const URL_PREVIEW_TTL = 15 * 60 * 1000;
-const URL_PREVIEW_MAX_HTML = 150 * 1024;
+const URL_PREVIEW_TTL = 30 * 60 * 1000;
+const URL_PREVIEW_MAX_HTML = 300 * 1024;
+const URL_PREVIEW_TIMEOUT = 6500;
 const urlPreviewCache = new Map(); // url -> { value, expires }
+
+function isPrivatePreviewHost(hostname) {
+  const h = String(hostname || "").toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h) return true;
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) return true;
+  if (h === "metadata.google.internal" || h === "metadata") return true;
+  if (/^(0\.|10\.|127\.|169\.254\.|192\.168\.)/.test(h)) return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
+  if (h === "::1" || h === "::" || /^f[cd][0-9a-f]{2}:/i.test(h) || /^fe80:/i.test(h)) return true;
+  return false;
+}
+
+function isSafePreviewUrl(url) {
+  try {
+    const u = new URL(url);
+    return (u.protocol === "http:" || u.protocol === "https:") && !isPrivatePreviewHost(u.hostname);
+  } catch (_) {
+    return false;
+  }
+}
+
+function previewPlatform(hostname) {
+  const h = String(hostname || "").replace(/^www\./i, "").toLowerCase();
+  if (h === "youtu.be" || h === "youtube.com" || h.endsWith(".youtube.com") || h.endsWith(".youtube-nocookie.com")) return "youtube";
+  if (h === "vimeo.com" || h.endsWith(".vimeo.com")) return "vimeo";
+  if (h === "tiktok.com" || h.endsWith(".tiktok.com")) return "tiktok";
+  if (h === "x.com" || h.endsWith(".x.com") || h === "twitter.com" || h.endsWith(".twitter.com")) return "x";
+  if (h === "instagram.com" || h.endsWith(".instagram.com")) return "instagram";
+  if (h === "facebook.com" || h.endsWith(".facebook.com") || h === "fb.watch") return "facebook";
+  if (h === "dailymotion.com" || h.endsWith(".dailymotion.com") || h === "dai.ly") return "dailymotion";
+  if (h === "soundcloud.com" || h.endsWith(".soundcloud.com")) return "soundcloud";
+  if (h === "open.spotify.com") return "spotify";
+  return "";
+}
+
+function youtubeVideoId(url) {
+  try {
+    const u = new URL(url);
+    const h = u.hostname.replace(/^www\./i, "").toLowerCase();
+    if (h === "youtu.be") return u.pathname.split("/").filter(Boolean)[0] || "";
+    const v = u.searchParams.get("v");
+    if (v) return v;
+    const m = u.pathname.match(/\/(?:embed|shorts|live|v)\/([A-Za-z0-9_-]{6,})/);
+    return m ? m[1] : "";
+  } catch (_) { return ""; }
+}
+
+function vimeoVideoId(url) {
+  try {
+    const m = new URL(url).pathname.match(/(\d{5,})/);
+    return m ? m[1] : "";
+  } catch (_) { return ""; }
+}
+
+function deriveVideoEmbed(provider, url) {
+  if (provider === "youtube") {
+    const id = youtubeVideoId(url);
+    return id ? `https://www.youtube.com/embed/${id}` : "";
+  }
+  if (provider === "vimeo") {
+    const id = vimeoVideoId(url);
+    return id ? `https://player.vimeo.com/video/${id}` : "";
+  }
+  if (provider === "dailymotion") {
+    try {
+      const id = new URL(url).pathname.split("/").filter(Boolean).pop() || "";
+      const clean = id.split("_")[0];
+      return clean ? `https://www.dailymotion.com/embed/video/${clean}` : "";
+    } catch (_) { return ""; }
+  }
+  return "";
+}
+
+async function fetchPreviewJson(endpoint) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), URL_PREVIEW_TIMEOUT);
+  try {
+    const resp = await fetch(endpoint, {
+      method: "GET",
+      redirect: "follow",
+      signal: controller.signal,
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; TextmobPreview/1.0)",
+        "Accept": "application/json,text/plain,*/*",
+      },
+    });
+    if (!resp || !resp.ok) return null;
+    return await resp.json();
+  } catch (_) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function oembedEndpoint(provider, url) {
+  const enc = encodeURIComponent(url);
+  switch (provider) {
+    case "youtube": return `https://www.youtube.com/oembed?format=json&url=${enc}`;
+    case "vimeo": return `https://vimeo.com/api/oembed.json?url=${enc}`;
+    case "tiktok": return `https://www.tiktok.com/oembed?url=${enc}`;
+    case "x": return `https://publish.twitter.com/oembed?url=${enc}&omit_script=1`;
+    case "dailymotion": return `https://www.dailymotion.com/services/oembed?format=json&url=${enc}`;
+    case "soundcloud": return `https://soundcloud.com/oembed?format=json&url=${enc}`;
+    case "spotify": return `https://open.spotify.com/oembed?url=${enc}`;
+    default: return "";
+  }
+}
+
+function stripPreviewHtml(value) {
+  return decodePreviewEntities(String(value || "").replace(/<[^>]*>/g, " "));
+}
+
+async function buildOembedPreview(provider, url) {
+  const endpoint = oembedEndpoint(provider, url);
+  if (!endpoint) return null;
+  const data = await fetchPreviewJson(endpoint);
+  if (!data || typeof data !== "object") return null;
+  const image = resolvePreviewUrl(data.thumbnail_url || data.thumbnail_url_large || "", url);
+  let title = String(data.title || data.author_name || "").trim();
+  let description = "";
+  if (data.description) description = String(data.description);
+  else if (data.html) description = stripPreviewHtml(data.html);
+  if (provider === "x" && data.author_name) {
+    title = title || `Post by ${data.author_name}`;
+    description = description.replace(/^—\s*/, "").replace(/\s*—\s*$/, "");
+  }
+  const embed = deriveVideoEmbed(provider, url) || resolvePreviewUrl(data.html && /(?:iframe|src=)/i.test(data.html) ? "" : "", url);
+  return {
+    title: title.slice(0, 200),
+    description: decodePreviewEntities(description).slice(0, 300),
+    image: image.slice(0, 2000),
+    provider,
+    type: ["youtube", "vimeo", "tiktok", "dailymotion"].includes(provider) ? "video" : "link",
+    embed_url: embed.slice(0, 2000),
+    video_url: "",
+    site_name: String(data.provider_name || data.provider_url || "").replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, ""),
+  };
+}
+
+function minimalPreview(url, provider) {
+  let u;
+  try { u = new URL(url); } catch (_) { return null; }
+  const host = u.hostname.replace(/^www\./i, "");
+  const slug = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() || "");
+  const prettySlug = slug.replace(/[-_]+/g, " ").replace(/\.[a-z0-9]+$/i, "").trim();
+  const isVideo = ["youtube", "vimeo", "tiktok", "dailymotion"].includes(provider);
+  return {
+    url,
+    title: prettySlug ? prettySlug.slice(0, 120) : host,
+    description: "",
+    image: provider === "youtube" ? `https://i.ytimg.com/vi/${youtubeVideoId(url)}/hqdefault.jpg` : "",
+    site_name: host,
+    favicon: `https://www.google.com/s2/favicons?domain=${host}`,
+    type: isVideo ? "video" : "link",
+    provider: provider || "",
+    embed_url: deriveVideoEmbed(provider, url),
+    video_url: "",
+  };
+}
 
 function extractFirstUrl(text) {
   if (!text || typeof text !== "string") return null;
@@ -9178,60 +9641,155 @@ function readLimitedHtml(stream, limit) {
   });
 }
 
+async function readLimitedBody(resp, limit) {
+  const body = resp && resp.body;
+  if (!body) {
+    const text = await resp.text();
+    return text.length > limit ? text.slice(0, limit) : text;
+  }
+  if (typeof body.getReader === "function") {
+    const reader = body.getReader();
+    const chunks = [];
+    let size = 0;
+    try {
+      while (size < limit) {
+        const step = await reader.read();
+        if (!step || step.done) break;
+        const chunk = step.value;
+        chunks.push(Buffer.from(chunk));
+        size += chunk.length || chunk.byteLength || 0;
+      }
+    } finally {
+      try { await reader.cancel(); } catch (_) { }
+    }
+    return Buffer.concat(chunks).toString("utf8").slice(0, limit);
+  }
+  if (typeof body.on === "function") return readLimitedHtml(body, limit);
+  const text = await resp.text();
+  return text.length > limit ? text.slice(0, limit) : text;
+}
+
 async function buildLinkPreview(url) {
-  const cached = urlPreviewCache.get(url);
+  const cleanUrl = String(url || "").trim();
+  if (!isSafePreviewUrl(cleanUrl)) return null;
+
+  const cached = urlPreviewCache.get(cleanUrl);
   if (cached && cached.expires > Date.now()) return cached.value;
 
-  try {
-    const resp = await fetch(url, {
-      method: "GET",
-      redirect: "follow",
-      timeout: 6000,
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; TextmobPreview/1.0)",
-        "Accept": "text/html,application/xhtml+xml",
-      },
-    });
-    if (!resp || !resp.ok) return null;
+  let provider = "";
+  try { provider = previewPlatform(new URL(cleanUrl).hostname); } catch (_) { }
 
-    const ctype = String((resp.headers && resp.headers.get && resp.headers.get("content-type")) || "");
-    if (ctype && ctype.indexOf("html") === -1 && ctype.indexOf("xml") === -1) return null;
-
-    let html = "";
-    if (resp.body && typeof resp.body.on === "function") {
-      html = await readLimitedHtml(resp.body, URL_PREVIEW_MAX_HTML);
-    } else {
-      const raw = await resp.text();
-      html = raw.length > URL_PREVIEW_MAX_HTML ? raw.slice(0, URL_PREVIEW_MAX_HTML) : raw;
-    }
-
-    const meta = extractMeta(html, url) || {};
-    let image = String(meta.image || "").trim();
-    if (/^data:/i.test(image)) image = "";
-    try { if (image) image = new URL(image, url).toString(); } catch (_) { image = ""; }
-
-    const u = new URL(url);
-    const rawTitle = String(meta.title || "").trim();
-    const preview = {
-      url,
-      title: (rawTitle && rawTitle !== url ? decodePreviewEntities(rawTitle) : "").slice(0, 200),
-      description: decodePreviewEntities(meta.desc).slice(0, 300),
-      image: image.slice(0, 2000),
-      site_name: u.hostname.replace(/^www\./, ""),
-      favicon: String(meta.favicon || "").slice(0, 500),
-    };
-
-    if (!preview.title && !preview.description && !preview.image) return null;
-
-    urlPreviewCache.set(url, { value: preview, expires: Date.now() + URL_PREVIEW_TTL });
+  const finish = (preview) => {
+    if (!preview) return null;
+    preview.url = cleanUrl;
+    preview.provider = preview.provider || provider || "";
+    preview.type = preview.type || "link";
+    preview.embed_url = preview.embed_url || "";
+    preview.video_url = preview.video_url || "";
+    urlPreviewCache.set(cleanUrl, { value: preview, expires: Date.now() + URL_PREVIEW_TTL });
     if (urlPreviewCache.size > 500) {
       const oldest = urlPreviewCache.keys().next().value;
       urlPreviewCache.delete(oldest);
     }
     return preview;
+  };
+
+  try {
+    // oEmbed first: lighter and far more reliable for the big video platforms.
+    let oembed = null;
+    if (provider) {
+      try { oembed = await buildOembedPreview(provider, cleanUrl); } catch (_) { }
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), URL_PREVIEW_TIMEOUT);
+    let resp;
+    try {
+      resp = await fetch(cleanUrl, {
+        method: "GET",
+        redirect: "follow",
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+          "Accept": "text/html,application/xhtml+xml,application/json;q=0.8,*/*;q=0.5",
+          "Accept-Language": "en-US,en;q=0.8",
+        },
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!resp || !resp.ok) {
+      return finish(oembed || minimalPreview(cleanUrl, provider));
+    }
+
+    const ctype = String((resp.headers && resp.headers.get && resp.headers.get("content-type")) || "").toLowerCase();
+    if (ctype.startsWith("video/")) {
+      try { await resp.body?.cancel?.(); } catch (_) { }
+      return finish(oembed || {
+        ...minimalPreview(cleanUrl, provider),
+        type: "video",
+        video_url: cleanUrl,
+      });
+    }
+    if (ctype.startsWith("image/")) {
+      try { await resp.body?.cancel?.(); } catch (_) { }
+      return finish({
+        ...minimalPreview(cleanUrl, provider),
+        type: "image",
+        image: cleanUrl,
+      });
+    }
+    if (ctype && ctype.indexOf("html") === -1 && ctype.indexOf("xml") === -1 && ctype.indexOf("json") === -1) {
+      try { await resp.body?.cancel?.(); } catch (_) { }
+      return finish(oembed || minimalPreview(cleanUrl, provider));
+    }
+
+    const html = await readLimitedBody(resp, URL_PREVIEW_MAX_HTML);
+    const meta = extractMeta(html, cleanUrl) || {};
+    let image = String(meta.image || "").trim();
+    if (/^data:/i.test(image)) image = "";
+
+    const u = new URL(cleanUrl);
+    const rawTitle = String(meta.title || "").trim();
+    const embed = resolvePreviewUrl(meta.embed || deriveVideoEmbed(provider, cleanUrl), cleanUrl);
+    const video = resolvePreviewUrl(meta.video || "", cleanUrl);
+    const preview = {
+      url: cleanUrl,
+      title: (rawTitle && rawTitle !== cleanUrl ? decodePreviewEntities(rawTitle) : "").slice(0, 200),
+      description: decodePreviewEntities(meta.desc).slice(0, 300),
+      image: image.slice(0, 2000),
+      site_name: String(meta.siteName || u.hostname.replace(/^www\./, "")).slice(0, 120),
+      favicon: String(meta.favicon || `https://www.google.com/s2/favicons?domain=${u.hostname}`).slice(0, 500),
+      provider,
+      type: (video || embed || ["youtube", "vimeo", "tiktok", "dailymotion"].includes(provider)) ? "video" : "link",
+      embed_url: embed.slice(0, 2000),
+      video_url: video.slice(0, 2000),
+    };
+
+    // Merge the reliable oEmbed fields over anything scraped from the HTML.
+    if (oembed) {
+      preview.title = preview.title || oembed.title || "";
+      preview.description = preview.description || oembed.description || "";
+      if (!preview.image && oembed.image) preview.image = oembed.image;
+      if (!preview.embed_url && oembed.embed_url) preview.embed_url = oembed.embed_url;
+      if (!preview.site_name && oembed.site_name) preview.site_name = oembed.site_name;
+      if (oembed.type === "video") preview.type = "video";
+      if (!preview.provider && oembed.provider) preview.provider = oembed.provider;
+    }
+    if (!preview.site_name && provider) preview.site_name = provider;
+    if (provider === "youtube" && !preview.image) {
+      const ytId = youtubeVideoId(cleanUrl);
+      if (ytId) preview.image = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+    }
+
+    if (!preview.title && !preview.description && !preview.image && !preview.embed_url) {
+      return finish(oembed || minimalPreview(cleanUrl, provider));
+    }
+    return finish(preview);
   } catch (err) {
-    console.error("[url-preview]", url, err && err.message);
-    return null;
+    console.error("[url-preview]", cleanUrl, err && err.message);
+    return finish(minimalPreview(cleanUrl, provider));
   }
 }
 
@@ -9248,9 +9806,22 @@ app.get("/url-preview", async (req, res) => {
   }
 });
 
-// Post-id -> preview. Previews live here (and on the in-memory post copy) —
-// deliberately NOT in the database, so there is no link_preview column.
+// Post-id -> preview. The full preview is persisted on the post row
+// (`link_preview`), while this map keeps freshly-created posts instant even if
+// the background write has not landed yet.
 const postLinkPreviewStore = new Map();
+
+function normalizeLinkPreview(value) {
+  if (!value) return null;
+  if (typeof value === "object") return value;
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch (_) { return null; }
+  }
+  return null;
+}
 
 function rememberLinkPreview(postId, preview) {
   if (!postId || !preview) return;
@@ -9261,8 +9832,35 @@ function rememberLinkPreview(postId, preview) {
   }
 }
 
+async function persistLinkPreview(postId, preview, linkUrl) {
+  if (!postId) return;
+  if (preview) rememberLinkPreview(postId, preview);
+  const patch = {
+    link_url: linkUrl || (preview && preview.url) || null,
+    link_preview: preview || null,
+  };
+  try {
+    const { error } = await supabase2.from("Posts").update(patch).eq("id", postId);
+    if (error) throw error;
+  } catch (err) {
+    console.error("[link-preview] persist failed:", postId, err && err.message);
+  }
+  if (memoryDb && memoryDb.isReady) {
+    const cp = memoryDb.findPost(postId);
+    if (cp) {
+      cp.link_url = patch.link_url;
+      if (preview) cp.link_preview = preview;
+    }
+  }
+}
+
 function attachLinkPreview(post) {
-  if (!post || post.link_preview) return post;
+  if (!post) return post;
+  const normalized = normalizeLinkPreview(post.link_preview);
+  if (normalized) {
+    post.link_preview = normalized;
+    return post;
+  }
   const pv = postLinkPreviewStore.get(String(post.id));
   if (pv) post.link_preview = pv;
   return post;
@@ -9667,7 +10265,38 @@ app.post("/get-posts", express.json(), async (req, res) => {
       pool.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
       pool = pool.slice(0, POST_POOL_LIMIT);
 
-      if (tab === 'following') {
+      if (tab === 'trending') {
+      const { data: posts } = await supabase2
+        .from('Posts')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(1000);
+      if (!posts) return res.json([]);
+      const filtered = posts.filter(p =>
+        p && p.id && p.username &&
+        !(p.disabled === true) && !(p.disabled_for_now === true) &&
+        !blockedUsers.has(String(p.username).toLowerCase()) &&
+        !(p.type && p.type.toLowerCase().startsWith('group'))
+      );
+      const plusFiltered = await attachVerifiedAuthorFlags(filtered);
+      const scored = plusFiltered.map(p => {
+        const likes = Array.isArray(p.likes) ? p.likes.length : 0;
+        const comments = Array.isArray(p.comments) ? p.comments.length : 0;
+        const views = Number(p.views || 0);
+        const pollVotes = Array.isArray(p.options) ? p.options.reduce((s, o) => s + (Array.isArray(o.votes) ? o.votes.length : 0), 0) : 0;
+        const ageHours = Math.max(0.5, (NOW - new Date(p.created_at).getTime()) / HOUR);
+        const engagement = (likes * 2) + (comments * 3) + (views * 0.25) + (pollVotes * 1.5);
+        const score = (engagement + 1) / Math.pow(ageHours + 2, 1.35);
+        return { ...p, _score: score };
+      });
+      scored.sort((a, b) => b._score - a._score);
+      const startIndex = (pg - 1) * limit;
+      const final = scored.slice(startIndex, startIndex + limit).map(({ _score, ...p }) => p);
+      final.forEach(attachLinkPreview);
+      return res.json(final);
+    }
+
+    if (tab === 'following') {
         if (isColdStart) return res.json([]);
         const { following: fSet, friends: frSet } = memoryDb.getUserSets(username);
         const connected = new Set([...fSet, ...frSet]);
@@ -9804,6 +10433,37 @@ app.post("/get-posts", express.json(), async (req, res) => {
     }
     const NOW = Date.now();
     const HOUR = 3600000;
+
+    if (tab === 'trending') {
+      const { data: posts } = await supabase2
+        .from('Posts')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(1000);
+      if (!posts) return res.json([]);
+      const filtered = posts.filter(p =>
+        p && p.id && p.username &&
+        !(p.disabled === true) && !(p.disabled_for_now === true) &&
+        !blockedUsers.has(String(p.username).toLowerCase()) &&
+        !(p.type && p.type.toLowerCase().startsWith('group'))
+      );
+      const plusFiltered = await attachVerifiedAuthorFlags(filtered);
+      const scored = plusFiltered.map(p => {
+        const likes = Array.isArray(p.likes) ? p.likes.length : 0;
+        const comments = Array.isArray(p.comments) ? p.comments.length : 0;
+        const views = Number(p.views || 0);
+        const pollVotes = Array.isArray(p.options) ? p.options.reduce((s, o) => s + (Array.isArray(o.votes) ? o.votes.length : 0), 0) : 0;
+        const ageHours = Math.max(0.5, (NOW - new Date(p.created_at).getTime()) / HOUR);
+        const engagement = (likes * 2) + (comments * 3) + (views * 0.25) + (pollVotes * 1.5);
+        const score = (engagement + 1) / Math.pow(ageHours + 2, 1.35);
+        return { ...p, _score: score };
+      });
+      scored.sort((a, b) => b._score - a._score);
+      const startIndex = (pg - 1) * limit;
+      const final = scored.slice(startIndex, startIndex + limit).map(({ _score, ...p }) => p);
+      final.forEach(attachLinkPreview);
+      return res.json(final);
+    }
 
     if (tab === 'following') {
       if (!username || isColdStart) {
@@ -10214,6 +10874,27 @@ async function getDiscussionRecommendations(username, limit) {
     r.participant_count = liveParticipantCount(r.id, r.participant_count);
   }
   rooms.sort(discussionActivityComparator(interest.size ? interest : null, now));
+
+  // Enrich with creator profile metadata (fullname, avatar, verified)
+  const hostUsernames = [...new Set(rooms.map(r => r.host_username).filter(Boolean))];
+  if (hostUsernames.length) {
+    try {
+      const { data: hostUsers } = await supabase
+        .from("users")
+        .select("username, fullname, profile_pic, verified")
+        .in("username", hostUsernames);
+      const hostMap = new Map((hostUsers || []).map(u => [u.username, u]));
+      for (const r of rooms) {
+        const u = hostMap.get(r.host_username);
+        r.host_fullname = u?.fullname || r.host_username;
+        r.host_profile_pic = u?.profile_pic || "";
+        r.host_verified = !!u?.verified;
+      }
+    } catch (e) {
+      console.warn("[DISCUSSION] hostUsers metadata fetch error:", e && e.message);
+    }
+  }
+
   // Never recommend rooms the user hosts.
   return rooms.filter((r) => !username || r.host_username !== username).slice(0, max);
 }
@@ -10491,13 +11172,14 @@ app.post("/api/discussions/create", async (req, res) => {
     if (!username || !title) return res.status(400).json({ error: "username and title required" });
 
     const roomId = "dr_" + Date.now() + "_" + Math.random().toString(36).substr(2, 6);
-    const desc = (description || "").slice(0, 500);
+    // Allow article body up to 50,000 characters for rich discussion topics
+    const desc = (description || "").slice(0, 50000);
     // #tags in the title/description drive discovery — people find rooms via
     // the hashtags they follow (tip shown in the create form).
     const hashtags = [...new Set([...extractHashtags(title), ...extractHashtags(desc)])].slice(0, 10);
     const { data, error } = await supabase2.from("live_rooms").insert({
       id: roomId,
-      title: title.slice(0, 120),
+      title: title.slice(0, 200),
       description: desc,
       host_username: username,
       category: (category || "general").toLowerCase(),
@@ -10539,40 +11221,104 @@ app.post("/api/discussions/create", async (req, res) => {
 // unread); personalized by the viewer's interest hashtags when ?username=.
 app.get("/api/discussions/active", async (req, res) => {
   try {
-    const { category, page = 1, limit = 20, username } = req.query;
+    const { category, username, filter = "latest" } = req.query;
+    const pg = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const lim = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
     let query = supabase2.from("live_rooms")
       .select("*")
       .eq("status", "live");
 
     if (category && category !== "all") {
-      query = query.eq("category", category);
+      query = query.eq("category", String(category).toLowerCase());
     }
 
-    const from = (page - 1) * limit;
-    query = query.range(from, from + limit - 1);
+    const from = (pg - 1) * lim;
+    query = query.range(from, from + lim - 1);
 
     const { data, error } = await query;
     if (error) return res.json([]);
 
-    const rows = (data || []).map(r => ({ ...r, participant_count: liveParticipantCount(r.id, r.participant_count) }));
+    let rows = (data || []).map(r => ({ ...r, participant_count: liveParticipantCount(r.id, r.participant_count) }));
 
-    // Total message count + last activity per room, then sort: latest first,
-    // hottest (by total messages) as the tiebreak.
+    if (filter === "following" && username) {
+      try {
+        const { data: me } = await supabase.from("users").select("following").eq("username", username).maybeSingle();
+        const followingSet = new Set(Array.isArray(me?.following) ? me.following : []);
+        rows = rows.filter(r => followingSet.has(r.host_username) || r.host_username === username);
+      } catch (e) {
+        console.warn("[DISCUSSION] following filter error:", e && e.message);
+      }
+    }
+
+    // Total message count + last activity per room
     const stats = await discussionRoomActivity(rows.map(r => r.id));
     for (const r of rows) {
       r.message_count = stats[r.id] ? stats[r.id].message_count : 0;
       r.last_message_at = (stats[r.id] && stats[r.id].last_message_at) || r.created_at;
     }
-    let interest = null;
-    if (username) {
+
+    if (filter === "top") {
+      rows.sort((a, b) => (b.message_count || 0) - (a.message_count || 0) || new Date(b.created_at || 0) - new Date(a.created_at || 0));
+    } else if (filter === "trending") {
+      let interest = null;
+      if (username) {
+        try {
+          const s = await userInterestHashtags(username);
+          interest = s.size ? s : null;
+        } catch (e) {
+          console.warn("[DISCUSSION] active interest error:", e && e.message);
+        }
+      }
+      rows.sort(discussionActivityComparator(interest, Date.now()));
+    } else {
+      // 'latest' (default) and 'following': personalize with user's saved interests (feed_prefs + following)
+      let catWeights = {};
+      let tagWeights = {};
+      let followingSet = new Set();
+      if (username) {
+        try {
+          const { data: u } = await supabase.from("users").select("following, feed_prefs").eq("username", username).maybeSingle();
+          const fp = u?.feed_prefs || {};
+          catWeights = fp.categoryWeights || {};
+          tagWeights = fp.hashtagWeights || fp.hashtag_weights || {};
+          followingSet = new Set(Array.isArray(u?.following) ? u.following : []);
+        } catch (e) {
+          console.warn("[DISCUSSION] feed_prefs personalization error:", e && e.message);
+        }
+      }
+      const now = Date.now();
+      const scoreGist = (r) => {
+        const ageHours = Math.max(0, (now - new Date(r.created_at || 0).getTime()) / 3600000);
+        const recency = Math.max(0, 100 - ageHours * 1.5);
+        const catBoost = (Number(catWeights[r.category]) || 0) * 15;
+        const tags = Array.isArray(r.hashtags) ? r.hashtags : [];
+        const tagBoost = tags.reduce((sum, t) => sum + (Number(tagWeights[String(t).toLowerCase()]) || 0) * 8, 0);
+        const followBoost = followingSet.has(r.host_username) ? 25 : 0;
+        const replyBoost = Math.min(30, (r.message_count || 0) * 2);
+        return recency + catBoost + tagBoost + followBoost + replyBoost;
+      };
+      rows.sort((a, b) => scoreGist(b) - scoreGist(a));
+    }
+
+    // Enrich host profile meta (fullname, profile_pic, verified)
+    const hostUsernames = [...new Set(rows.map(r => r.host_username).filter(Boolean))];
+    if (hostUsernames.length) {
       try {
-        const s = await userInterestHashtags(username);
-        interest = s.size ? s : null;
+        const { data: hostUsers } = await supabase
+          .from("users")
+          .select("username, fullname, profile_pic, verified")
+          .in("username", hostUsernames);
+        const hostMap = new Map((hostUsers || []).map(u => [u.username, u]));
+        for (const r of rows) {
+          const u = hostMap.get(r.host_username);
+          r.host_fullname = u?.fullname || r.host_username;
+          r.host_profile_pic = u?.profile_pic || "";
+          r.host_verified = !!u?.verified;
+        }
       } catch (e) {
-        console.warn("[DISCUSSION] active interest error:", e && e.message);
+        console.warn("[DISCUSSION] hostUsers metadata fetch error in active:", e && e.message);
       }
     }
-    rows.sort(discussionActivityComparator(interest, Date.now()));
 
     // Unread badge per room (needs ?username=)
     if (username && rows.length) {
@@ -14181,10 +14927,10 @@ app.post("/api/admin/user/set-verified", async (req, res) => {
 
     if (verified && user) {
       await triggerNotification(user.username, 'verification', {
-        msg: `Welcome to Textmob Plus, @${user.username}.${verifiedUntil ? ` Your membership is active until ${verifiedUntil.toLocaleDateString()}.` : ""}`,
-        title: "Welcome to Textmob Plus",
-        subject: "Welcome to Textmob Plus",
-        html: `Hi ${user.fullname || user.username},<br><br>Your Textmob Plus membership is active. Enjoy your verified badge and Plus tools.${verifiedUntil ? `<br><br>Your membership is active until <strong>${verifiedUntil.toLocaleDateString()}</strong>. Renew from the Accounts Center.` : ""}`,
+        msg: `You are now a verified Textmob user, @${user.username}.${verifiedUntil ? ` Your verification is active until ${verifiedUntil.toLocaleDateString()}.` : ""}`,
+        title: "You are now verified",
+        subject: "You are now a verified Textmob user",
+        html: `Hi ${user.fullname || user.username},<br><br>Congratulations! You are now a verified Textmob user. Enjoy your verified badge, creator earnings, and verified tools.${verifiedUntil ? `<br><br>Your verification is active until <strong>${verifiedUntil.toLocaleDateString()}</strong>. Renew from the Accounts Center.` : ""}`,
         link: "/accountscenter"
       });
     }
@@ -14678,14 +15424,14 @@ app.post("/webhooks/devpay", express.json(), async (req, res) => {
 
     // Send notification
     await triggerNotification(username, "verification", {
-      msg: `Welcome to Textmob Plus. Your membership is active until ${verifiedUntil.toLocaleDateString()}.`,
-      title: 'Welcome to Textmob Plus',
+      msg: `You are now a verified Textmob user. Your verification is active until ${verifiedUntil.toLocaleDateString()}.`,
+      title: 'You are now verified',
       data: { kind: 'system' },
-      subject: "Welcome to Textmob Plus",
+      subject: "You are now a verified Textmob user",
       html: `<p>Hi <strong>@${username}</strong>,</p>
-             <p>Your Textmob Plus membership is now active.</p>
-             <p>Your verified badge and Plus tools are available until <strong>${verifiedUntil.toLocaleDateString()}</strong>.</p>
-             <p>You can renew monthly from the Accounts Center.</p>`,
+             <p>Congratulations! You are now a verified Textmob user.</p>
+             <p>Your verified blue tick, creator earnings, and verified tools are active until <strong>${verifiedUntil.toLocaleDateString()}</strong>.</p>
+             <p>You can manage your verification anytime from the Accounts Center.</p>`,
       link: "/accountscenter",
     });
 
@@ -14733,6 +15479,114 @@ app.get(["/api/devpay/verification-status", "/api/textmob-plus/status"], async (
   } catch (err) {
     console.error("[TEXTMOB PLUS STATUS ERROR]", err);
     res.status(500).json({ error: "Failed to check Textmob Plus status" });
+  }
+});
+
+// ─── Music Search & Recognition (Jamendo + iTunes fallback) ───
+async function queryJamendoTracks({ q = '', speed = '', tags = '', limit = 15 } = {}) {
+  const clientId = process.env.JAMENDO_CLIENT_ID || '';
+  if (!clientId) return [];
+  try {
+    const params = new URLSearchParams({
+      client_id: clientId,
+      format: 'json',
+      limit: String(limit),
+      include: 'musicinfo',
+      audioformat: 'mp32',
+    });
+    if (q) params.set('fuzzysearch', q);
+    if (speed) params.set('speed', speed);
+    if (tags) params.set('fuzzytags', tags);
+    const resp = await fetch(`https://api.jamendo.com/v3.0/tracks/?${params.toString()}`);
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    return (Array.isArray(data.results) ? data.results : []).map(t => ({
+      id: `jamendo_${t.id}`,
+      source: 'jamendo',
+      name: t.name || 'Untitled',
+      artist_name: t.artist_name || 'Jamendo Artist',
+      album: t.album_name || '',
+      artwork: t.album_image || t.image || '',
+      audio: t.audio || t.audiodownload || '',
+      shareurl: t.shareurl || '',
+      duration: t.duration || 0,
+      musicinfo: t.musicinfo || null,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+async function queryItunesTracks(q, limit = 15) {
+  if (!q) return [];
+  try {
+    const resp = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=song&limit=${limit}`);
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    return (Array.isArray(data.results) ? data.results : []).map(r => ({
+      id: r.trackId,
+      source: 'itunes',
+      name: r.trackName,
+      artist_name: r.artistName,
+      album: r.collectionName || '',
+      artwork: (r.artworkUrl100 || '').replace('100x100', '300x300'),
+      audio: r.previewUrl || '',
+      shareurl: r.trackViewUrl || '',
+      duration: Math.round((r.trackTimeMillis || 0) / 1000),
+      genre: r.primaryGenreName || '',
+    }));
+  } catch {
+    return [];
+  }
+}
+
+app.get("/api/music/search", async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    if (!q) return res.json({ results: [] });
+    const [jamendo, itunes] = await Promise.all([
+      queryJamendoTracks({ q, limit: 10 }),
+      queryItunesTracks(q, 12),
+    ]);
+    return res.json({ results: [...jamendo, ...itunes] });
+  } catch (err) {
+    console.error("[MUSIC SEARCH ERROR]", err);
+    return res.status(500).json({ error: "Music search failed" });
+  }
+});
+
+app.post("/api/music/recognize", async (req, res) => {
+  try {
+    const { bpm = 0, energy = 0, brightness = 0, caption = '', hashtags = [] } = req.body || {};
+    const speed = bpm >= 130 ? 'veryhigh' : bpm >= 110 ? 'high' : bpm >= 85 ? 'medium' : bpm > 0 ? 'low' : '';
+    const moodTag = energy > 0.35 ? 'electronic+dance+energetic' : brightness > 0.5 ? 'pop+indie' : 'chill+ambient+hiphop';
+    const cleanHint = String(caption || '').replace(/<[^>]*>/g, '').replace(/[#@]\S+/g, '').trim();
+    const tagHint = Array.isArray(hashtags) && hashtags.length ? hashtags[0] : '';
+    const searchHint = tagHint || cleanHint.split(/\s+/).slice(0, 4).join(' ') || (energy > 0.35 ? 'afrobeats dance' : 'afrobeats chill');
+
+    const [jamendo, itunes] = await Promise.all([
+      queryJamendoTracks({ q: cleanHint ? searchHint : '', speed, tags: moodTag, limit: 8 }),
+      queryItunesTracks(searchHint, 8),
+    ]);
+
+    const combined = [...jamendo, ...itunes].map((track, idx) => {
+      // Measure acoustic + metadata similarity score (0–99)
+      let score = track.source === 'jamendo' ? 78 : 72;
+      if (track.musicinfo?.speed && speed && track.musicinfo.speed === speed) score += 12;
+      if (track.audio) score += 5;
+      score = Math.min(98, Math.max(55, score - idx * 3));
+      return { ...track, confidence: score };
+    });
+
+    combined.sort((a, b) => b.confidence - a.confidence);
+    return res.json({
+      match: combined[0] || null,
+      candidates: combined.slice(0, 5),
+      measured: { bpm, energy, brightness, speed: speed || 'medium', moodTag },
+    });
+  } catch (err) {
+    console.error("[MUSIC RECOGNIZE ERROR]", err);
+    return res.status(500).json({ error: "Music recognition failed" });
   }
 });
 

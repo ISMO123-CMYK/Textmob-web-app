@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
 import { profileCache, fetchProfile } from '../../utils/useProfileCache';
 import { apiFetch } from '../../config/api';
-import MobUIRenderer from './MobUIRenderer';
-import { hasMobUIBlocks, isLegacyHtmlContent, renderMobMarkdown, sanitizeMobHtml } from '../../utils/mobui';
+import { renderMarkdown, sanitizeHTML, isLegacyHtmlContent } from '../../utils/md';
 
 // Legacy usernames contain chars (spaces, emojis, accents...) that the standard
 // /@[\w.-]+/ mention regex cannot match. We fetch the exact list from the server
@@ -128,7 +127,7 @@ export default function RichText({ html, className, contentFormat, postId }) {
   const text = String(html || '');
   const isMarkdown = contentFormat === 'markdown' || (!contentFormat && !isLegacyHtmlContent(text));
   const sourceText = isMarkdown ? text.replace(STICKER_REGEX, '![]($1)') : text;
-  const hasInteractive = isMarkdown && hasMobUIBlocks(sourceText);
+
   const stickerParts = !isMarkdown ? renderStickers(text) : null;
 
   useEffect(() => {
@@ -141,7 +140,7 @@ export default function RichText({ html, className, contentFormat, postId }) {
       }
 
       // Markdown is parsed before we decorate mentions and hashtags.
-      const rendered = isMarkdown ? renderMobMarkdown(sourceText) : sourceText;
+      const rendered = isMarkdown ? renderMarkdown(sourceText) : sourceText;
       const segments = splitOutsideAnchors(rendered);
       const linkable = segments.filter(segment => segment.type === 'text' && segment.linkable);
       const mentionRx = /@([\w.-]+)/g;
@@ -179,7 +178,7 @@ export default function RichText({ html, className, contentFormat, postId }) {
           : segment.value
       )).join('');
 
-      const safeResult = sanitizeMobHtml(linked);
+      const safeResult = sanitizeHTML(linked);
 
       if (active) setParsed(safeResult);
     }
@@ -187,10 +186,6 @@ export default function RichText({ html, className, contentFormat, postId }) {
     process();
     return () => { active = false; };
   }, [sourceText, isMarkdown]);
-
-  if (hasInteractive) {
-    return <MobUIRenderer content={sourceText} className={className} postId={postId} />;
-  }
 
   if (stickerParts) {
     return (

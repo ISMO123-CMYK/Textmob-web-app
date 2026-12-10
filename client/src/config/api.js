@@ -25,8 +25,13 @@ function isReadOp(endpoint, method) {
 }
 
 function getCacheKey(endpoint, options) {
-  const key = endpoint.split('?')[0];
-  return key.replace(/[^a-zA-Z0-9_/-]/g, '_');
+  // Keep the query string in the key: /get-user-posts?username=a&page=1 must
+  // not overwrite /get-user-posts?username=b&page=2 in the offline cache.
+  const [path, query = ''] = endpoint.split('?');
+  const base = path.replace(/[^a-zA-Z0-9_/-]/g, '_');
+  if (!query) return base;
+  const sorted = query.split('&').sort().join('&');
+  return `${base}_${sorted.replace(/[^a-zA-Z0-9_=&-]/g, '_')}`;
 }
 
 initCache();
