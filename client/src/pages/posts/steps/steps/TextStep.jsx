@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState } from 'react';
 import { renderMarkdown, sanitizeHTML } from '../../../../utils/md';
+import LinkPreviewCard from '../../../../components/ui/LinkPreviewCard';
 
 export default function TextStep({
   value,
@@ -20,6 +21,9 @@ export default function TextStep({
   onRequestNext,
   isVerified = false,
   onVerificationNeeded,
+  linkPreview = null,
+  linkPreviewLoading = false,
+  onRemoveLinkPreview,
 }) {
   const inputRef = useRef(null);
   const [cursor, setCursor] = useState(0);
@@ -176,6 +180,12 @@ export default function TextStep({
           />
         )}
       </div>
+
+      <LinkPreviewCard
+        preview={linkPreview}
+        loading={linkPreviewLoading && !linkPreview}
+        onRemove={onRemoveLinkPreview}
+      />
 
       {/* Basic formatting toolbar */}
       <div className="flex flex-wrap gap-1">

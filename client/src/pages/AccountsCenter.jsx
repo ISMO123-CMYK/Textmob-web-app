@@ -11,6 +11,7 @@ import MobileNav from '../components/layout/MobileNav';
 import NavIcons from '../utils/navIcons';
 import MakePostContent from './posts/steps/MakePostContent.jsx';
 import { LIVE_STREAMING_ENABLED } from '../config/live';
+import { reportContent } from '../utils/reportContent.js';
 
 // ─── Icons ───────────────────────────────────────────────────────────────────
 const K = {
@@ -77,6 +78,7 @@ const NAV = [
       { key: 'verification', label: 'Verification', icon: K.Crown },
       { key: 'profile', label: 'Edit Profile', icon: K.Profile },
       { key: 'prefs', label: 'Preferences', icon: K.Prefs },
+      { key: 'reportbug', label: 'Report a bug', icon: K.Danger },
       { key: 'danger', label: 'Log Out', icon: K.Logout },
     ]
   },
@@ -166,7 +168,7 @@ export default function AccountsCenter({ initialTab }) {
     async function load() {
       const [p, t, s] = await Promise.allSettled([
         apiFetch(`/profile/${username}`),
-        apiFetch(`/get-user-posts?username=${encodeURIComponent(username)}`),
+        apiFetch(`/get-user-posts?username=${encodeURIComponent(username)}&viewer=${encodeURIComponent(username)}`),
         apiFetch(`/account-stats?username=${encodeURIComponent(username)}`),
       ]);
       if (p.status === 'fulfilled' && p.value.ok) setProfile(await p.value.json());
@@ -343,10 +345,11 @@ export default function AccountsCenter({ initialTab }) {
           {activeTab === 'composer' && <CreateWorkspaceTab username={username} posts={posts} setPosts={setPosts} setTab={setActiveTab} isOrg={isOrg} isPlus={!!profile?.verified} />}
           {activeTab === 'profile' && <EditProfileTab profile={profile} setProfile={setProfile} username={username} isOrg={isOrg} accent={accent} accentText={accentText} />}
           {activeTab === 'verification' && <VerificationTab username={username} profile={profile} accent={accent} setTab={setActiveTab} />}
-          {activeTab === 'posts' && <PostsTab posts={posts} setPosts={setPosts} username={username} setTab={setActiveTab} />}
+          {activeTab === 'posts' && <PostsTab posts={posts} setPosts={setPosts} username={username} setTab={setActiveTab} profile={profile} setProfile={setProfile} />}
           {activeTab === 'snaps' && <CreateWorkspaceTab initialTab='snaps' username={username} posts={posts} setPosts={setPosts} setTab={setActiveTab} isOrg={isOrg} isPlus={!!profile?.verified} />}
           {activeTab === 'grow' && <GrowTab stats={stats} profile={profile} username={username} isOrg={isOrg} setTab={setActiveTab} accent={accent} />}
           {activeTab === 'prefs' && <PrefsTab user={profile} setProfile={setProfile} accent={accent} accentText={accentText} />}
+          {activeTab === 'reportbug' && <ReportBugTab username={username} />}
           {activeTab === 'danger' && <DangerTab username={username} />}
           {activeTab === 'leaderboard' && (
             <div className="py-16 text-center">
@@ -1341,10 +1344,26 @@ function CreateWorkspaceTab({ username, posts, setPosts, setTab, isOrg, isPlus, 
 function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentText }) {
   const [fields, setFields] = useState({
     fullName: profile?.fullname || '',
+    username: profile?.username || username || '',
     phone: profile?.phone || '',
     email: profile?.email || '',
     biography: profile?.biography || '',
+    website: profile?.website || '',
+    location: profile?.location || '',
+    contactEmail: profile?.contact_email || '',
+    contactPhone: profile?.contact_phone || '',
+    orgDescription: profile?.org_description || '',
+    interests: Array.isArray(profile?.interests) ? profile.interests.join(', ') : (profile?.interests || ''),
   });
+  const [prefs, setPrefs] = useState({
+    private_account: profile?.private_account === true || String(profile?.private_account) === 'true',
+    show_activity_status: profile?.show_activity_status === undefined ? true : profile?.show_activity_status === true || String(profile?.show_activity_status) === 'true',
+    allow_message_requests: profile?.allow_message_requests === undefined ? true : profile?.allow_message_requests === true || String(profile?.allow_message_requests) === 'true',
+    email_notifications: profile?.email_notifications === undefined ? true : profile?.email_notifications === true || String(profile?.email_notifications) === 'true',
+    push_notifications: profile?.push_notifications === undefined ? true : profile?.push_notifications === true || String(profile?.push_notifications) === 'true',
+  });
+  const [usernameSaving, setUsernameSaving] = useState(false);
+  const [usernameMsg, setUsernameMsg] = useState(null);
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(profile?.profile_pic || DEFAULT_AVATAR);
   const [coverPreview, setCoverPreview] = useState(profile?.cover_photo || '');
@@ -1427,7 +1446,14 @@ function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentTe
       if (fields.fullName) formData.append('fullName', fields.fullName);
       formData.append('phone', fields.phone || '');
       if (fields.email) formData.append('email', fields.email);
-      if (fields.biography !== undefined) formData.append('biography', fields.biography);
+      formData.append('biography', fields.biography || '');
+      formData.append('website', fields.website || '');
+      formData.append('location', fields.location || '');
+      formData.append('contactEmail', fields.contactEmail || '');
+      formData.append('contactPhone', fields.contactPhone || '');
+      formData.append('orgDescription', fields.orgDescription || '');
+      formData.append('interests', JSON.stringify((fields.interests || '').split(',').map(i => i.trim()).filter(Boolean)));
+      Object.entries(prefs).forEach(([key, value]) => formData.append(key, value ? 'true' : 'false'));
       if (photoFile) formData.append('profilePicture', photoFile);
       const res = await apiFetch(`/profile/${username}/update`, { method: 'POST', body: formData });
       const data = await res.json();
@@ -1440,6 +1466,52 @@ function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentTe
       setStatusMsg({ text: 'Profile updated!', ok: true });
     } catch (err) { setStatusMsg({ text: err.message, ok: false }); }
     finally { setSaving(false); }
+  }
+
+  async function handleUsernameChange() {
+    const next = (fields.username || '').trim().replace(/^@/, '');
+    if (!/^[A-Za-z0-9_]{3,30}$/.test(next)) {
+      setUsernameMsg({ text: 'Use 3–30 letters, numbers or underscores.', ok: false });
+      return;
+    }
+    if (next === username) {
+      setUsernameMsg({ text: 'That is already your username.', ok: false });
+      return;
+    }
+    setUsernameSaving(true);
+    setUsernameMsg(null);
+    try {
+      const res = await apiFetch(`/profile/${encodeURIComponent(username)}/change-username`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ newUsername: next }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to change username');
+
+      const applied = data.username || next;
+      localStorage.setItem('currentUser', applied);
+      try {
+        const saved = JSON.parse(localStorage.getItem('textmobSavedAccounts') || '[]');
+        if (Array.isArray(saved)) {
+          localStorage.setItem('textmobSavedAccounts', JSON.stringify(saved.map(account =>
+            account && String(account.username).toLowerCase() === String(username).toLowerCase()
+              ? { ...account, username: applied }
+              : account
+          )));
+        }
+        Object.keys(localStorage)
+          .filter(key => key.startsWith('tmob_cache_'))
+          .forEach(key => localStorage.removeItem(key));
+      } catch (_) { }
+      setProfile(prev => ({ ...prev, username: applied }));
+      setUsernameMsg({ text: `Username changed to @${applied}. Reloading…`, ok: true });
+      setTimeout(() => window.location.reload(), 900);
+    } catch (err) {
+      setUsernameMsg({ text: err.message, ok: false });
+    } finally {
+      setUsernameSaving(false);
+    }
   }
 
   async function handlePasswordChange(e) {
@@ -1576,23 +1648,52 @@ function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentTe
         <button onClick={() => setModeModalOpen(true)} className="h-9 px-4 rounded-lg bg-gray-100 text-xs font-medium text-gray-700 hover:bg-gray-200 transition-colors">Switch</button>
       </div>
 
+      {/* Username */}
+      <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-3">
+        <div>
+          <p className="text-sm font-medium text-gray-900">Username</p>
+          <p className="text-xs text-gray-400 mt-0.5">Your profile link stays the same; this changes your @handle.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">@</span>
+            <input
+              type="text"
+              value={fields.username}
+              onChange={e => setFields(prev => ({ ...prev, username: e.target.value.replace(/\s/g, '') }))}
+              className="w-full h-11 pl-7 pr-3 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-colors"
+              placeholder="username"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={handleUsernameChange}
+            disabled={usernameSaving || (fields.username || '').trim().replace(/^@/, '') === username}
+            className="h-11 px-4 rounded-lg bg-brand-600 text-white text-xs font-bold disabled:opacity-40 transition-colors hover:bg-brand-700"
+          >
+            {usernameSaving ? 'Saving…' : 'Change'}
+          </button>
+        </div>
+        <StatusMsg msg={usernameMsg} />
+      </div>
+
       {/* Profile form */}
       <form onSubmit={handleProfileUpdate} className="bg-white border border-gray-200 rounded-lg p-4 space-y-4">
         <p className="text-xs font-semibold text-gray-500">Personal details</p>
         <div>
-          <label className="text-xs font-medium text-gray-600 block mb-1">Full name</label>
-          <input type="text" placeholder="Your full name" value={fields.fullName} onChange={e => setFields(prev => ({ ...prev, fullName: e.target.value }))} className="w-full h-11 px-4 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-colors" />
+          <label className="text-xs font-medium text-gray-600 block mb-1">Display name</label>
+          <input type="text" placeholder="Your display name" value={fields.fullName} onChange={e => setFields(prev => ({ ...prev, fullName: e.target.value }))} className="w-full h-11 px-4 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-colors" />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="text-xs font-medium text-gray-600 block mb-1">Phone</label>
+            <label className="text-xs font-medium text-gray-600 block mb-1">Login phone</label>
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">{K.Phone}</span>
               <input type="tel" placeholder="+234..." value={fields.phone} onChange={e => setFields(prev => ({ ...prev, phone: e.target.value }))} className="w-full pl-9 pr-3 h-11 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-colors" />
             </div>
           </div>
           <div>
-            <label className="text-xs font-medium text-gray-600 block mb-1">Email</label>
+            <label className="text-xs font-medium text-gray-600 block mb-1">Login email</label>
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">{K.Mail}</span>
               <input type="email" placeholder="email@example.com" value={fields.email} onChange={e => setFields(prev => ({ ...prev, email: e.target.value }))} className="w-full pl-9 pr-3 h-11 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-colors" />
@@ -1603,11 +1704,71 @@ function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentTe
           <label className="text-xs font-medium text-gray-600 block mb-1">Bio</label>
           <textarea placeholder="Tell people about yourself…" rows={3} value={fields.biography} onChange={e => setFields(prev => ({ ...prev, biography: e.target.value }))} className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-colors resize-none leading-relaxed" />
         </div>
+
+        <p className="text-xs font-semibold text-gray-500 pt-1">Links & contact</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs font-medium text-gray-600 block mb-1">Website</label>
+            <input type="url" placeholder="https://example.com" value={fields.website} onChange={e => setFields(prev => ({ ...prev, website: e.target.value }))} className="w-full h-11 px-4 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-colors" />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-gray-600 block mb-1">Location <span className="text-gray-300">(optional)</span></label>
+            <input type="text" placeholder="City, Country" value={fields.location} onChange={e => setFields(prev => ({ ...prev, location: e.target.value }))} className="w-full h-11 px-4 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-colors" />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-gray-600 block mb-1">Public contact email</label>
+            <input type="email" placeholder="hello@example.com" value={fields.contactEmail} onChange={e => setFields(prev => ({ ...prev, contactEmail: e.target.value }))} className="w-full h-11 px-4 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-colors" />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-gray-600 block mb-1">Public contact phone</label>
+            <input type="tel" placeholder="+234..." value={fields.contactPhone} onChange={e => setFields(prev => ({ ...prev, contactPhone: e.target.value }))} className="w-full h-11 px-4 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-colors" />
+          </div>
+        </div>
+
+        <p className="text-xs font-semibold text-gray-500 pt-1">About you</p>
+        <div>
+          <label className="text-xs font-medium text-gray-600 block mb-1">Description</label>
+          <textarea placeholder="A longer description for your about section…" rows={3} value={fields.orgDescription} onChange={e => setFields(prev => ({ ...prev, orgDescription: e.target.value }))} className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-colors resize-none leading-relaxed" />
+        </div>
+        <div>
+          <label className="text-xs font-medium text-gray-600 block mb-1">Interests / categories</label>
+          <input type="text" placeholder="Technology, Design, Music" value={fields.interests} onChange={e => setFields(prev => ({ ...prev, interests: e.target.value }))} className="w-full h-11 px-4 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-colors" />
+          <p className="mt-1 text-[11px] text-gray-400">Separate with commas. These show as chips on your profile.</p>
+        </div>
+
         <StatusMsg msg={statusMsg} />
         <button type="submit" disabled={saving} className={cn('w-full h-11 rounded-lg text-white text-sm font-semibold disabled:opacity-50 transition-all', accent)}>
           {saving ? 'Saving...' : 'Save changes'}
         </button>
       </form>
+
+      {/* Privacy & notifications */}
+      <div className="bg-white border border-gray-200 rounded-lg p-4 space-y-4">
+        <div>
+          <p className="text-sm font-medium text-gray-900">Privacy & notifications</p>
+          <p className="text-xs text-gray-400 mt-0.5">Saved with your profile settings.</p>
+        </div>
+        {[
+          { key: 'private_account', title: 'Private account', desc: 'Only approved connections can see your posts.' },
+          { key: 'show_activity_status', title: 'Activity status', desc: 'Let connections see when you are active.' },
+          { key: 'allow_message_requests', title: 'Message requests', desc: 'Allow people you do not follow to request a chat.' },
+          { key: 'email_notifications', title: 'Email notifications', desc: 'Send important activity summaries by email.' },
+          { key: 'push_notifications', title: 'Push notifications', desc: 'Notify you about likes, comments and messages.' },
+        ].map(item => (
+          <div key={item.key} className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium text-gray-900">{item.title}</p>
+              <p className="text-xs text-gray-400 mt-0.5">{item.desc}</p>
+            </div>
+            <Toggle
+              checked={!!prefs[item.key]}
+              onChange={value => setPrefs(prev => ({ ...prev, [item.key]: value }))}
+              label={item.title}
+            />
+          </div>
+        ))}
+        <p className="text-[11px] text-gray-400">Tap Save changes above to persist these preferences.</p>
+      </div>
 
       {/* Password */}
       <div className="bg-white border border-gray-200 rounded-lg p-4 flex items-center justify-between gap-3">
@@ -1712,7 +1873,7 @@ function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentTe
 }
 
 // ─── 5. Posts ─────────────────────────────────────────────────────────────────
-function PostsTab({ posts, setPosts, username, setTab }) {
+function PostsTab({ posts, setPosts, username, setTab, profile, setProfile }) {
   const [editingPost, setEditingPost] = useState(null);
   const [editText, setEditText] = useState('');
   const [saving, setSaving] = useState(false);
@@ -1724,6 +1885,15 @@ function PostsTab({ posts, setPosts, username, setTab }) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('newest');
   const [view, setView] = useState('list');
+  const [viewersPost, setViewersPost] = useState(null);
+  const [viewers, setViewers] = useState([]);
+  const [viewersLoading, setViewersLoading] = useState(false);
+  const [pinnedId, setPinnedId] = useState(profile?.pinned_post_id || null);
+  const [pinSaving, setPinSaving] = useState(false);
+
+  useEffect(() => {
+    setPinnedId(profile?.pinned_post_id || null);
+  }, [profile?.pinned_post_id]);
   // Mirror the feed: hidden/moderated posts never surface in the manager either.
   const visible = posts.filter(p => p.type !== 'snap' && p.disabled_for_now !== true && p.disabled !== true);
   const likeCount = p => p.likes?.length || 0;
@@ -1787,13 +1957,50 @@ function PostsTab({ posts, setPosts, username, setTab }) {
       const d = await res.json();
       if (d.error) throw new Error(d.error);
       setBalance(prev => prev - cost);
-      const fresh = await apiFetch(`/get-user-posts?username=${encodeURIComponent(username)}`);
+      const fresh = await apiFetch(`/get-user-posts?username=${encodeURIComponent(username)}&viewer=${encodeURIComponent(username)}`);
       if (fresh.ok) setPosts(await fresh.json());
       setBoostingPost(null);
       setBoostAmount(1);
       alert(`Boosted! +${boostAmount} pts (cost: ${cost.toLocaleString()} mobcoins).`);
     } catch (err) { alert(err.message); }
     finally { setBoosting(false); }
+  }
+
+  async function openViewers(post) {
+    setViewersPost(post);
+    setViewers([]);
+    setViewersLoading(true);
+    try {
+      const res = await apiFetch(`/post-viewers?postId=${encodeURIComponent(post.id)}&username=${encodeURIComponent(username)}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load viewers');
+      setViewers(Array.isArray(data.viewers) ? data.viewers : []);
+    } catch (err) {
+      setViewers([]);
+    } finally {
+      setViewersLoading(false);
+    }
+  }
+
+  async function togglePin(post) {
+    if (pinSaving) return;
+    setPinSaving(true);
+    const next = pinnedId === post.id ? null : post.id;
+    try {
+      const res = await apiFetch('/pin-post', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, postId: next }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update pinned post');
+      setPinnedId(next);
+      setProfile(prev => ({ ...prev, pinned_post_id: next }));
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setPinSaving(false);
+    }
   }
 
   if (!visible.length) {
@@ -1859,10 +2066,14 @@ function PostsTab({ posts, setPosts, username, setTab }) {
         <div key={post.id} className="bg-white border border-gray-200 rounded-lg p-4 space-y-3">
           <div className="flex justify-between items-start">
             <div>
-              <p className="text-sm font-medium text-gray-900 capitalize">{post.type || 'Post'}</p>
+              <p className="flex items-center gap-1.5 text-sm font-medium text-gray-900 capitalize">
+                {post.type || 'Post'}
+                {pinnedId === post.id && <span className="rounded-full bg-brand-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-brand-600">Pinned</span>}
+              </p>
               <p className="text-xs text-gray-400 mt-0.5">{new Date(post.created_at).toLocaleDateString()} · {new Date(post.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
             </div>
             <div className="flex items-center gap-1.5">
+              <button onClick={() => togglePin(post)} disabled={pinSaving} title={pinnedId === post.id ? 'Unpin post' : 'Pin post'} className={cn('w-8 h-8 rounded-lg flex items-center justify-center transition-all disabled:opacity-40', pinnedId === post.id ? 'bg-brand-600 text-white' : 'text-gray-400 bg-gray-100 hover:bg-brand-600 hover:text-white')}>{K.Star}</button>
               <button onClick={() => window.Lexum ? window.Lexum.navigate(`/post/${post.id}`) : (window.location.href = `/post/${post.id}`)} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 bg-gray-100 hover:bg-brand-600 hover:text-white transition-all">{K.Link}</button>
               <button onClick={() => { setEditingPost(post); setEditText(post.text?.replace(/<[^>]*>/g, '') || ''); }} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 bg-gray-100 hover:bg-gray-700 hover:text-white transition-all">{K.Edit}</button>
               <button onClick={() => deletePost(post.id)} disabled={deletingId === post.id} className="w-8 h-8 rounded-lg flex items-center justify-center text-gray-400 bg-gray-100 hover:bg-red-600 hover:text-white transition-all disabled:opacity-40">{K.Trash}</button>
@@ -1884,9 +2095,12 @@ function PostsTab({ posts, setPosts, username, setTab }) {
           <div className="flex items-center gap-4 text-xs text-gray-400">
             <span className="flex items-center gap-1"><span className="text-red-500">{K.Heart}</span>{post.likes?.length || 0} likes</span>
             <span className="flex items-center gap-1"><span className="text-brand-500">{K.Chat}</span>{post.comments?.length || 0} comments</span>
-            <span className="flex items-center gap-1"><span className="text-gray-500">
-              <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-none stroke-current inline" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" /><circle cx="12" cy="12" r="3" /></svg>
-            </span>{post.view_count ?? (Array.isArray(post.views) ? post.views.length : 0)} views</span>
+            <button type="button" onClick={() => openViewers(post)} className="flex items-center gap-1 rounded-full px-1.5 py-0.5 -mx-1.5 transition-colors hover:bg-gray-100 hover:text-brand-600">
+              <span className="text-gray-500">
+                <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-none stroke-current inline" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" /><circle cx="12" cy="12" r="3" /></svg>
+              </span>
+              {post.view_count ?? (Array.isArray(post.views) ? post.views.length : 0)} views
+            </button>
             {post.type === 'poll' && <span className="bg-brand-100 text-brand-700 text-[10px] font-medium px-2 py-0.5 rounded-full">Poll</span>}
           </div>
 
@@ -1965,6 +2179,48 @@ function PostsTab({ posts, setPosts, username, setTab }) {
                 </button>
               </div>
             </>
+          )}
+        </div>
+      </BottomSheet>
+
+      <BottomSheet open={!!viewersPost} onClose={() => setViewersPost(null)} title={`Viewers${viewers.length ? ` · ${viewers.length}` : ''}`} wide>
+        <div className="px-5 py-4 pb-10">
+          {viewersLoading ? (
+            <div className="space-y-3">
+              {[0, 1, 2, 3].map(i => (
+                <div key={i} className="flex items-center gap-3 animate-pulse">
+                  <div className="w-10 h-10 rounded-full bg-gray-100" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3 w-1/3 rounded-full bg-gray-100" />
+                    <div className="h-2.5 w-1/4 rounded-full bg-gray-100" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : viewers.length === 0 ? (
+            <div className="py-12 text-center">
+              <p className="text-sm font-semibold text-gray-600">No viewers yet</p>
+              <p className="mt-1 text-xs text-gray-400">Views show up as people see this post.</p>
+            </div>
+          ) : (
+            <div className="-mx-5 divide-y divide-gray-100">
+              {viewers.map(viewer => (
+                <a
+                  key={viewer.username}
+                  href={`/@${encodeURIComponent(viewer.username)}`}
+                  data-lexum={true}
+                  onClick={() => setViewersPost(null)}
+                  className="flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-gray-50"
+                >
+                  <img src={viewer.profile_pic || DEFAULT_AVATAR} alt="" className="w-10 h-10 rounded-full object-cover border border-gray-200" loading="lazy" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-gray-900">{viewer.fullname || viewer.username}</p>
+                    <p className="truncate text-xs text-gray-400">@{viewer.username}</p>
+                  </div>
+                  {viewer.viewed_at && <span className="flex-shrink-0 text-[10px] text-gray-400">{new Date(viewer.viewed_at).toLocaleDateString()}</span>}
+                </a>
+              ))}
+            </div>
           )}
         </div>
       </BottomSheet>
@@ -2658,6 +2914,82 @@ function ToggleBtn({ active, label, onClick, accent }) {
 }
 
 // ─── 10. Log Out / Danger ─────────────────────────────────────────────────────
+function ReportBugTab({ username }) {
+  const [kind, setKind] = useState('Bug');
+  const [message, setMessage] = useState('');
+  const [status, setStatus] = useState('');
+  const [sending, setSending] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    if (!message.trim()) { setStatus('Tell us what happened first.'); return; }
+    setSending(true);
+    setStatus('');
+    try {
+      await reportContent({
+        reporter: username || 'unknown',
+        target: 'textmob-app',
+        type: 'bug',
+        reason: kind,
+        details: message.trim(),
+      });
+      setMessage('');
+      setStatus('Report sent. Thanks for helping improve Textmob.');
+    } catch (err) {
+      setStatus(err.message || 'Could not send the report.');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="max-w-xl space-y-3">
+      <h2 className="text-xl font-bold text-gray-900">Report a bug</h2>
+      <p className="text-sm text-gray-500">
+        Found something broken? Describe it below. Your report goes straight to the Textmob team.
+      </p>
+      <form onSubmit={submit} className="space-y-3 rounded-lg border border-gray-200 bg-white p-4">
+        <label className="block">
+          <span className="text-xs font-bold uppercase tracking-wide text-gray-500">Type</span>
+          <select
+            value={kind}
+            onChange={e => setKind(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500"
+          >
+            <option>Bug</option>
+            <option>Crash</option>
+            <option>Performance</option>
+            <option>Visual issue</option>
+            <option>Something else</option>
+          </select>
+        </label>
+        <label className="block">
+          <span className="text-xs font-bold uppercase tracking-wide text-gray-500">What happened?</span>
+          <textarea
+            value={message}
+            onChange={e => setMessage(e.target.value)}
+            rows={6}
+            maxLength={1000}
+            placeholder="What did you do, what did you expect, and what happened instead?"
+            className="mt-1 w-full resize-none rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500"
+          />
+          <span className="mt-1 block text-right text-[11px] text-gray-400">{message.length}/1000</span>
+        </label>
+        <div className="flex items-center gap-3">
+          <button
+            type="submit"
+            disabled={sending}
+            className="h-9 rounded-lg bg-brand-600 px-5 text-sm font-bold text-white transition-colors hover:bg-brand-700 disabled:cursor-wait disabled:opacity-60"
+          >
+            {sending ? 'Sending…' : 'Send report'}
+          </button>
+          {status && <span className="text-xs text-gray-500">{status}</span>}
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function DangerTab() {
   function handleLogout() {
     if (!confirm('Are you sure you want to log out?')) return;

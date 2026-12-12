@@ -158,9 +158,13 @@ export default function MentionAutocomplete({ text, cursorPosition, onChangeText
     const suffix = text.slice(end);
     const after = suffix.charAt(0) === ' ' ? suffix.slice(1) : suffix;
     const label = s.type === 'user'
-      ? `@${s.username}`
+      ? '@' + String(s.username || '').replace(/^@+/, '')
       : '#' + s.label.replace(/^#+/, '');
-    const newText = before + label + ' ' + after;
+    // Never leave a duplicate trigger before the inserted token.
+    const safeBefore = before.endsWith(trigger.type)
+      ? before.replace(trigger.type === '#' ? /#+$/ : /@+$/, '')
+      : before;
+    const newText = safeBefore + label + ' ' + after;
     // Keep the picker closed until the user types again.
     lastInsertRef.current = newText;
     onChangeText(newText);

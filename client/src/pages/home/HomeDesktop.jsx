@@ -9,6 +9,8 @@ import { apiFetch } from '../../config/api';
 import { cn } from '../../utils/classNames';
 
 export default function HomeDesktop({ initialView, startSnapId = null }) {
+  // /snap/:id links: land on the Snaps view and start on that snap
+  if (typeof window !== 'undefined' && /^\/snap\//.test(window.location.pathname)) initialView = 'snaps';
   const [activeView, setActiveView] = useState(() => {
     if (initialView === 'snaps' || initialView === 'posts') return initialView;
     try {

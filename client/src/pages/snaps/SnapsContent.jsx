@@ -7,6 +7,7 @@ import { cn } from '../../utils/classNames';
 import Lexum from '../../router/LexumRouter';
 import { openShare } from '../../components/ui/ShareModal';
 import { VerifiedBadge } from '../../components/ui/VerifiedBadge';
+import LinkPreviewCard from '../../components/ui/LinkPreviewCard';
 import FollowButton from '../../components/ui/FollowButton';
 import { recognizeSnapMusic } from '../../utils/musicRecognizer';
 import RichText from '../../components/ui/RichText';
@@ -16,6 +17,7 @@ import { makeStickerText, parseStickerText } from '../../utils/stickerUtils';
 import { replaceTokenAt } from '../../utils/autocomplete';
 import { useSnapUpload } from '../../utils/SnapUploadContext';
 import { CATEGORIES } from '../../data/categories';
+import { markSnapViewed } from '../../components/ui/SnapSuggestionsStrip';
 
 // Time formatter function fi
 function fi(e) {
@@ -319,8 +321,40 @@ function NewSnapModal({ isOpen, onClose, username, onPosted }) {
  let [dragActive, setDragActive] = useState(false);
  let [selectedCategory, setSelectedCategory] = useState('');
  let [step, setStep] = useState(1);
+ let [linkPreview, setLinkPreview] = useState(null);
+ let [linkPreviewLoading, setLinkPreviewLoading] = useState(false);
+ let [dismissedLink, setDismissedLink] = useState('');
  let fileInputRef = useRef(null);
  let captionRef = useRef(null);
+
+ useEffect(() => {
+ const match = String(caption || '').match(/(?:https?:\/\/|www\.)[^\s<>"']+/i);
+ if (!match) {
+ setLinkPreview(null);
+ setLinkPreviewLoading(false);
+ return undefined;
+ }
+ let url = match[0].replace(/[),.!?]+$/, '');
+ if (/^www\./i.test(url)) url = `https://${url}`;
+ if (dismissedLink && url === dismissedLink) {
+ setLinkPreview(null);
+ setLinkPreviewLoading(false);
+ return undefined;
+ }
+ let active = true;
+ setLinkPreviewLoading(true);
+ const timer = setTimeout(() => {
+ apiFetch(`/url-preview?url=${encodeURIComponent(url)}`)
+ .then(res => (res.ok && res.status !== 204 ? res.json() : null))
+ .then(data => { if (active && data && data.url) setLinkPreview(data); })
+ .catch(() => {})
+ .finally(() => { if (active) setLinkPreviewLoading(false); });
+ }, 450);
+ return () => {
+ active = false;
+ clearTimeout(timer);
+ };
+ }, [caption, dismissedLink]);
 
  // Check if there's an ongoing upload
  const currentUpload = useMemo(() => {
@@ -608,6 +642,16 @@ function NewSnapModal({ isOpen, onClose, username, onPosted }) {
  <SuggestionsDropdown items={suggestions} onSelect={handleSelectSuggestion} activeIndex={activeIndex} />
  <p className="text-right text-[11px] text-gray-400 mt-1">{caption.length}/280</p>
  </div>
+ <LinkPreviewCard
+ preview={linkPreview}
+ loading={linkPreviewLoading && !linkPreview}
+ onRemove={() => {
+ const match = String(caption || '').match(/(?:https?:\/\/|www\.)[^\s<>"']+/i);
+ const url = match ? match[0].replace(/[),.!?]+$/, '').replace(/^www\./i, 'https://www.') : '';
+ setDismissedLink(url);
+ setLinkPreview(null);
+ }}
+ />
  <button
  onClick={() => setStep(3)}
  className="w-full py-3 rounded-lg text-sm font-black text-white bg-brand-600 hover:bg-brand-700 active:scale-[0.98] transition-all"
@@ -1148,6 +1192,11 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
     if (isActive && username && currentSnap?.id) {
       if (window.socket) window.socket.emit('post_view', { postId: currentSnap.id, username });
     }
+  }, [isActive, currentSnap?.id, username]);
+
+  // Record the snap as watched so the home feed strip shows "Viewed".
+  useEffect(() => {
+    if (isActive && username && currentSnap?.id) markSnapViewed(currentSnap.id);
   }, [isActive, currentSnap?.id, username]);
 
   useEffect(() => {
@@ -2174,10 +2223,6 @@ function SnapsCarousel({ snaps: initialSnaps, startIndex = 0, onClose, username,
   <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
   <svg viewBox="0 0 24 24" style={{ width: 11, height: 11, fill: '#fff' }}><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" /></svg>
   <span style={{ color: '#fff', fontSize: 10, fontWeight: 700 }}>{(snap.likes || []).length}</span>
-  </div>
-  <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-  <svg viewBox="0 0 24 24" style={{ width: 11, height: 11, fill: 'none', stroke: '#fff', strokeWidth: 2 }}><path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" /><circle cx="12" cy="12" r="3" /></svg>
-  <span style={{ color: '#fff', fontSize: 10, fontWeight: 700 }}>{(() => { const v = Array.isArray(snap.views) ? snap.views.length : 0; return v; })()}</span>
   </div>
   <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
   <svg viewBox="0 0 24 24" style={{ width: 11, height: 11, fill: '#fff' }}><path d="M20.25 8.511c.884.284 1.5 1.128 1.5 2.097v4.286c0 1.136-.847 2.1-1.98 2.193-.34.027-.68.052-1.02.072v3.091l-3-3c-1.354 0-2.694-.055-4.02-.163a2.115 2.115 0 01-.825-.242m9.345-8.334a2.126 2.126 0 00-.476-.095 48.64 48.64 0 00-8.048 0c-1.131.094-1.976 1.057-1.976 2.192v4.286c0 .837.46 1.58 1.155 1.951m9.345-8.334V6.637c0-1.621-1.152-3.026-2.76-3.235A48.455 48.455 0 0011.25 3c-2.115 0-4.198.137-6.24.402-1.608.209-2.76 1.614-2.76 3.235v6.226c0 1.621 1.152 3.026 2.76 3.235.577.075 1.157.14 1.74.194V21l4.155-4.155" /></svg>

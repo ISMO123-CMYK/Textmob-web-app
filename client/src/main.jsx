@@ -32,6 +32,8 @@ const WalletMobile = React.lazy(() => import('./pages/wallet/WalletMobile'));
 const WalletDesktop = React.lazy(() => import('./pages/wallet/WalletDesktop'));
 const SnapsMobile = React.lazy(() => import('./pages/snaps/SnapsMobile'));
 const SnapsDesktop = React.lazy(() => import('./pages/snaps/SnapsDesktop'));
+const SnapSingleMobile = React.lazy(() => import('./pages/snaps/SnapSingleMobile'));
+const SnapSingleDesktop = React.lazy(() => import('./pages/snaps/SnapSingleDesktop'));
 const TopSearchMobile = React.lazy(() => import('./pages/search/TopSearchMobile'));
 const TopSearchDesktop = React.lazy(() => import('./pages/search/TopSearchDesktop'));
 const HallOfFameMobile = React.lazy(() => import('./pages/halloffame/HallOfFameMobile'));
@@ -75,6 +77,7 @@ Lexum.init({
     { path: '/wallet', responsive: { mobile: WalletMobile, desktop: WalletDesktop } },
     { path: '/snaps', responsive: { mobile: SnapsMobile, desktop: SnapsDesktop } },
     { path: '/snaps/:id', responsive: { mobile: SnapsMobile, desktop: SnapsDesktop } },
+    { path: '/snap/:id', responsive: { mobile: SnapSingleMobile, desktop: SnapSingleDesktop } },
     { path: '/topsearch', responsive: { mobile: TopSearchMobile, desktop: TopSearchDesktop } },
     { path: '/halloffame', responsive: { mobile: HallOfFameMobile, desktop: HallOfFameDesktop } },
     { path: '/tag/:hashtag', responsive: { mobile: HashtagMobile, desktop: HashtagDesktop } },

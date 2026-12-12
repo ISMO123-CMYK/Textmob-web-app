@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { renderMarkdown } from '../../../../utils/md';
+import LinkPreviewCard from '../../../../components/ui/LinkPreviewCard';
 
-export default function PreviewStep({ text, media, feeling, categories, onBack, onCategories, onPublish, submitting, canPublish }) {
+export default function PreviewStep({ text, media, feeling, categories, onBack, onCategories, onPublish, submitting, canPublish, linkPreview }) {
   const content = useMemo(() => {
     if (!text.trim()) return null;
     return { __html: renderMarkdown(text) };
@@ -26,6 +27,7 @@ export default function PreviewStep({ text, media, feeling, categories, onBack, 
             ))}
           </div>
         )}
+        {linkPreview && <LinkPreviewCard preview={linkPreview} className="mt-3" />}
       </div>
 
       <div className="flex flex-wrap gap-2">

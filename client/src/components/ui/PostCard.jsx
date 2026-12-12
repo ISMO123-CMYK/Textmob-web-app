@@ -1,8 +1,10 @@
 import { DEFAULT_AVATAR } from '../../utils/defaultAvatar.js';
 import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
+import { createPortal } from 'react-dom';
 import { apiFetch } from '../../config/api';
 import { sharePostToLouda } from '../../bridge/connector.js';
 import { openShare } from './ShareModal';
+import { reportContent } from '../../utils/reportContent.js';
 import { cn } from '../../utils/classNames';
 import useProfileCache from '../../utils/useProfileCache';
 import timeAgo from '../../utils/timeAgo';
@@ -17,20 +19,12 @@ import { replaceTokenAt } from '../../utils/autocomplete';
 // NB: lucide-react also exports an `Image` icon - importing it here would
 // shadow the DOM `Image` constructor and break `loadImage()` below
 // ("Image is not a constructor" on Download image).
-import { Heart, MessageCircle, Repeat2, Gift, SmilePlus, Eye, Bookmark, Link, Share2, ThumbsDown, EyeOff, Flag, Ban, Sticker } from 'lucide-react';
+import { Heart, MessageCircle, Repeat2, Gift, SmilePlus, Bookmark, Link, Share2, ThumbsDown, EyeOff, Flag, Ban, Sticker, X, Trash2 } from 'lucide-react';
 
 /* ─── constants ─── */
 const DEFAULT_PIC = DEFAULT_AVATAR;
 const U = { navigate: path => window.Lexum ? window.Lexum.navigate(path) : (window.location.hash = path) };
 const isVideo = e => /\.(mp4|webm|ogg)$/i.test(String(e || ''));
-
-// View count formatting: 999, 1.2K, 1.5M
-const fmtViews = (v) => {
-  v = Number(v) || 0;
-  if (v >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
-  if (v >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
-  return String(v);
-};
 
 // Saved-posts helpers (shared key with SavedPostsFeed + mobile app)
 const SAVED_POSTS_KEY = 'textmob_saved_posts';
@@ -142,15 +136,30 @@ function DotsIcon() {
 }
 
 /* ─── Un – post options menu ─── */
-function PostMenu({ post, open, setOpen, navigate, onNegativeSignal, onGift, onDownloadImage }) {
+function PostMenu({ post, authorProfile, open, setOpen, navigate, onNegativeSignal, onGift, onDownloadImage }) {
   useEffect(() => {
     if (!open) return;
     const style = document.createElement('style');
-    style.textContent = `@keyframes sheetSlideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }`;
+    style.textContent = [
+      '@keyframes tmPostMenuBackdropIn { from { opacity: 0; } to { opacity: 1; } }',
+      '@keyframes tmPostMenuSheetUp { from { transform: translateY(100%); } to { transform: translateY(0); } }',
+      '@keyframes tmPostMenuModalIn { from { transform: translateY(12px) scale(.97); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }',
+    ].join('\n');
     document.head.appendChild(style);
-    return () => document.head.removeChild(style);
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.head.removeChild(style);
+      window.removeEventListener('keydown', onKey);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
  const isOwnPost = post.username === localStorage.currentUser;
+ const menuUser = String(localStorage.currentUser || '').toLowerCase();
+ const canDeletePost = !!menuUser && (
+   menuUser === String(post.username || '').toLowerCase() ||
+   ['ibg', 'textmobofficial', 'ismailg'].includes(menuUser)
+ );
  const [isSaved, setIsSaved] = useState(() => readIsSaved(post.id));
 
  // Stay in sync with the action-bar bookmark button (shared event)
@@ -184,121 +193,141 @@ function PostMenu({ post, open, setOpen, navigate, onNegativeSignal, onGift, onD
  { label: 'Block', icon: 'M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636', block: true },
  ]),
  { type: 'divider' },
- { label: 'Report', icon: 'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z', danger: true }
+ { label: 'Report', icon: 'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z', danger: true, onClick: 'report' },
+ ...(canDeletePost ? [
+ { type: 'divider' },
+ { label: 'Delete post', icon: 'trash', danger: true, onClick: 'delete' },
+ ] : []),
  ];
 
+  const handleItem = (item) => {
+    if (item.onClick === 'gift') { onGift?.(); setOpen(false); return; }
+    if (item.onClick === 'download') { onDownloadImage?.(); setOpen(false); return; }
+    if (item.onClick === 'report') {
+      setOpen(false);
+      const reporter = localStorage.currentUser;
+      if (!reporter) { window.showAuthPrompt?.('Log in to report a post'); return; }
+      if (!confirm(`Report this post by @${post.username}?`)) return;
+      const details = window.prompt('What is wrong with this post? (optional)') || '';
+      reportContent({ reporter, target: String(post.id), type: 'post', reason: 'user_report', details: `Post by @${post.username}. ${details}` })
+        .then(() => alert('Report sent. Thanks for helping keep Textmob safe.'))
+        .catch(err => alert(err.message || 'Could not send report'));
+      return;
+    }
+    if (item.onClick === 'delete') {
+      if (!confirm('Delete this post permanently?')) { setOpen(false); return; }
+      setOpen(false);
+      apiFetch(`/delete-post?postId=${encodeURIComponent(post.id)}`, { method: 'DELETE' })
+        .then(async res => {
+          if (!res.ok) {
+            const d = await res.json().catch(() => ({}));
+            throw new Error(d.error || 'Failed to delete post');
+          }
+          window.dispatchEvent(new CustomEvent('post-deleted', { detail: { id: post.id } }));
+        })
+        .catch(err => alert(err.message || 'Failed to delete post'));
+      return;
+    }
+    if (item.onClick) { item.onClick(); }
+    else if (item.label === 'Copy link') {
+      navigator.clipboard.writeText(`https://textmob.web.app/post/${post.id}`);
+    } else if (item.signal && onNegativeSignal) {
+      onNegativeSignal(post.id, item.signal, post.type || 'post');
+    } else if (item.block && localStorage.currentUser) {
+      if (post.username === localStorage.currentUser) return;
+      if (!confirm(`Block @${post.username}? You won't see their posts anymore.`)) return;
+      try { let key = 'textmobBlockedUsers'; let arr = JSON.parse(localStorage.getItem(key) || '[]'); if (!arr.includes(post.username)) arr.push(post.username); localStorage.setItem(key, JSON.stringify(arr)); } catch {}
+      window.dispatchEvent(new CustomEvent('user-blocked', { detail: { username: post.username } }));
+    }
+    setOpen(false);
+  };
+
+  const renderItem = (item, sheet, index) => {
+    if (item.type === 'divider') {
+      return <div key={`divider-${index}`} className="border-t border-gray-100 my-1.5 mx-4" />;
+    }
+    const iconClass = sheet ? 'w-5 h-5' : 'w-[18px] h-[18px]';
+    return (
+      <button
+        onClick={() => handleItem(item)}
+        className={cn(
+          'flex items-center gap-3.5 w-full text-left transition active:bg-gray-50',
+          sheet ? 'px-5 py-3.5 text-[15px]' : 'px-5 py-3 text-sm hover:bg-gray-50',
+          item.danger ? 'text-red-500' : item.signal ? 'text-gray-500' : 'text-gray-700'
+        )}
+        key={item.label || `item-${index}`}
+      >
+        <div className={cn('flex-shrink-0 flex items-center justify-center', sheet ? 'w-5 h-5' : 'w-[18px] h-[18px]')}>
+          {item.label === 'Save post' && <Bookmark className={cn(iconClass, isSaved ? 'fill-current' : 'stroke-current')} strokeWidth={isSaved ? 0 : 2} />}
+          {item.label === 'Unsave post' && <Bookmark className={cn(iconClass, 'fill-current')} strokeWidth={0} />}
+          {item.label === 'Copy link' && <Link className={cn(iconClass, 'stroke-current')} strokeWidth={2} />}
+          {item.label === 'Share' && <Share2 className={cn(iconClass, 'stroke-current')} strokeWidth={2} />}
+          {item.label === 'Share to Messages' && <MessageCircle className={cn(iconClass, 'stroke-current')} strokeWidth={2} />}
+          {item.label === 'Not interested' && <ThumbsDown className={cn(iconClass, 'stroke-current')} strokeWidth={2} />}
+          {item.label === 'Hide' && <EyeOff className={cn(iconClass, 'stroke-current')} strokeWidth={2} />}
+          {item.label === 'Report' && <Flag className={cn(iconClass, 'stroke-current')} strokeWidth={2} />}
+          {item.label === 'Block' && <Ban className={cn(iconClass, 'stroke-current')} strokeWidth={2} />}
+          {item.icon === 'gift' && <Gift className={cn(iconClass, 'stroke-current')} strokeWidth={2} />}
+          {item.icon === 'download' && <svg viewBox="0 0 24 24" className={cn(iconClass, 'fill-none stroke-current')} strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>}
+          {item.icon === 'trash' && <Trash2 className={cn(iconClass, 'stroke-current')} strokeWidth={2} />}
+        </div>
+        <span className="font-semibold">{item.label}</span>
+      </button>
+    );
+  };
+
+  const header = (
+    <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3 border-b border-gray-100">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <img src={authorProfile?.profile_pic || post.profile_pic || DEFAULT_PIC} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" />
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-gray-900 truncate">@{post.username}</p>
+          <p className="text-[11px] text-gray-500 truncate">Post options</p>
+        </div>
+      </div>
+      <button onClick={() => setOpen(false)} className="p-1.5 rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition shrink-0" aria-label="Close menu">
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  );
+
   return (
- <div className="relative flex-shrink-0">
- <FollowButtonInline targetUsername={post.username} currentUsername={localStorage.currentUser} onUpdate={() => { }} />
- <button onClick={() => setOpen(!open)} className="tm-ripple p-2 -mr-2 rounded-full hover:bg-gray-100 transition text-gray-400 " aria-label="Post options">
- <DotsIcon />
- </button>
- {/* Mobile: bottom sheet */}
- {open && (
-   <div className="md:hidden fixed inset-0 z-50 flex items-end" onClick={() => setOpen(false)}>
-     <div className="absolute inset-0 bg-black/40" />
-     <div className="relative w-full bg-white rounded-t-lg shadow-2xl pb-safe" style={{ animation: 'sheetSlideUp 0.25s ease-out' }} onClick={e => e.stopPropagation()}>
-       <div className="w-10 h-1 rounded-full bg-gray-300 mx-auto mt-3" />
-       <div className="py-2">
-       {menuItems.map((item) => {
-         if (item.type === 'divider') {
-           return <div key={Math.random()} className="border-t border-gray-100 my-1 mx-4" />;
-         }
-         return (
-           <button
-             onClick={() => {
-               if (item.onClick === 'gift') { onGift?.(); setOpen(false); return; }
-               if (item.onClick === 'download') { onDownloadImage?.(); setOpen(false); return; }
-               if (item.onClick) { item.onClick(); }
-               else if (item.label === 'Copy link') {
-                 navigator.clipboard.writeText(`https://textmob.web.app/post/${post.id}`);
-               } else if (item.signal && onNegativeSignal) {
-                 onNegativeSignal(post.id, item.signal, post.type || 'post');
-               } else if (item.block && localStorage.currentUser) {
-                 if (post.username === localStorage.currentUser) return;
-                 if (!confirm(`Block @${post.username}? You won't see their posts anymore.`)) return;
-                 try { let key = 'textmobBlockedUsers'; let arr = JSON.parse(localStorage.getItem(key) || '[]'); if (!arr.includes(post.username)) arr.push(post.username); localStorage.setItem(key, JSON.stringify(arr)); } catch {}
-                 window.dispatchEvent(new CustomEvent('user-blocked', { detail: { username: post.username } }));
-               }
-               setOpen(false);
-             }}
-             className={cn('flex items-center gap-3 w-full text-left px-5 py-3.5 text-[15px] transition', item.danger ? 'text-red-500' : item.signal ? 'text-gray-500' : 'text-gray-700')}
-             key={item.label}
-           >
-             {item.icon && (
-               <div className="w-5 h-5 flex-shrink-0">
-                 {item.label === 'Save post' && <Bookmark className={cn("w-5 h-5", isSaved ? "fill-current" : "stroke-current")} strokeWidth={isSaved ? 0 : 2} />}
-                 {item.label === 'Unsave post' && <Bookmark className="w-5 h-5 fill-current" strokeWidth={0} />}
-                 {item.label === 'Copy link' && <Link className="w-5 h-5 stroke-current" strokeWidth={2} />}
-                  {item.label === 'Share' && <Share2 className="w-5 h-5 stroke-current" strokeWidth={2} />}
-                  {item.label === 'Share to Messages' && <MessageCircle className="w-5 h-5 stroke-current" strokeWidth={2} />}
-                 {item.label === 'Not interested' && <ThumbsDown className="w-5 h-5 stroke-current" strokeWidth={2} />}
-                 {item.label === 'Hide' && <EyeOff className="w-5 h-5 stroke-current" strokeWidth={2} />}
-                 {item.label === 'Report' && <Flag className="w-5 h-5 stroke-current" strokeWidth={2} />}
-                 {item.label === 'Block' && <Ban className="w-5 h-5 stroke-current" strokeWidth={2} />}
-                 {item.icon === 'gift' && <Gift className="w-5 h-5 stroke-current" strokeWidth={2} />}
-                 {item.icon === 'download' && <svg viewBox="0 0 24 24" className="w-5 h-5 fill-none stroke-current" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>}
-               </div>
-             )}
-             {item.label}
-           </button>
-         );
-       })}
-       </div>
-     </div>
-   </div>
- )}
- {/* Desktop: wider dropdown */}
- {open && (
-   <div className="hidden md:block absolute top-8 right-0 bg-white border border-gray-100 rounded-lg shadow-xl overflow-hidden z-30 w-72" onMouseLeave={() => setOpen(false)}>
-   {menuItems.map((item) => {
-     if (item.type === 'divider') {
-       return <div key={Math.random()} className="border-t border-gray-100 my-1" />;
-     }
-     return (
-       <button
-         onClick={() => {
-           if (item.onClick === 'gift') { onGift?.(); setOpen(false); return; }
-           if (item.onClick === 'download') { onDownloadImage?.(); setOpen(false); return; }
-           if (item.onClick) { item.onClick(); }
-           else if (item.label === 'Copy link') {
-             navigator.clipboard.writeText(`https://textmob.web.app/post/${post.id}`);
-           } else if (item.signal && onNegativeSignal) {
-             onNegativeSignal(post.id, item.signal, post.type || 'post');
-           } else if (item.block && localStorage.currentUser) {
-             if (post.username === localStorage.currentUser) return;
-             if (!confirm(`Block @${post.username}? You won't see their posts anymore.`)) return;
-             try { let key = 'textmobBlockedUsers'; let arr = JSON.parse(localStorage.getItem(key) || '[]'); if (!arr.includes(post.username)) arr.push(post.username); localStorage.setItem(key, JSON.stringify(arr)); } catch {}
-             window.dispatchEvent(new CustomEvent('user-blocked', { detail: { username: post.username } }));
-           }
-           setOpen(false);
-         }}
-         className={cn('flex items-center gap-3 w-full text-left px-4 py-3 text-sm hover:bg-gray-50 transition', item.danger ? 'text-red-500' : item.signal ? 'text-gray-500' : 'text-gray-700')}
-         key={item.label}
-       >
-         {item.icon && (
-           <div className="w-4 h-4 flex-shrink-0">
-             {item.label === 'Save post' && <Bookmark className={cn("w-4 h-4", isSaved ? "fill-current" : "stroke-current")} strokeWidth={isSaved ? 0 : 2} />}
-             {item.label === 'Unsave post' && <Bookmark className="w-4 h-4 fill-current" strokeWidth={0} />}
-             {item.label === 'Copy link' && <Link className="w-4 h-4 stroke-current" strokeWidth={2} />}
-              {item.label === 'Share' && <Share2 className="w-4 h-4 stroke-current" strokeWidth={2} />}
-              {item.label === 'Share to Messages' && <MessageCircle className="w-4 h-4 stroke-current" strokeWidth={2} />}
-             {item.label === 'Not interested' && <ThumbsDown className="w-4 h-4 stroke-current" strokeWidth={2} />}
-             {item.label === 'Hide' && <EyeOff className="w-4 h-4 stroke-current" strokeWidth={2} />}
-             {item.label === 'Report' && <Flag className="w-4 h-4 stroke-current" strokeWidth={2} />}
-             {item.label === 'Block' && <Ban className="w-4 h-4 stroke-current" strokeWidth={2} />}
-             {item.icon === 'gift' && <Gift className="w-4 h-4 stroke-current" strokeWidth={2} />}
-             {item.icon === 'download' && <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2"><path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>}
-           </div>
-         )}
-         {item.label}
-       </button>
-     );
-   })}
-   </div>
- )}
- </div>
- );
+    <div className="relative flex-shrink-0">
+      <FollowButtonInline targetUsername={post.username} currentUsername={localStorage.currentUser} onUpdate={() => { }} />
+      <button onClick={() => setOpen(!open)} className="tm-ripple p-2 -mr-2 rounded-full hover:bg-gray-100 transition text-gray-400 " aria-label="Post options">
+        <DotsIcon />
+      </button>
+      {open && createPortal(
+        <div className="fixed inset-0 z-[90]" role="dialog" aria-modal="true" aria-label="Post options">
+          <div className="absolute inset-0 bg-black/55 backdrop-blur-sm" style={{ animation: 'tmPostMenuBackdropIn .18s ease-out' }} onClick={() => setOpen(false)} />
+
+          {/* Mobile: bottom sheet */}
+          <div
+            className="md:hidden absolute inset-x-0 bottom-0 bg-white rounded-t-3xl overflow-hidden shadow-2xl"
+            style={{ animation: 'tmPostMenuSheetUp .28s cubic-bezier(.22,.68,0,1)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-10 h-1 rounded-full bg-gray-300 mx-auto mt-3" />
+            {header}
+            <div className="py-2 pb-safe">{menuItems.map((item, index) => renderItem(item, true, index))}</div>
+          </div>
+
+          {/* Desktop: centered modal */}
+          <div className="hidden md:flex absolute inset-0 items-center justify-center p-4" onClick={() => setOpen(false)}>
+            <div
+              className="w-[380px] max-w-full bg-white rounded-2xl overflow-hidden shadow-2xl"
+              style={{ animation: 'tmPostMenuModalIn .2s cubic-bezier(.22,.68,0,1)' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {header}
+              <div className="py-1.5">{menuItems.map((item, index) => renderItem(item, false, index))}</div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+    </div>
+  );
 }
 
 /* ─── FollowButton inline (mini version for PostCard) ─── */
@@ -414,7 +443,7 @@ function PostHeader({ post, authorProfile, groupProfiles, menuOpen, setMenuOpen,
  </div>
  </div>
  </div>
- <PostMenu post={post} open={menuOpen} setOpen={setMenuOpen} navigate={navigate} onNegativeSignal={onNegativeSignal} onGift={onGift} onDownloadImage={onDownloadImage} />
+ <PostMenu post={post} authorProfile={authorProfile} open={menuOpen} setOpen={setMenuOpen} navigate={navigate} onNegativeSignal={onNegativeSignal} onGift={onGift} onDownloadImage={onDownloadImage} />
  </div>
  );
 
@@ -632,7 +661,6 @@ function ActionButtons({ post, currentUser, handleLike, handleComment, showComme
   }, [post.id]);
   const liked = (post.likes || []).includes(currentUser);
   const inputRef = useRef(null);
-  const viewCount = post.view_count ?? (Array.isArray(post.views) ? post.views.length : 0);
   const { suggestions, setSuggestions, activeIndex, setActiveIndex, queryInfo, setQueryInfo } = useMentions(text, inputRef);
   const abGuest = !localStorage.currentUser;
   const abNavigate = (path, msg) => { if (abGuest) { window.showAuthPrompt?.(msg || 'Create an account'); return; } navigate(path); };
@@ -718,14 +746,7 @@ function ActionButtons({ post, currentUser, handleLike, handleComment, showComme
  <Bookmark className={cn('w-[18px] h-[18px]', isSaved ? 'fill-brand-600 stroke-brand-600' : 'stroke-current')} strokeWidth={2} />
  </button>
 
- {/* View count - clickable */}
- <button
- onClick={() => navigate(`/post/${post.id}`)}
- className="tm-ripple ml-auto flex items-center gap-1.5 px-2 py-1.5 rounded-full text-[13px] font-medium text-gray-500 hover:text-brand-500 hover:bg-brand-50  transition-colors"
- >
- <Eye className="w-[18px] h-[18px] stroke-current" strokeWidth={1.8} />
- <span>{fmtViews(viewCount)}</span>
- </button>
+ {/* Viewers are private to the post owner and live in Accounts Center. */}
  </div>
 
  {/* Comment input */}
@@ -1531,6 +1552,7 @@ const PostCard = ({
  onNegativeSignal
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   const [showGiftModal, setShowGiftModal] = useState(false);
   const authorProfile = useProfileCache(post.username);
  const currentUser = localStorage.currentUser;
@@ -1540,6 +1562,14 @@ const PostCard = ({
  if (isGuest) { window.showAuthPrompt?.(msg || 'Create an account to interact'); return; }
   navigate(path);
   };
+
+  useEffect(() => {
+    const onDeleted = (event) => {
+      if (String(event?.detail?.id) === String(post.id)) setDeleted(true);
+    };
+    window.addEventListener('post-deleted', onDeleted);
+    return () => window.removeEventListener('post-deleted', onDeleted);
+  }, [post.id]);
 
   // Download post as image - text + image posts only
   const handleDownloadImage = async () => {
@@ -1690,6 +1720,7 @@ const PostCard = ({
   };
 
   // Snap type
+ if (deleted) return null;
  if (post.type === 'snap') {
  return <SnapEmbed post={post} currentUser={currentUser} handleLike={handleLike} />;
  }
@@ -1745,8 +1776,6 @@ const PostCard = ({
      )}
      <div className="mt-2 mb-1 flex items-center gap-1 border-b border-gray-200  pb-2 text-[15px] text-gray-500">
      <span className="hover:underline">{timeAgo(post.created_at)}</span>
-     <span>·</span>
-      <span>{fmtViews(post.view_count ?? (Array.isArray(post.views) ? post.views.length : 0))} Views</span>
      </div>
      <ReactionsBar postId={post.id} reactionCountsCache={reactionCountsCache} reactionsOpenFor={reactionsOpenFor} setReactionsOpenFor={setReactionsOpenFor} handleReact={handleReact} />
      <ActionButtons post={post} currentUser={currentUser} handleLike={handleLike} handleComment={handleComment} showCommentInput={showCommentInput} showViewButton={showViewButton} navigate={navigate} reactionsOpenFor={reactionsOpenFor} setReactionsOpenFor={setReactionsOpenFor} authorProfile={authorProfile} />

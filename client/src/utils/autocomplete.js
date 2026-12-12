@@ -17,10 +17,16 @@ export function replaceTokenAt(text, start, token) {
 
   let s = Number.isFinite(start) ? Math.max(0, Math.min(start, str.length)) : 0;
 
-  // Recover a doubled trigger instead of leaving one behind.
-  if (symbol === '#') {
-    while (s > 0 && str.charAt(s - 1) === '#') s -= 1;
+  // A click can land after the caret moved: recover the real token start by
+  // walking back to the nearest trigger symbol, but only when everything in
+  // between is part of that token. Then swallow any repeated trigger symbols so
+  // the replacement can never leave a stray `#` or `@` behind.
+  const tokenChars = symbol === '@' ? /^[\w.-]*$/ : /^[\w-]*$/;
+  const triggerAt = str.lastIndexOf(symbol, Math.max(0, s - 1));
+  if (triggerAt !== -1 && tokenChars.test(str.slice(triggerAt + 1, s))) {
+    s = triggerAt;
   }
+  while (s > 0 && str.charAt(s - 1) === symbol) s -= 1;
 
   const rest = str.slice(s);
   const re = symbol === '@' ? /^@+[\w.-]*/ : /^#+[\w-]*/;
@@ -30,5 +36,13 @@ export function replaceTokenAt(text, start, token) {
 
   // Keep exactly one separator after the selected token.
   const cleanSuffix = suffix.charAt(0) === ' ' ? suffix.slice(1) : suffix;
-  return `${str.slice(0, s)}${tok} ${cleanSuffix}`;
+
+  // Safety net: if the prefix still ends with the same trigger, drop the run so
+  // the result is `#tag`, never `##tag` (or `@user`, never `@@user`).
+  let prefix = str.slice(0, s);
+  if (prefix.endsWith(symbol)) {
+    prefix = prefix.replace(symbol === '#' ? /#+$/ : /@+$/, '');
+  }
+
+  return `${prefix}${tok} ${cleanSuffix}`;
 }

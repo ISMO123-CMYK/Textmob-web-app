@@ -8,6 +8,7 @@ import useScrollDirection from '../../utils/useScrollDirection';
 import useProfileCache from '../../utils/useProfileCache';
 import PostCard, { PostSkeleton } from '../../components/ui/PostCard';
 import { VerifiedBadge } from '../../components/ui/VerifiedBadge';
+import { SnapSuggestionsStrip } from '../../components/ui/SnapSuggestionsStrip';
 import { CATEGORIES } from '../../data/categories';
 
 const allCategories = CATEGORIES.map(c => c.id);
@@ -181,6 +182,7 @@ export default function HomeFeed({ propPosts, feedMode, hideDesktopTabs = false,
  const [reactionsOpenFor, setReactionsOpenFor] = useState(null);
  const [reactionCountsCache, setReactionCountsCache] = useState({});
  const [blockedUsers, setBlockedUsers] = useState(() => getBlockedUsers());
+ const currentUser = localStorage.currentUser;
 
  useEffect(() => {
  function onBlock(e) {
@@ -824,29 +826,6 @@ window.__feedState[tab] = cached;
  load(page);
  }, [propPosts, user.username, page, activeTab]);
 
- // Fetch group profiles
- useEffect(() => {
- if (!posts?.length) return;
- let groupIds = [...new Set(posts.filter(p => p?.type?.startsWith('group-post-')).map(p => p.type.replace('group-post-', '')))];
- if (groupIds.length) {
- Promise.allSettled(groupIds.map(id =>
- apiFetch(`/groups/${id}/light?username=${localStorage.currentUser}`).then(r => {
- if (!r.ok) throw r.status === 403 ? Error('access-denied') : Error('fail');
- return r.json();
- })
- )).then(results => {
- let profiles = {};
- let denied = new Set();
- results.forEach((r, i) => {
- if (r.status === 'fulfilled') profiles[r.value.id] = r.value;
- else if (r.reason?.message === 'access-denied') denied.add(groupIds[i]);
- });
- if (denied.size) setPosts(prev => prev.filter(p => p?.type?.startsWith('group-post-') ? !denied.has(p.type.replace('group-post-', '')) : true));
- setGroupProfiles(profiles);
- });
- }
- }, [posts]);
-
  // Fetch suggestions
  useEffect(() => {
  if (sugFetched || propPosts || posts.length < 5 || !isLoggedIn) return;
@@ -1044,7 +1023,7 @@ window.__feedState[tab] = cached;
  onNegativeSignal={handleNegativeSignal}
  />
  </div>
- {showSuggestion && <SuggestionSlot suggestions={suggestions} slotIndex={Math.floor(index / 5)} />}
+ {!propPosts && currentUser && index === 4 && <SnapSuggestionsStrip username={currentUser} />}
  </Fragment>
  );
  })

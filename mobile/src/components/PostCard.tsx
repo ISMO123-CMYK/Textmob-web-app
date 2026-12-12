@@ -15,7 +15,7 @@ import { useSocket } from '../context/SocketContext';
 import { useNavigation } from '@react-navigation/native';
 import {
   likePostAPI, addCommentAPI, reactPostAPI, getPostReactionsAPI,
-  votePollAPI, Post, Comment, Reaction,
+  votePollAPI, deletePostAPI, Post, Comment, Reaction,
   likeCount, commentCount, viewerLiked, seedLikes, seedComments,
 } from '../api/posts';
 import { apiGet, apiPost } from '../api/client';
@@ -31,14 +31,6 @@ import { getFollowStatusAPI, followAPI, friendAPI } from '../api/users';
 import { SnapVideoPlayer } from '../screens/snaps/SnapsScreen';
 
 const DEFAULT_PIC = 'https://api.dicebear.com/10.x/adventurer-neutral/png?seed=textmob&backgroundColor=18181b';
-
-// View count formatting: 999, 1.2K, 1.5M
-const fmtViews = (n: number): string => {
-  const v = Number(n) || 0;
-  if (v >= 1e6) return (v / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
-  if (v >= 1e3) return (v / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
-  return String(v);
-};
 
 function getScreenDims() {
   const { width, height } = Dimensions.get('window');
@@ -66,11 +58,15 @@ import SafeHTML from './SafeHTML';
 function RichText({ text, style }: { text: string; style?: any }) {
   return <SafeHTML text={text} style={style} />;
 }
-function PostMenu({ visible, onClose, post, onNegativeSignal, onBlocked }: { visible: boolean; onClose: () => void; post: Post; onNegativeSignal?: (postId: string, signal: string, contentType: string) => void; onBlocked?: (blockedUsername: string) => void }) {
+function PostMenu({ visible, onClose, post, onNegativeSignal, onBlocked, onDeleted }: { visible: boolean; onClose: () => void; post: Post; onNegativeSignal?: (postId: string, signal: string, contentType: string) => void; onBlocked?: (blockedUsername: string) => void; onDeleted?: () => void }) {
   const { colors, isDark } = useTheme();
   const { username } = useAuth();
   const navigation = useNavigation<any>();
-  const isOwnPost = username && post.username === username;
+  const menuUser = String(username || '').toLowerCase();
+  const isOwnPost = !!menuUser && String(post.username || '').toLowerCase() === menuUser;
+  const canDeletePost = !!menuUser && (
+    isOwnPost || ['ibg', 'textmobofficial', 'ismailg'].includes(menuUser)
+  );
   const [isSaved, setIsSaved] = React.useState(false);
 
   React.useEffect(() => {
@@ -111,7 +107,11 @@ function PostMenu({ visible, onClose, post, onNegativeSignal, onBlocked }: { vis
       { icon: 'ban-outline' as const, label: 'Block', block: true },
     ] : []),
     { type: 'divider' as const },
-    { icon: 'flag-outline' as const, label: 'Report', danger: true },
+    { icon: 'flag-outline' as const, label: 'Report', report: true, danger: true },
+    ...(canDeletePost ? [
+      { type: 'divider' as const },
+      { icon: 'trash-outline' as const, label: 'Delete post', delete: true, danger: true },
+    ] : []),
   ];
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -157,6 +157,42 @@ function PostMenu({ visible, onClose, post, onNegativeSignal, onBlocked }: { vis
                     } else if (username) {
                       apiPost('/negative-signal', { username, postId: String(post.id), signalType: item.signal, contentType: post.type || 'post' }).catch(() => {});
                     }
+                  } else if (item.report) {
+                    if (!username) {
+                      Alert.alert('Log in required', 'Log in to report a post.');
+                    } else {
+                      Alert.alert('Report post', `Report this post by @${post.username}?`, [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'Report', style: 'destructive', onPress: async () => {
+                          try {
+                            const res = await apiPost('/report-content', {
+                              reporter: username,
+                              target: String(post.id),
+                              type: 'post',
+                              reason: 'user_report',
+                              details: `Post by @${post.username}.`,
+                            });
+                            if (!res.ok) throw new Error((res as any).error || 'Could not send report');
+                            Alert.alert('Report sent', 'Thanks for helping keep Textmob safe.');
+                          } catch (e: any) {
+                            Alert.alert('Error', e?.message || 'Could not send report');
+                          }
+                        } },
+                      ]);
+                    }
+                  } else if (item.delete) {
+                    Alert.alert('Delete post', 'Delete this post permanently?', [
+                      { text: 'Cancel', style: 'cancel' },
+                      { text: 'Delete', style: 'destructive', onPress: async () => {
+                        try {
+                          const res = await deletePostAPI(String(post.id));
+                          if (!res.ok) throw new Error((res as any).error || 'Failed to delete post');
+                          onDeleted?.();
+                        } catch (e: any) {
+                          Alert.alert('Error', e?.message || 'Failed to delete post');
+                        }
+                      } },
+                    ]);
                   }
                 }}
               >
@@ -682,12 +718,13 @@ function usePostNavigation() {
 
 /** Twitter-style post header row (avatar · name/handle/time · menu). */
 export const PostHeaderRow = React.memo(function PostHeaderRow({
-  post, onNegativeSignal, onBlocked, onNavigate,
+  post, onNegativeSignal, onBlocked, onNavigate, onDeleted,
 }: {
   post: Post;
   onNegativeSignal?: (postId: string, signal: string, contentType: string) => void;
   onBlocked?: (blockedUsername: string) => void;
   onNavigate?: (path: string) => void;
+  onDeleted?: () => void;
 }) {
   const { colors } = useTheme();
   const authorProfile = useProfileCache(post.username);
@@ -721,7 +758,7 @@ export const PostHeaderRow = React.memo(function PostHeaderRow({
           <Ionicons name="ellipsis-horizontal" size={18} color={colors.textSecondary} />
         </Ripple>
       </View>
-      <PostMenu visible={menuOpen} onClose={() => setMenuOpen(false)} post={post} onNegativeSignal={onNegativeSignal} onBlocked={onBlocked} />
+      <PostMenu visible={menuOpen} onClose={() => setMenuOpen(false)} post={post} onNegativeSignal={onNegativeSignal} onBlocked={onBlocked} onDeleted={onDeleted} />
     </View>
   );
 });
@@ -915,6 +952,7 @@ const PostCard = React.memo(function PostCard({
   const authorProfile = useProfileCache(post.username);
 
   const [showGift, setShowGift] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   const [showCommentFieldState, setShowCommentFieldState] = useState(false);
    const [commentText, setCommentText] = useState('');
    const [showStickerPicker, setShowStickerPicker] = useState(false);
@@ -1021,6 +1059,7 @@ const PostCard = React.memo(function PostCard({
   const topReactions = Object.entries(reactionCounts || {}).map(([e, n]) => ({ e, n })).sort((a, b) => b.n - a.n).slice(0, 3);
 
   // Post type-specific rendering
+  if (deleted) return null;
   if (post.type === 'snap') {
     return <SnapEmbed post={post} authorProfile={authorProfile} handleLike={handleLike} liked={liked} navigate={navigate} isActive={isActive} />;
   }
@@ -1045,7 +1084,7 @@ const PostCard = React.memo(function PostCard({
     >
       {/* Header */}
       {!hideHeader && (
-        <PostHeaderRow post={post} onNegativeSignal={onNegativeSignal} onBlocked={onBlocked} />
+        <PostHeaderRow post={post} onNegativeSignal={onNegativeSignal} onBlocked={onBlocked} onDeleted={() => setDeleted(true)} />
       )}
 
       {/* Text */}
@@ -1115,11 +1154,6 @@ const PostCard = React.memo(function PostCard({
         <Ripple style={s.actionBtn} onPress={() => { if (authGuard('Log in to react')) return; onReactionToggle?.(post.id); }}>
           <Ionicons name="happy-outline" size={18} color={colors.textSecondary} />
         </Ripple>
-
-        <View style={[s.actionBtn, { marginLeft: 'auto' }]}>
-          <Ionicons name="eye-outline" size={18} color={colors.textSecondary} />
-          <Text style={[s.actionCount, { color: colors.textSecondary }]}>{fmtViews(post.view_count ?? (Array.isArray(post.views) ? post.views.length : 0))}</Text>
-        </View>
       </View>
 
       {/* Comment modal */}

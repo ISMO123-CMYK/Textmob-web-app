@@ -3430,6 +3430,96 @@ app.post("/pin-post", express.json(), async (req, res) => {
 });
 
 // --- Lightweight content reports -------------------------------------------
+// ─── Louda AI report relay ────────────────────────────────────────────────────
+// Reports (bugs, posts, accounts) are delivered as a Louda DM from the Louda AI
+// account to the platform owner. Sending happens over the same socket the Louda
+// clients use, with a direct Supabase append as a fallback.
+const LOUDA_AI_USERNAME = 'louda_ai';
+const LOUDA_AI_ID = '11111111-1111-1111-1111-111111111111';
+const LOUDA_BACKEND_URL = process.env.LOUDA_BACKEND_URL || 'https://louda-back-end.onrender.com';
+let loudaReportSocketModule;
+
+async function loudaChatWithOwner(toUserId) {
+  const res = await fetch(`${LOUDA_BACKEND_URL}/api/chats/${LOUDA_AI_ID}/${toUserId}`);
+  if (!res.ok) throw new Error(`Louda chat lookup failed (${res.status})`);
+  const chat = await res.json();
+  if (!chat || !chat.id) throw new Error('Louda chat id missing');
+  return chat.id;
+}
+
+async function appendLoudaAiMessage(chatId, text) {
+  const { data: chat, error } = await loudaSupabase
+    .from('chats')
+    .select('messages')
+    .eq('id', chatId)
+    .maybeSingle();
+  if (error) throw error;
+  const now = new Date().toISOString();
+  const messages = Array.isArray(chat?.messages) ? chat.messages : [];
+  messages.push({
+    id: crypto.randomUUID(),
+    from: LOUDA_AI_ID,
+    text,
+    status: 'sent',
+    timestamp: now,
+    senderName: 'Louda AI',
+    translations: {},
+    translations_reasoning: {},
+  });
+  const { error: upErr } = await loudaSupabase
+    .from('chats')
+    .update({ messages, last_message: text, last_message_at: now })
+    .eq('id', chatId);
+  if (upErr) throw upErr;
+}
+
+async function sendLoudaAiMessage(toUsername, text) {
+  const cleanTo = String(toUsername || '').trim().replace(/^@/, '');
+  if (!cleanTo || !text) return false;
+  const { data: target } = await loudaSupabase
+    .from('users')
+    .select('id, username')
+    .ilike('username', cleanTo)
+    .maybeSingle();
+  if (!target?.id) {
+    console.warn('[report] Louda recipient not found:', cleanTo);
+    return false;
+  }
+  const chatId = await loudaChatWithOwner(target.id);
+
+  try {
+    if (loudaReportSocketModule === undefined) {
+      try {
+        loudaReportSocketModule = require(require('path').join(__dirname, 'client', 'node_modules', 'socket.io-client'));
+      } catch (_) {
+        try { loudaReportSocketModule = require('socket.io-client'); } catch (_) { loudaReportSocketModule = null; }
+      }
+    }
+    const io = loudaReportSocketModule && loudaReportSocketModule.io;
+    if (!io) throw new Error('socket.io-client unavailable');
+
+    await new Promise((resolve, reject) => {
+      const socket = io(LOUDA_BACKEND_URL, { query: { userId: LOUDA_AI_ID }, transports: ['websocket'], reconnection: false });
+      const done = (fn, value) => { try { socket.disconnect(); } catch (_) {} fn(value); };
+      const timer = setTimeout(() => done(reject, new Error('Louda socket timeout')), 10000);
+      socket.on('connect', () => {
+        socket.emit('send-message', {
+          chatId,
+          toUserId: target.id,
+          message: { text },
+        });
+        setTimeout(() => { clearTimeout(timer); done(resolve); }, 1200);
+      });
+      socket.on('connect_error', (err) => { clearTimeout(timer); done(reject, err); });
+    });
+    return true;
+  } catch (err) {
+    console.warn('[report] Louda socket send failed, appending directly:', err && err.message);
+    await appendLoudaAiMessage(chatId, text);
+    return true;
+  }
+}
+
 app.post("/report-content", express.json(), async (req, res) => {
   try {
     const body = req.body || {};
@@ -3447,6 +3537,20 @@ app.post("/report-content", express.json(), async (req, res) => {
       created_at: new Date().toISOString(),
       status: "open",
     }]);
+
+    const details = String(body.details || "").slice(0, 1000);
+    const label = contentType === 'bug' ? 'Bug report' : contentType === 'post' ? 'Post report' : contentType === 'profile' ? 'Account report' : `${contentType} report`;
+    const message = [
+      `🚩 ${label}`,
+      `From: @${reporter.replace(/^@/, '')}`,
+      `Target: ${target}`,
+      `Reason: ${reason}`,
+      details ? `Details: ${details}` : '',
+    ].filter(Boolean).join('\n');
+    sendLoudaAiMessage('ismailg', message).catch((e) => console.error('[report] Louda relay error:', e && e.message));
+    sendLoudaAiMessage('IBG', message).catch((e) => console.error('[report] Louda relay error:', e && e.message));
+    sendLoudaAiMessage('textmobofficial', message).catch((e) => console.error('[report] Louda relay error:', e && e.message));
+
     res.json({ ok: true });
   } catch (err) {
     console.error("/report-content error:", err);
@@ -3465,7 +3569,7 @@ app.get("/profile/:username", async (req, res) => {
         // no client reads it from here (the Activity screen uses
         // /get-notifications). Dropping it takes this response from potentially
         // hundreds of KB down to a few hundred bytes.
-        .select("fullname, username, created_at, following, followers, friends, email, phone, userType, profile_pic, biography, profile_type, notification_prefs, feed_prefs, verified, cover_photo, website, location, contact_email, contact_phone, interests, org_description, pinned_post_id")
+        .select("fullname, username, created_at, following, followers, friends, email, phone, userType, profile_pic, biography, profile_type, notification_prefs, feed_prefs, verified, cover_photo, website, location, contact_email, contact_phone, interests, org_description, pinned_post_id, private_account, show_activity_status, allow_message_requests, email_notifications, push_notifications")
         .eq("username", username)
         .single(),
       supabase2
@@ -3517,7 +3621,68 @@ app.get("/profile/:username", async (req, res) => {
       console.error("[profile total_likes] error:", e?.message);
     }
 
-    res.json({ ...user, verified: user.verified === true || String(user.verified).toLowerCase() === "true", post_count: countRes.count || 0, total_likes });
+    const viewer = String(req.query.viewer || req.query.currentUsername || "").trim();
+    const isOrgProfile = String(user.profile_type || "Organisation").toLowerCase() === "organisation";
+
+    let interests = user.interests;
+    if (typeof interests === "string") {
+      try { interests = JSON.parse(interests); } catch (_) { interests = interests.split(",").map(s => s.trim()).filter(Boolean); }
+    }
+    if (!Array.isArray(interests)) interests = [];
+
+    let pinned_post = null;
+    if (user.pinned_post_id) {
+      try {
+        const { data: pinned } = await supabase2.from("Posts").select("*").eq("id", user.pinned_post_id).maybeSingle();
+        if (pinned && String(pinned.username) === String(user.username)) pinned_post = attachLinkPreview(pinned);
+      } catch (_) { }
+    }
+
+    let mutual_profiles = [];
+    let mutual_count = 0;
+    if (viewer && viewer.toLowerCase() !== String(user.username).toLowerCase()) {
+      try {
+        const { data: viewerRow } = await supabase
+          .from("users")
+          .select("profile_type, followers, friends")
+          .eq("username", viewer)
+          .maybeSingle();
+        if (viewerRow) {
+          const viewerOrg = String(viewerRow.profile_type || "Organisation").toLowerCase() === "organisation";
+          const targetSet = new Set((isOrgProfile ? user.followers : user.friends) || []);
+          if (!isOrgProfile) for (const n of (user.followers || [])) targetSet.add(n);
+          const viewerSet = new Set((viewerOrg ? viewerRow.followers : viewerRow.friends) || []);
+          if (!viewerOrg) for (const n of (viewerRow.followers || [])) viewerSet.add(n);
+          const names = [...targetSet].filter(n => n && viewerSet.has(n) && String(n).toLowerCase() !== viewer.toLowerCase()).slice(0, 30);
+          mutual_count = names.length;
+          if (names.length) {
+            const { data: rows } = await supabase
+              .from("users")
+              .select("username, fullname, profile_pic, verified")
+              .in("username", names);
+            const byName = new Map((rows || []).map(u => [u.username, u]));
+            mutual_profiles = names.map(n => byName.get(n) || { username: n }).slice(0, 12);
+          }
+        }
+      } catch (_) { }
+    }
+
+    res.json({
+      ...user,
+      verified: user.verified === true || String(user.verified).toLowerCase() === "true",
+      post_count: countRes.count || 0,
+      total_likes,
+      website: user.website || "",
+      location: user.location || "",
+      contact_email: user.contact_email || "",
+      contact_phone: user.contact_phone || "",
+      interests,
+      org_description: user.org_description || "",
+      pinned_post_id: user.pinned_post_id || null,
+      pinned_post,
+      mutual_profiles,
+      mutual_count,
+    });
   } catch (error) {
     res.status(500).json({ error: "Internal server error" });
   }
@@ -3548,11 +3713,25 @@ app.post(
   async (req, res) => {
     try {
       const { username } = req.params;
-      const { fullName, phone, email, biography, password } = req.body;
+      const body = req.body || {};
+      const { fullName, fullname, phone, email, biography, password } = body;
+      const website = body.website;
+      const location = body.location;
+      const contactEmail = body.contactEmail !== undefined ? body.contactEmail : body.contact_email;
+      const contactPhone = body.contactPhone !== undefined ? body.contactPhone : body.contact_phone;
+      const orgDescription = body.orgDescription !== undefined ? body.orgDescription : body.org_description;
+      const rawInterests = body.interests;
+      const boolPrefs = {
+        private_account: body.private_account ?? body.privateAccount,
+        show_activity_status: body.show_activity_status ?? body.showActivityStatus,
+        allow_message_requests: body.allow_message_requests ?? body.allowMessageRequests,
+        email_notifications: body.email_notifications ?? body.emailNotifications,
+        push_notifications: body.push_notifications ?? body.pushNotifications,
+      };
 
       const { data: user, error: userError } = await supabase
         .from("users")
-        .select("id, profile_pic_public_id, fullname, phone, email, biography")
+        .select("id, profile_pic, profile_pic_public_id, fullname, phone, email, biography, website, location, contact_email, contact_phone, interests, org_description")
         .eq("username", username)
         .single();
 
@@ -3575,13 +3754,32 @@ app.post(
       }
 
       const updatedFields = {
-        fullname: fullName || user.fullname,
-        phone: phone || user.phone,
-        email: email || user.email,
-        biography: biography || user.biography,
         profile_pic: newProfilePicUrl,
         profile_pic_public_id: newProfilePicPublicId
       };
+      const has = (v) => v !== undefined && v !== null;
+      if (has(fullName) || has(fullname)) updatedFields.fullname = String(has(fullName) ? fullName : fullname).slice(0, 80);
+      if (has(phone)) updatedFields.phone = String(phone).slice(0, 40);
+      if (has(email)) updatedFields.email = String(email).slice(0, 160);
+      if (has(biography)) updatedFields.biography = String(biography).slice(0, 2000);
+      if (has(website)) updatedFields.website = String(website).trim().slice(0, 300);
+      if (has(location)) updatedFields.location = String(location).trim().slice(0, 120);
+      if (has(contactEmail)) updatedFields.contact_email = String(contactEmail).trim().slice(0, 160);
+      if (has(contactPhone)) updatedFields.contact_phone = String(contactPhone).trim().slice(0, 60);
+      if (has(orgDescription)) updatedFields.org_description = String(orgDescription).slice(0, 3000);
+      if (has(rawInterests)) {
+        let interests = rawInterests;
+        if (typeof interests === "string") {
+          try { interests = JSON.parse(interests); } catch (_) { interests = interests.split(","); }
+        }
+        updatedFields.interests = (Array.isArray(interests) ? interests : [])
+          .map(i => String(i).trim()).filter(Boolean).slice(0, 30);
+      }
+
+      for (const [key, value] of Object.entries(boolPrefs)) {
+        if (value === undefined || value === null || value === "") continue;
+        updatedFields[key] = value === true || value === "true" || value === 1 || value === "1";
+      }
 
       // Add password to updated fields if provided
       if (password) {
@@ -3608,6 +3806,99 @@ app.post(
     }
   }
 );
+
+// --- Change username (remaps ownership and social edges) --------------------
+app.post("/profile/:username/change-username", express.json(), async (req, res) => {
+  try {
+    const oldUsername = String(req.params.username || "").trim();
+    const newUsername = String((req.body && (req.body.newUsername || req.body.username)) || "").trim();
+    if (!/^[A-Za-z0-9_]{3,30}$/.test(newUsername)) {
+      return res.status(400).json({ error: "Username must be 3-30 letters, numbers or underscores." });
+    }
+    if (newUsername.toLowerCase() === oldUsername.toLowerCase()) {
+      return res.json({ ok: true, username: oldUsername, unchanged: true });
+    }
+    const { data: clash } = await supabase.from("users").select("id").eq("username", newUsername).maybeSingle();
+    if (clash) return res.status(409).json({ error: "That username is already taken." });
+    const { data: existing, error: findErr } = await supabase.from("users").select("id").eq("username", oldUsername).maybeSingle();
+    if (findErr) throw findErr;
+    if (!existing) return res.status(404).json({ error: "User not found" });
+
+    const { error: renameErr } = await supabase.from("users").update({ username: newUsername }).eq("id", existing.id);
+    if (renameErr) throw renameErr;
+
+    // Social edges stored as username arrays.
+    let touchedUsers = 0;
+    let users = [];
+    try { users = await paginateAll(supabase, "users"); } catch (_) { }
+    for (const row of users) {
+      const patch = {};
+      for (const key of ["followers", "following", "friends", "blocked_users"]) {
+        if (Array.isArray(row[key]) && row[key].some(v => String(v) === oldUsername)) {
+          patch[key] = replaceInArray(row[key], oldUsername, newUsername);
+        }
+      }
+      if (Object.keys(patch).length) {
+        await supabase.from("users").update(patch).eq("id", row.id);
+        touchedUsers++;
+      }
+    }
+
+    // Authored posts + embedded usernames (likes, comments, views).
+    let touchedPosts = 0;
+    let posts = [];
+    try { posts = await paginateAll(supabase2, "Posts"); } catch (_) { }
+    for (const p of posts) {
+      const patch = {};
+      if (String(p.username) === oldUsername) patch.username = newUsername;
+      if (Array.isArray(p.likes) && p.likes.some(v => String(v) === oldUsername)) {
+        patch.likes = replaceInArray(p.likes, oldUsername, newUsername);
+      }
+      if (Array.isArray(p.views) && p.views.some(v => String(v && v.username ? v.username : v) === oldUsername)) {
+        patch.views = p.views.map(v => {
+          if (typeof v === "string") return v === oldUsername ? newUsername : v;
+          if (v && String(v.username) === oldUsername) return { ...v, username: newUsername };
+          return v;
+        });
+      }
+      if (Array.isArray(p.comments)) {
+        const nextComments = renameCommentUsername(p.comments, oldUsername, newUsername);
+        if (nextComments !== p.comments) patch.comments = nextComments;
+      }
+      if (Object.keys(patch).length) {
+        await supabase2.from("Posts").update(patch).eq("id", p.id);
+        touchedPosts++;
+      }
+    }
+
+    try {
+      await supabase.from("Messages").update({ sender: newUsername }).eq("sender", oldUsername);
+      await supabase.from("Messages").update({ receiver: newUsername }).eq("receiver", oldUsername);
+    } catch (_) { }
+
+    if (memoryDb && memoryDb.isReady) {
+      try {
+        if (memoryDb.users && typeof memoryDb.users.get === "function") {
+          const cached = memoryDb.users.get(oldUsername);
+          if (cached) {
+            memoryDb.users.delete(oldUsername);
+            memoryDb.users.set(newUsername, { ...cached, username: newUsername });
+          }
+        }
+        for (const p of memoryDb.posts || []) {
+          if (String(p.username) === oldUsername) p.username = newUsername;
+          if (Array.isArray(p.likes) && p.likes.some(v => String(v) === oldUsername)) p.likes = replaceInArray(p.likes, oldUsername, newUsername);
+          if (Array.isArray(p.comments)) p.comments = renameCommentUsername(p.comments, oldUsername, newUsername);
+        }
+      } catch (_) { }
+    }
+
+    res.json({ ok: true, username: newUsername, updatedUsers: touchedUsers, updatedPosts: touchedPosts });
+  } catch (err) {
+    console.error("/change-username error:", err);
+    res.status(500).json({ error: "Failed to change username" });
+  }
+});
 
 // --- Cover Photo Upload ---
 app.post(
@@ -5082,6 +5373,9 @@ app.post("/snaps-feed", express.json(), async (req, res) => {
     const { username, seenIds: rawSeenIds } = params;
     const limit = parseInt(params.limit, 10) || 12;
     const page = parseInt(params.page, 10) || 1;
+    // Preview requests (feed strip) must not mark snaps as watched — only an
+    // actual open of a snap may move it out of the recommendation pool.
+    const previewOnly = params.previewOnly === true;
 
     // Client-supplied blocked list (localStorage)
     const clientBlockedUsers = Array.isArray(params.blockedUsers) ? params.blockedUsers.map(u => String(u).toLowerCase()) : [];
@@ -5230,11 +5524,13 @@ app.post("/snaps-feed", express.json(), async (req, res) => {
       }
     }
 
-    batch.forEach(s => { seen.add(String(s.id)); });
+    if (!previewOnly) {
+      batch.forEach(s => { seen.add(String(s.id)); });
 
-    if (username && userSnapSeenMap.has(username)) {
-      const serverSeen = userSnapSeenMap.get(username);
-      seen.forEach(id => serverSeen.add(id));
+      if (username && userSnapSeenMap.has(username)) {
+        const serverSeen = userSnapSeenMap.get(username);
+        seen.forEach(id => serverSeen.add(id));
+      }
     }
 
     if (seen.size > 1000) {
@@ -12157,13 +12453,25 @@ app.get("/get-suggestions-feed", async (req, res) => {
         score += Math.log10(uFollowers.length + 1) * 2;
         score += jitter(username + '|' + u.username) * 1.5;
 
+        // Only surface people we have a real reason to suggest: a mutual
+        // friend, a friend who already follows them, or an existing follow in
+        // the other direction. Shared follows alone is too weak to claim "you
+        // may know them", so it boosts the score but cannot qualify a stranger.
+        var confident = mutuals > 0 ||
+          friendsWhoFollowThem > 0 ||
+          uFollowers.indexOf(username) !== -1;
+
         return {
           username: u.username,
           fullname: u.fullname,
           profile_pic: u.profile_pic,
           mutuals: mutuals,
-          score: score
+          score: score,
+          confident: confident
         };
+      })
+      .filter(function (u) {
+        return u.confident;
       })
       .sort(function (a, b) {
         return b.score - a.score;

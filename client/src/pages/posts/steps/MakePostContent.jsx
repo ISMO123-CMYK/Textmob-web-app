@@ -12,6 +12,7 @@ import TextStep from './steps/TextStep';
 import MediaStep from './steps/MediaStep';
 import PreviewStep from './steps/PreviewStep';
 import PostStep from './steps/PostStep';
+import LinkPreviewCard from '../../../components/ui/LinkPreviewCard';
 
 const DEFAULT_PIC = DEFAULT_AVATAR;
 
@@ -42,6 +43,49 @@ export default function MakePostContent(props) {
   const [postCategories, setPostCategories] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState('');
+  const [linkPreview, setLinkPreview] = useState(null);
+  const [linkPreviewLoading, setLinkPreviewLoading] = useState(false);
+  const [dismissedLink, setDismissedLink] = useState('');
+
+  useEffect(() => {
+    const match = String(text || '').match(/(?:https?:\/\/|www\.)[^\s<>"']+/i);
+    if (!match) {
+      setLinkPreview(null);
+      setLinkPreviewLoading(false);
+      return undefined;
+    }
+    let url = match[0].replace(/[),.!?]+$/, '');
+    if (/^www\./i.test(url)) url = `https://${url}`;
+    if (dismissedLink && url === dismissedLink) {
+      setLinkPreview(null);
+      setLinkPreviewLoading(false);
+      return undefined;
+    }
+    let active = true;
+    setLinkPreviewLoading(true);
+    const timer = setTimeout(() => {
+      apiFetch(`/url-preview?url=${encodeURIComponent(url)}`)
+        .then(res => (res.ok && res.status !== 204 ? res.json() : null))
+        .then(data => {
+          if (active && data && data.url) setLinkPreview(data);
+        })
+        .catch(() => { })
+        .finally(() => {
+          if (active) setLinkPreviewLoading(false);
+        });
+    }, 450);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [text, dismissedLink]);
+
+  function removeLinkPreview() {
+    const match = String(text || '').match(/(?:https?:\/\/|www\.)[^\s<>"']+/i);
+    const url = match ? match[0].replace(/[),.!?]+$/, '').replace(/^www\./i, 'https://www.') : '';
+    setDismissedLink(url);
+    setLinkPreview(null);
+  }
 
   const steps = [
     { id: 'text', label: 'Write', icon: 'M12 4v16m8-8H4' },
@@ -116,6 +160,8 @@ export default function MakePostContent(props) {
       setAiDraft('');
       setQuotedPostId(null);
       setPostCategories([]);
+      setLinkPreview(null);
+      setDismissedLink('');
       setNotice('Post is live ✦');
       setTimeout(() => {
         if (window.Lexum) window.Lexum.navigate('/');
@@ -175,6 +221,9 @@ export default function MakePostContent(props) {
             canNext={text.trim().length > 0 || aiDraft.trim().length > 0}
             maxLength={isVerifiedUser ? 10000 : 1000}
             isVerified={isVerifiedUser}
+            linkPreview={linkPreview}
+            linkPreviewLoading={linkPreviewLoading}
+            onRemoveLinkPreview={removeLinkPreview}
             onVerificationNeeded={() => {
               if (props.onPlusClick) props.onPlusClick();
               else if (window.Lexum) window.Lexum.navigate('/verification');
@@ -204,6 +253,7 @@ export default function MakePostContent(props) {
             onPublish={publish}
             submitting={submitting}
             canPublish={text.trim().length > 0 || media.length > 0}
+            linkPreview={linkPreview}
             isPlus={isPlus}
           />
         )}

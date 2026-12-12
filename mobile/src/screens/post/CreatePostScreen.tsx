@@ -2,7 +2,7 @@
 import {
   View, Text, TextInput, StyleSheet,
   ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform,
-  Image, Modal, Alert,
+  Image, Modal, Alert, Linking,
 } from 'react-native';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
@@ -43,6 +43,17 @@ const MOODS = [
 
 interface PollOption { id: string; text: string; }
 
+interface LinkPreview {
+  url: string;
+  title?: string;
+  description?: string;
+  image?: string;
+  thumbnail?: string;
+  site_name?: string;
+  provider?: string;
+  embed_url?: string;
+}
+
 export default function CreatePostScreen({ route }: { route: any }) {
   const { colors, isDark } = useTheme();
   const { username } = useAuth();
@@ -69,6 +80,39 @@ export default function CreatePostScreen({ route }: { route: any }) {
   const [quotedPost, setQuotedPost] = useState<Post | null>(null);
   const [showPreview, setShowPreview] = useState(true);
   const [postCategories, setPostCategories] = useState<string[]>([]);
+  const [linkPreview, setLinkPreview] = useState<LinkPreview | null>(null);
+  const [linkPreviewLoading, setLinkPreviewLoading] = useState(false);
+  const [dismissedLink, setDismissedLink] = useState('');
+
+  useEffect(() => {
+    const match = String(text || '').match(/(?:https?:\/\/|www\.)[^\s<>"']+/i);
+    if (!match || media.length > 0) {
+      setLinkPreview(null);
+      setLinkPreviewLoading(false);
+      return;
+    }
+    let url = match[0].replace(/[),.!?]+$/, '');
+    if (/^www\./i.test(url)) url = `https://${url}`;
+    if (dismissedLink && url === dismissedLink) {
+      setLinkPreview(null);
+      setLinkPreviewLoading(false);
+      return;
+    }
+    let active = true;
+    setLinkPreviewLoading(true);
+    const timer = setTimeout(() => {
+      apiGet(`/url-preview?url=${encodeURIComponent(url)}`).then(res => {
+        if (!active) return;
+        if (res.ok && res.data && res.data.url) setLinkPreview(res.data as LinkPreview);
+      }).finally(() => {
+        if (active) setLinkPreviewLoading(false);
+      });
+    }, 450);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [text, media.length, dismissedLink]);
   const insertMarkdown = useCallback((before: string, after: string = '') => {
     const { start, end } = selection;
     const selected = text.slice(start, end);
@@ -274,6 +318,52 @@ export default function CreatePostScreen({ route }: { route: any }) {
             </View>
           )}
 
+          {/* Link preview */}
+          {media.length === 0 && (linkPreviewLoading || linkPreview) && (
+            <View style={[s.linkCard, { backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#f9fafb', borderColor: colors.border }]}>
+              {linkPreviewLoading && !linkPreview ? (
+                <View style={s.linkBody}>
+                  <View style={[s.linkSkeletonLine, { backgroundColor: colors.border, width: '40%' }]} />
+                  <View style={[s.linkSkeletonLine, { backgroundColor: colors.border, width: '85%', height: 12 }]} />
+                  <View style={[s.linkSkeletonLine, { backgroundColor: colors.border, width: '65%' }]} />
+                </View>
+              ) : (
+                <>
+                  <Ripple
+                    style={s.linkBody}
+                    onPress={() => { if (linkPreview?.url) Linking.openURL(linkPreview.url).catch(() => { }); }}
+                  >
+                    <Text style={s.linkProvider} numberOfLines={1}>
+                      {(linkPreview?.provider || linkPreview?.site_name || 'Link').toString().toUpperCase()}
+                    </Text>
+                    <Text style={[s.linkTitle, { color: colors.textPrimary }]} numberOfLines={2}>
+                      {linkPreview?.title || linkPreview?.url}
+                    </Text>
+                    {!!linkPreview?.description && (
+                      <Text style={[s.linkDesc, { color: colors.textSecondary }]} numberOfLines={2}>
+                        {linkPreview.description}
+                      </Text>
+                    )}
+                  </Ripple>
+                  {!!(linkPreview?.image || linkPreview?.thumbnail) && (
+                    <Image source={{ uri: linkPreview?.image || linkPreview?.thumbnail }} style={s.linkThumb} />
+                  )}
+                  <Ripple
+                    style={s.linkRemove}
+                    onPress={() => {
+                      const match = String(text).match(/(?:https?:\/\/|www\.)[^\s<>"']+/i);
+                      const url = match ? match[0].replace(/[),.!?]+$/, '').replace(/^www\./i, 'https://www.') : '';
+                      setDismissedLink(url);
+                      setLinkPreview(null);
+                    }}
+                  >
+                    <Ionicons name="close" size={14} color="#fff" />
+                  </Ripple>
+                </>
+              )}
+            </View>
+          )}
+
           {/* Quoted post preview */}
           {quotedPost && (
             <View style={[s.quoteCard, { backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#f9fafb', borderColor: colors.border }]}>
@@ -454,6 +544,14 @@ const makeStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   quoteCard: { borderRadius: 12, borderWidth: 1, padding: 12, marginBottom: 12, position: 'relative' },
   quoteName: { fontSize: 12, fontWeight: '700' },
   quoteText: { fontSize: 12, lineHeight: 16 },
+  linkCard: { flexDirection: 'row', alignItems: 'stretch', borderRadius: 12, borderWidth: 1, marginBottom: 12, overflow: 'hidden', position: 'relative' },
+  linkBody: { flex: 1, padding: 12, paddingRight: 28 },
+  linkProvider: { fontSize: 9, fontWeight: '800', letterSpacing: 0.8, color: '#2B3EE8', marginBottom: 4 },
+  linkTitle: { fontSize: 13, fontWeight: '700', lineHeight: 17 },
+  linkDesc: { fontSize: 11, lineHeight: 15, marginTop: 3 },
+  linkThumb: { width: 92, height: 92, backgroundColor: '#e5e7eb' },
+  linkRemove: { position: 'absolute', top: 6, right: 6, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center' },
+  linkSkeletonLine: { height: 9, borderRadius: 5, marginBottom: 6 },
   pollSection: { borderWidth: 1, borderRadius: 12, padding: 14, marginBottom: 12 },
   pollTitle: { fontSize: 10, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 },
   pollRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
