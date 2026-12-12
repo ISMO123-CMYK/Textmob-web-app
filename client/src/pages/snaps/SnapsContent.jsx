@@ -2273,7 +2273,7 @@ function SnapsCarousel({ snaps: initialSnaps, startIndex = 0, onClose, username,
 }
 
 // Main exported SnapsContent Component
-export default function SnapsContent({ startSnapId, embedded = false, feedMode = 'foryou', refreshKey = 0 }) {
+export default function SnapsContent({ startSnapId, embedded = false, feedMode = 'foryou', refreshKey = 0, createSnapRequest = 0 }) {
  let [snaps, setSnaps] = useState([]);
  let [snapPage, setSnapPage] = useState(1);
  let [hasMoreSnaps, setHasMoreSnaps] = useState(true);
@@ -2282,6 +2282,15 @@ export default function SnapsContent({ startSnapId, embedded = false, feedMode =
  let [isCreatorOpen, setIsCreatorOpen] = useState(false);
  let [startIndex, setStartIndex] = useState(0);
  let currentUser = localStorage.getItem('currentUser') || '';
+
+ useEffect(() => {
+ if (!createSnapRequest) return;
+ if (!currentUser) {
+ if (window.showAuthPrompt) window.showAuthPrompt('Log in to create snaps');
+ return;
+ }
+ setIsCreatorOpen(true);
+ }, [createSnapRequest, currentUser]);
 
  // Seen-posts tracking (localStorage)
  const SEEN_KEY = '__tmob_viewed_ids';
