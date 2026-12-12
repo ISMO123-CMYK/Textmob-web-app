@@ -2259,7 +2259,7 @@ function SnapsTab({ posts, setPosts, username, setTab, isOrg, accent, accentText
           <p className="text-xs text-gray-400 mt-0.5">{snaps.length} clips · {totalViews.toLocaleString()} views · {totalEarned.toLocaleString()} coins earned</p>
         </div>
         <button
-          onClick={() => window.Lexum ? window.Lexum.navigate('/snaps') : (window.location.href = '/snaps')}
+          onClick={() => window.Lexum ? window.Lexum.navigate('/?view=snaps&createSnap=1') : (window.location.href = '/?view=snaps&createSnap=1')}
           className={cn("h-9 px-4 rounded-lg text-white text-xs font-bold flex-shrink-0", accent)}
         >
           New snap
