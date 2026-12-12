@@ -218,7 +218,7 @@ export default function MakePostContent(props) {
             isBusy={aiBusy}
             onGenerate={generateAi}
             placeholder="Write your post. Use the buttons for basic formatting."
-            canNext={text.trim().length > 0 || aiDraft.trim().length > 0}
+            canNext={true}
             maxLength={isVerifiedUser ? 10000 : 1000}
             isVerified={isVerifiedUser}
             linkPreview={linkPreview}
@@ -236,8 +236,8 @@ export default function MakePostContent(props) {
             media={media}
             images={media.filter((m) => m.type === 'image')}
             videos={media.filter((m) => m.type === 'video')}
-            onAdd={setMedia}
-            onRemove={setMedia}
+            onAdd={(items) => setMedia((previous) => [...previous, ...items])}
+            onRemove={(item) => setMedia((previous) => previous.filter((entry) => entry !== item))}
             onNext={() => setStep('preview')}
             maxImages={10}
             maxVideos={1}
