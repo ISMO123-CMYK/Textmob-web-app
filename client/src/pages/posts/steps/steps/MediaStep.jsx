@@ -120,15 +120,15 @@ export default function MediaStep({ media, images, videos, onAdd, onRemove, onNe
               ? '1 video selected.'
               : 'Up to ' + maxImages + ' photos or one video. JPG, PNG, WebP and MP4 accepted.'}
         </span>
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept="image/*,video/*"
-          className="sr-only"
-          onChange={(event) => handleFiles(event.target.files)}
-        />
       </button>
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        accept="image/*,video/*"
+        className="sr-only"
+        onChange={(event) => handleFiles(event.target.files)}
+      />
 
       {error && (
         <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-600">
