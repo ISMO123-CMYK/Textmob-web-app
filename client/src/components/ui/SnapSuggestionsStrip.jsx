@@ -186,8 +186,8 @@ export function SnapSuggestionsStrip({ username }) {
                   <span
                     className={
                       isSeen
-                        ? 'absolute top-1.5 right-1.5 rounded-full bg-black/55 backdrop-blur-md px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wide text-white'
-                        : 'absolute top-1.5 right-1.5 rounded-full bg-red-500 px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wide text-white'
+                        ? 'absolute top-1.5 right-1.5 rounded-full bg-black/55 backdrop-blur-md px-1.5 py-0.5 text-[8px] font-black tracking-wide text-white'
+                        : 'absolute top-1.5 right-1.5 rounded-full bg-red-500 px-1.5 py-0.5 text-[8px] font-black tracking-wide text-white'
                     }
                   >
                     {isSeen ? 'Viewed' : 'new'}

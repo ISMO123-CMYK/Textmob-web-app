@@ -935,16 +935,11 @@ function WalletTab({ username, stats, posts = [], isOrg, accent, verified, setTa
       {/* ── Sub-Tab 1: Wallet ── */}
       {subTab === 'wallet' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-xl border border-gray-200 bg-white p-4">
               <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Mobcoin Rate</p>
               <p className="text-base font-extrabold text-gray-900 mt-1">1 MC = ₦0.10</p>
               <p className="text-[11px] text-gray-500 mt-0.5">Fixed creator conversion rate</p>
-            </div>
-            <div className="rounded-xl border border-gray-200 bg-white p-4">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Welcome Reward</p>
-              <p className="text-base font-extrabold text-brand-600 mt-1">500 Mobcoins</p>
-              <p className="text-[11px] text-gray-500 mt-0.5">Credited to every new creator</p>
             </div>
             <div className="rounded-xl border border-gray-200 bg-white p-4">
               <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Minimum Payout</p>

@@ -21,7 +21,7 @@ export default function SignupForm({ switchToLogin }) {
       subtitle: 'How should we reach you?',
       fields: [
         { name: 'email', label: 'Email address', type: 'email', required: true, validate: isValidEmail },
-        { name: 'phone', label: 'Phone number', type: 'tel', required: false, validate: isValidPhone },
+        { name: 'phone', label: 'Phone number', type: 'tel', required: true, validate: isValidPhone },
       ],
     },
     {

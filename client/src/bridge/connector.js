@@ -120,9 +120,17 @@ export function ensureLoudaSession() {
     const verifyRes = await loudaFetch(
       `/api/textmob/verify?userId=${encodeURIComponent(username)}`
     );
-    const verify = await verifyRes.json().catch(() => ({}));
+    let verify = await verifyRes.json().catch(() => ({}));
     if (!verifyRes.ok || verify.error) {
-      throw new Error(verify.error || 'Textmob account not found in Louda');
+      // Fresh Textmob signups are not visible to Louda's Textmob mirror yet.
+      // Fall back to the local profile so provisioning still runs instead of
+      // leaving the account unable to open Messages.
+      const profileRes = await apiFetch(`/profile/${encodeURIComponent(username)}`);
+      const localProfile = await profileRes.json().catch(() => ({}));
+      if (!profileRes.ok || !localProfile?.username) {
+        throw new Error(verify.error || 'Textmob account not found in Louda');
+      }
+      verify = { textmobUser: localProfile, alreadyInLouda: false };
     }
     const profile = mapTextmobProfile(verify.textmobUser || { username });
 

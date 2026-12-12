@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { apiFetch } from '../../config/api';
 import { cn } from '../../utils/classNames';
 import GiftIcon from '../../components/ui/GiftIcon';
@@ -16,20 +16,217 @@ function formatStat(num) {
   return n.toLocaleString();
 }
 
-function SkeletonCard() {
+function getAvatarInitials(fullname, username) {
+  const fallback = username || '?';
+  if (!fullname) return fallback[0].toUpperCase();
+  const parts = fullname.trim().split(' ');
+  return (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : parts[0][0]).toUpperCase();
+}
+
+function Avatar({ user, size = 'md', ring = 'default' }) {
   return (
-    <div className="tm-glass-card rounded-3xl p-4 md:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3.5 md:gap-4 animate-pulse">
-      <div className="flex items-center gap-3 md:gap-4 flex-1">
-        <div className="w-10 h-11 md:w-11 md:h-12 rounded-2xl bg-gray-200/70 dark:bg-white/10 flex-shrink-0" />
-        <div className="w-11 h-11 md:w-13 md:h-13 rounded-full bg-gray-200/70 dark:bg-white/10 flex-shrink-0" />
-        <div className="flex-1 space-y-2 min-w-0">
-          <div className="h-4 bg-gray-200/70 dark:bg-white/10 rounded w-2/5" />
-          <div className="h-3 bg-gray-200/50 dark:bg-white/5 rounded w-1/4" />
+    <span
+      className={cn(
+        'flex flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-600 font-black text-white',
+        size === 'lg' ? 'h-20 w-20 text-xl' : size === 'sm' ? 'h-9 w-9 text-[11px]' : 'h-14 w-14 text-sm',
+        ring === 'champion' && 'ring-4 ring-white/25',
+        ring === 'silver' && 'ring-2 ring-slate-200 dark:ring-slate-600',
+        ring === 'bronze' && 'ring-2 ring-orange-200 dark:ring-orange-500/40'
+      )}
+    >
+      {user.avatar ? (
+        <img src={user.avatar} alt={user.fullname || user.username} className="h-full w-full object-cover" />
+      ) : (
+        getAvatarInitials(user.fullname, user.username)
+      )}
+    </span>
+  );
+}
+
+function Crown({ className = 'h-3.5 w-3.5' }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+      <path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5m14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z" />
+    </svg>
+  );
+}
+
+const PODIUM = {
+  1: {
+    label: 'Champion',
+    order: 'order-1 md:order-2',
+    card: 'border-brand-600 bg-brand-600 text-white',
+    chip: 'bg-white/15 text-white',
+    handle: 'text-white/70',
+    soft: 'text-white/60',
+    rule: 'border-white/20',
+    avatarRing: 'champion',
+    gift: 'border-white/40 text-white hover:bg-white/10',
+    numeral: 'text-white/10',
+  },
+  2: {
+    label: 'Runner-up',
+    order: 'order-2 md:order-1',
+    card: 'border-gray-200 bg-white dark:border-white/10 dark:bg-slate-900',
+    chip: 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300',
+    handle: 'text-gray-500 dark:text-slate-400',
+    soft: 'text-gray-400 dark:text-slate-500',
+    rule: 'border-gray-200 dark:border-white/10',
+    avatarRing: 'silver',
+    gift: 'border-gray-200 text-gray-700 hover:border-brand-600 hover:text-brand-600 dark:border-white/10 dark:text-slate-300 dark:hover:border-brand-400 dark:hover:text-brand-400',
+    numeral: 'text-gray-900/[0.045] dark:text-white/[0.05]',
+  },
+  3: {
+    label: 'Third place',
+    order: 'order-3',
+    card: 'border-orange-200 bg-orange-50/70 dark:border-orange-500/30 dark:bg-orange-500/[0.06]',
+    chip: 'bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300',
+    handle: 'text-gray-500 dark:text-slate-400',
+    soft: 'text-gray-400 dark:text-slate-500',
+    rule: 'border-orange-200/70 dark:border-orange-500/20',
+    avatarRing: 'bronze',
+    gift: 'border-orange-200 text-orange-700 hover:bg-orange-100/60 dark:border-orange-500/30 dark:text-orange-300 dark:hover:bg-orange-500/10',
+    numeral: 'text-orange-900/[0.06] dark:text-orange-200/[0.07]',
+  },
+};
+
+function PodiumCard({ user, rank, currentUser, onGift }) {
+  const tone = PODIUM[rank] || PODIUM[3];
+  const isFirst = rank === 1;
+  const isYou = !!currentUser && String(user.username).toLowerCase() === String(currentUser).toLowerCase();
+  const score = Number(user.score) || (Number(user.totalLikes) || 0) + (Number(user.followersCount) || 0);
+  const statTile = isFirst ? 'bg-white/10' : 'bg-gray-50 dark:bg-white/5';
+
+  return (
+    <article
+      className={cn(
+        'relative overflow-hidden rounded-3xl border p-4 transition-colors md:p-5',
+        tone.order,
+        tone.card,
+        isYou && !isFirst && 'border-brand-600 dark:border-brand-400'
+      )}
+    >
+      <span className={cn('pointer-events-none absolute -right-1 -top-4 select-none text-[86px] font-black leading-none tracking-tighter', tone.numeral)}>
+        {rank}
+      </span>
+
+      <div className="relative flex items-center justify-between">
+        <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-[0.14em]', tone.chip)}>
+          {isFirst && <Crown className="h-2.5 w-2.5 text-amber-300" />}
+          {isYou ? 'You' : tone.label}
+        </span>
+        <span className={cn('text-[10px] font-black uppercase tracking-[0.18em]', tone.soft)}>
+          #{String(rank).padStart(2, '0')}
+        </span>
+      </div>
+
+      <a href={`/@${user.username}`} data-lexum={true} className="relative mt-3 flex flex-col items-center text-center">
+        <Avatar user={user} size={isFirst ? 'lg' : 'md'} ring={tone.avatarRing} />
+        <span className="mt-2.5 block w-full truncate text-sm font-black leading-tight md:text-base">
+          {user.fullname || user.username}
+        </span>
+        <span className={cn('mt-0.5 block w-full truncate text-[11px] font-medium', tone.handle)}>
+          @{user.username}
+        </span>
+      </a>
+
+      <div className={cn('relative mt-4 rounded-2xl px-3 py-2.5 text-center', statTile)}>
+        <p className={cn('text-[9px] font-black uppercase tracking-[0.16em]', tone.soft)}>Total score</p>
+        <p className="mt-0.5 text-2xl font-black tracking-tight">{formatStat(score)}</p>
+      </div>
+
+      <div className="relative mt-2 grid grid-cols-2 gap-2">
+        <div className={cn('rounded-xl px-2 py-2 text-center', statTile)}>
+          <p className="text-xs font-black">{formatStat(user.totalLikes)}</p>
+          <p className={cn('mt-0.5 text-[9px] font-bold uppercase tracking-wide', tone.soft)}>Likes</p>
+        </div>
+        <div className={cn('rounded-xl px-2 py-2 text-center', statTile)}>
+          <p className="text-xs font-black">{formatStat(user.followersCount)}</p>
+          <p className={cn('mt-0.5 text-[9px] font-bold uppercase tracking-wide', tone.soft)}>Followers</p>
         </div>
       </div>
-      <div className="flex items-center gap-6 pt-2.5 md:pt-0 border-t border-gray-200/50 dark:border-white/10 md:border-t-0 pl-1 md:pl-0">
-        <div className="w-14 h-7 bg-gray-200/50 dark:bg-white/5 rounded" />
-        <div className="w-14 h-7 bg-gray-200/50 dark:bg-white/5 rounded" />
+
+      <button
+        type="button"
+        onClick={() => onGift(user)}
+        className={cn('relative mt-3 w-full rounded-full border py-2 text-[9px] font-black uppercase tracking-[0.12em] transition-colors', tone.gift)}
+      >
+        Gift Mobcoins
+      </button>
+    </article>
+  );
+}
+
+function ShortlistRow({ user, rank, currentUser, onGift }) {
+  const isYou = !!currentUser && String(user.username).toLowerCase() === String(currentUser).toLowerCase();
+  const score = Number(user.score) || (Number(user.totalLikes) || 0) + (Number(user.followersCount) || 0);
+
+  return (
+    <div className="flex items-center gap-3 px-4 py-4 md:gap-5 md:px-5">
+      <span className="w-7 flex-shrink-0 text-sm font-black tabular-nums text-gray-300 dark:text-slate-600">
+        {String(rank).padStart(2, '0')}
+      </span>
+      <Avatar user={user} size="sm" />
+      <a href={`/@${user.username}`} data-lexum={true} className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-bold">
+          {user.fullname || user.username}
+          {isYou && <span className="ml-1.5 text-[10px] font-black uppercase text-brand-600 dark:text-brand-400">You</span>}
+        </span>
+        <span className="block truncate text-[11px] text-gray-500 dark:text-slate-400">@{user.username}</span>
+      </a>
+      <div className="hidden w-40 flex-shrink-0 grid-cols-2 gap-4 text-right sm:grid">
+        <div>
+          <p className="text-xs font-bold">{formatStat(user.totalLikes)}</p>
+          <p className="text-[9px] font-bold uppercase tracking-wide text-gray-400">Likes</p>
+        </div>
+        <div>
+          <p className="text-xs font-bold">{formatStat(user.followersCount)}</p>
+          <p className="text-[9px] font-bold uppercase tracking-wide text-gray-400">Followers</p>
+        </div>
+      </div>
+      <span className="w-12 flex-shrink-0 text-right text-sm font-black tabular-nums">{formatStat(score)}</span>
+      <button
+        type="button"
+        onClick={() => onGift(user)}
+        className="flex-shrink-0 rounded-full border border-gray-200 px-3 py-1.5 text-[10px] font-black uppercase tracking-wide text-gray-600 transition-colors hover:border-brand-600 hover:text-brand-600 dark:border-white/10 dark:text-slate-300 dark:hover:border-brand-400 dark:hover:text-brand-400"
+      >
+        Gift
+      </button>
+    </div>
+  );
+}
+
+function PageSkeleton() {
+  return (
+    <div className="animate-pulse">
+      <div className="grid gap-4 md:grid-cols-3 md:items-end">
+        {[0, 1, 2].map(i => (
+          <div
+            key={i}
+            className={cn(
+              'rounded-3xl border border-gray-200 bg-white p-5 dark:border-white/10 dark:bg-slate-900',
+              i === 1 ? 'order-1 md:order-2' : i === 0 ? 'order-2 md:order-1' : 'order-3'
+            )}
+          >
+            <div className="h-2 w-16 rounded-full bg-gray-100 dark:bg-white/10" />
+            <div className="mt-6 flex items-center gap-4">
+              <div className="h-16 w-16 rounded-full bg-gray-100 dark:bg-white/10" />
+              <div className="flex-1 space-y-2">
+                <div className="h-3 w-2/3 rounded-full bg-gray-100 dark:bg-white/10" />
+                <div className="h-2 w-1/3 rounded-full bg-gray-100 dark:bg-white/10" />
+              </div>
+            </div>
+            <div className="mt-6 h-8 w-24 rounded-lg bg-gray-100 dark:bg-white/10" />
+          </div>
+        ))}
+      </div>
+      <div className="mt-10 space-y-4">
+        {[0, 1].map(i => (
+          <div key={i} className="flex items-center gap-3 border-t border-gray-200 pt-4 dark:border-white/10">
+            <div className="h-9 w-9 rounded-full bg-gray-100 dark:bg-white/10" />
+            <div className="h-3 w-1/3 rounded-full bg-gray-100 dark:bg-white/10" />
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -40,48 +237,23 @@ export default function HallOfFameContent() {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [showRankTips, setShowRankTips] = useState(false);
   const [giftTarget, setGiftTarget] = useState(null);
   const [giftAmount, setGiftAmount] = useState('');
   const [giftSending, setGiftSending] = useState(false);
   const [giftStatus, setGiftStatus] = useState(null);
-  const [menuIdx, setMenuIdx] = useState(null);
 
-  const menuRefs = useRef({});
+  const currentUser = localStorage.currentUser || localStorage.getItem('currentUser') || '';
 
   useEffect(() => {
-    function handleKeyDown(e) {
-      if (e.key === 'Escape') {
-        setShowRankTips(false);
-        setMenuIdx(null);
-        if (giftTarget) {
-          setGiftTarget(null);
-          setGiftAmount('');
-          setGiftStatus(null);
-        }
-      }
+    function onKey(e) {
+      if (e.key !== 'Escape') return;
+      setGiftTarget(null);
+      setGiftAmount('');
+      setGiftStatus(null);
     }
-    function handleClickOutside(e) {
-      if (menuIdx !== null) {
-        const mobRef = menuRefs.current[`mobile-${menuIdx}`];
-        const dskRef = menuRefs.current[`desktop-${menuIdx}`];
-        const isInsideMob = mobRef && mobRef.contains(e.target);
-        const isInsideDsk = dskRef && dskRef.contains(e.target);
-        if (!isInsideMob && !isInsideDsk) {
-          setMenuIdx(null);
-        }
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown);
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('touchstart', handleClickOutside);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('touchstart', handleClickOutside);
-    };
-  }, [showRankTips, giftTarget, menuIdx]);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   async function fetchLeaderboard(isRefresh = false) {
     if (isRefresh) setRefreshing(true);
@@ -90,13 +262,10 @@ export default function HallOfFameContent() {
     try {
       const res = await apiFetch('/leaderboard');
       const data = await res.json();
-      if (data?.success) {
-        setLeaders(data.leaderboard || []);
-      } else {
-        setErrorMessage("Couldn't load leaderboard.");
-      }
+      if (data?.success) setLeaders(data.leaderboard || []);
+      else setErrorMessage("Couldn't load the board.");
     } catch {
-      setErrorMessage("Network error.");
+      setErrorMessage('Network error.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -107,37 +276,28 @@ export default function HallOfFameContent() {
     fetchLeaderboard();
   }, []);
 
-  function getAvatarInitials(fullname, username) {
-    const fallback = username || '?';
-    if (!fullname) return fallback[0].toUpperCase();
-    const parts = fullname.trim().split(' ');
-    return (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : parts[0][0]).toUpperCase();
+  function openGift(user) {
+    setGiftTarget(user);
+    setGiftAmount('');
+    setGiftStatus(null);
   }
 
   async function handleGiftTransfer() {
     setGiftStatus(null);
     const amount = parseInt(giftAmount, 10);
-    const currentUsername = localStorage.currentUser || localStorage.getItem('currentUser');
-
     if (!giftTarget?.username) return setGiftStatus({ error: 'Invalid recipient.' });
     if (!amount || amount <= 0) return setGiftStatus({ error: 'Enter a valid amount.' });
-    if (!currentUsername) return setGiftStatus({ error: 'Sign in to send.' });
+    if (!currentUser) return setGiftStatus({ error: 'Sign in to send.' });
 
     setGiftSending(true);
     try {
-      const res = await apiFetch(`/t/send-mobcoins`, {
+      const res = await apiFetch('/t/send-mobcoins', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fromId: currentUsername,
-          toIds: [giftTarget.username],
-          amount
-        })
+        body: JSON.stringify({ fromId: currentUser, toIds: [giftTarget.username], amount }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.success) {
-        return setGiftStatus({ error: data?.error || 'Failed.' });
-      }
+      if (!res.ok || !data?.success) return setGiftStatus({ error: data?.error || 'Failed.' });
       setGiftStatus({ success: data.message || 'Sent!' });
       fetchLeaderboard(true);
     } catch {
@@ -147,426 +307,139 @@ export default function HallOfFameContent() {
     }
   }
 
-  const rankTips = [
-    {
-      d: 'M12 20h9M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z',
-      c: 'text-brand-400 bg-brand-500/10 border border-brand-500/20',
-      t: 'Quality Content',
-      b: 'Create high-value posts that resonate with the community. Posts with media and substantial discussions attract genuine likes and followers.'
-    },
-    {
-      d: 'M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z',
-      c: 'text-emerald-400 bg-emerald-500/10 border border-emerald-500/20',
-      t: 'Community Engagement',
-      b: 'Every like on your posts and every new follower strengthens your rank in the Hall of Fame. Interacting actively drives authentic growth.'
-    },
-    {
-      d: 'M3 3h18v18H3zM21 9H3M12 15l3-3M9 12l3 3',
-      c: 'text-purple-400 bg-purple-500/10 border border-purple-500/20',
-      t: 'Consistent Presence',
-      b: 'Regular posting and active participation across discussions build long-term momentum on the leaderboard.'
-    },
-  ];
+  const topThree = leaders.slice(0, 3);
+  const shortlist = leaders.slice(3);
 
   return (
-    <div className="min-h-screen tm-canvas text-gray-900 dark:text-slate-100 pb-24 md:pb-12 selection:bg-brand-600 selection:text-white">
-      <div className="max-w-3xl md:max-w-5xl mx-auto px-4 md:px-8 pt-6 md:pt-10">
-
-        {/* Header Section */}
-        <div className="flex items-center justify-between mb-8">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-full bg-brand-600 flex items-center justify-center text-white flex-shrink-0">
-              <svg viewBox="0 0 24 24" className="w-6 h-6 fill-current text-white" strokeWidth="0">
-                <path d="M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0011 15.9V19H7v2h10v-2h-4v-3.1c1.77-.41 3.22-1.6 3.61-3.06C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z" />
-              </svg>
+    <div className="min-h-screen tm-canvas pb-24 text-gray-900 selection:bg-brand-600 selection:text-white dark:text-slate-100 md:pb-12">
+      <div className="mx-auto max-w-5xl px-4 pt-6 md:px-8 md:pt-10">
+        <header className="rounded-3xl border border-gray-200 bg-white p-5 dark:border-white/10 dark:bg-slate-900 md:p-7">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex items-start gap-4">
+              <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-brand-600 text-white">
+                <Crown className="h-6 w-6" />
+              </div>
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-[0.28em] text-brand-600 dark:text-brand-400">
+                  Textmob honours
+                </p>
+                <h1 className="mt-1 text-3xl font-black tracking-tight md:text-4xl">Hall of Fame</h1>
+                <p className="mt-2 max-w-lg text-sm leading-relaxed text-gray-500 dark:text-slate-400">
+                  The five names with the strongest reach on Textmob — ranked all time by the likes their work has
+                  earned and the audience that keeps coming back.
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="text-2xl md:text-3xl font-black text-gray-900 dark:text-slate-100 tracking-tight">Hall of Fame</h1>
-              <p className="text-xs md:text-sm text-gray-500 dark:text-slate-400 mt-0.5 font-medium">Top 5 • by likes + followers • all time</p>
+            <div className="flex items-center gap-2 sm:flex-col sm:items-end">
+              <button
+                type="button"
+                onClick={() => fetchLeaderboard(true)}
+                disabled={refreshing}
+                className="rounded-full border border-gray-200 px-4 py-2 text-[10px] font-black uppercase tracking-[0.12em] text-gray-600 transition-colors hover:border-brand-600 hover:text-brand-600 disabled:opacity-40 dark:border-white/10 dark:text-slate-300 dark:hover:border-brand-400 dark:hover:text-brand-400"
+              >
+                {refreshing ? 'Refreshing…' : 'Refresh'}
+              </button>
             </div>
           </div>
+        </header>
 
-          <div className="flex items-center gap-2.5">
-            <button
-              onClick={() => fetchLeaderboard(true)}
-              disabled={refreshing}
-              title="Refresh"
-              className="w-10 h-10 rounded-full tm-glass border border-gray-200/70 dark:border-white/10 flex items-center justify-center text-gray-600 dark:text-slate-300 hover:text-gray-900 dark:hover:text-white transition-all active:scale-90 disabled:opacity-40 tm-no-shadow"
-            >
-              <svg viewBox="0 0 24 24" className={cn("w-4 h-4 fill-none stroke-current", refreshing && "animate-spin")} strokeWidth="2.2">
-                <polyline points="23 4 23 10 17 10" />
-                <path d="M20.49 15a9 9 0 11-2.12-9.36L23 10" />
-              </svg>
-            </button>
-            <button
-              onClick={() => setShowRankTips(true)}
-              className="flex items-center gap-1.5 h-10 px-4 rounded-full tm-glass border border-gray-200/70 dark:border-white/10 text-xs font-bold text-brand-600 dark:text-brand-400 hover:bg-brand-50 dark:hover:bg-white/10 active:scale-95 transition-all tm-no-shadow"
-            >
-              <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="16" x2="12" y2="12" />
-                <line x1="12" y1="8" x2="12.01" y2="8" />
-              </svg>
-              How to rank
-            </button>
-          </div>
-        </div>
-
-        {/* Content Body */}
-        {loading ? (
-          <div className="space-y-4 md:space-y-5">
-            {[0, 1, 2, 3, 4].map(idx => <SkeletonCard key={idx} />)}
-          </div>
-        ) : errorMessage ? (
-          <div className="bg-[#0b101e] md:bg-white border border-red-900/40 md:border-red-100 rounded-2xl p-6 text-center shadow-sm">
-            <p className="text-sm text-red-400 font-semibold">{errorMessage}</p>
-            <button
-              onClick={() => fetchLeaderboard(true)}
-              className="mt-3 px-4 py-1.5 rounded-full bg-red-950/40 text-red-300 border border-red-800/50 text-xs font-bold hover:bg-red-900/40 transition-colors"
-            >
-              Try Again
-            </button>
-          </div>
-        ) : leaders.length === 0 ? (
-          <div className="bg-[#0b101e] md:bg-white border border-gray-800/60 md:border-[#E7EAF2] rounded-2xl px-4 py-20 text-center shadow-sm">
-            <p className="text-sm font-medium text-gray-400">No entries recorded yet. Be the first to claim the top spot!</p>
-          </div>
-        ) : (
-          <div className="space-y-3.5">
-            {leaders.map((user, idx) => {
-              const rank = idx + 1;
-              const isGold = rank === 1;
-              const isSilver = rank === 2;
-              const isBronze = rank === 3;
-              const isMenuOpen = menuIdx === idx;
-
-              return (
-                <div
-                  key={user.id || user.username || idx}
-                  className={cn(
-                    "rounded-3xl tm-glass-card p-3.5 md:p-6 flex flex-col md:flex-row md:items-center justify-between gap-3 md:gap-5 transition-all duration-200 relative",
-                    isGold
-                      ? "border-amber-400/60 dark:border-amber-500/40"
-                      : isSilver
-                      ? "border-slate-300/80 dark:border-slate-600/50"
-                      : isBronze
-                      ? "border-orange-300/70 dark:border-orange-500/40"
-                      : "hover:border-brand-300 dark:hover:border-brand-500/40"
-                  )}
-                >
-                  {/* Top Row on Mobile / Left Group on Desktop: Rank Badge + Avatar + User Info + Mobile Menu */}
-                  <div className="flex items-center justify-between gap-3 min-w-0 flex-1">
-                    <div className="flex items-center gap-3 md:gap-4 min-w-0 flex-1">
-                      {/* Rank Badge */}
-                      <div className="flex-shrink-0">
-                        {isGold ? (
-                          <div className="w-10 h-12 md:w-11 md:h-14 rounded-lg bg-gradient-to-b from-amber-500/25 via-amber-600/15 to-amber-900/40 border border-amber-500/50 text-amber-300 flex flex-col items-center justify-center shadow-inner">
-                            <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 fill-amber-400 drop-shadow-sm">
-                              <path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5m14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z" />
-                            </svg>
-                            <span className="text-xs md:text-sm font-black leading-none mt-1">1</span>
-                          </div>
-                        ) : isSilver ? (
-                          <div className="w-10 h-10 md:w-11 md:h-12 rounded-lg bg-gradient-to-b from-slate-400/20 via-slate-500/10 to-slate-700/30 border border-slate-400/40 text-slate-200 flex items-center justify-center font-black text-xs md:text-base shadow-inner">
-                            2
-                          </div>
-                        ) : isBronze ? (
-                          <div className="w-10 h-10 md:w-11 md:h-12 rounded-lg bg-gradient-to-b from-orange-600/20 via-amber-700/10 to-amber-900/30 border border-orange-500/40 text-orange-200 flex items-center justify-center font-black text-xs md:text-base shadow-inner">
-                            3
-                          </div>
-                        ) : (
-                          <div className="w-10 h-10 md:w-11 md:h-12 rounded-lg bg-[#131929] border border-gray-800 text-gray-300 flex items-center justify-center font-black text-xs md:text-base">
-                            {rank}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Avatar */}
-                      <a
-                        href={`/@${user.username}`}
-                        data-lexum={true}
-                        className={cn(
-                          "relative w-11 h-11 md:w-13 md:h-13 rounded-full flex-shrink-0 transition-transform duration-200 hover:scale-105 block",
-                          isGold ? "ring-2 ring-amber-500/70" : isSilver ? "ring-2 ring-slate-400/50" : isBronze ? "ring-2 ring-orange-500/50" : "ring-1 ring-gray-700/50"
-                        )}
-                      >
-                        <div className="w-full h-full rounded-full overflow-hidden bg-gradient-to-br from-brand-600 to-indigo-800 flex items-center justify-center text-white text-xs md:text-base font-bold">
-                          {user.avatar ? (
-                            <img src={user.avatar} alt={user.fullname || user.username} className="w-full h-full object-cover" />
-                          ) : (
-                            getAvatarInitials(user.fullname, user.username)
-                          )}
-                        </div>
-                      </a>
-
-                      {/* Identifiers */}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 md:gap-2 flex-wrap">
-                          <a
-                            href={`/@${user.username}`}
-                            data-lexum={true}
-                            className="text-sm md:text-base font-bold text-gray-900 dark:text-slate-100 truncate hover:underline hover:text-brand-600 transition-colors"
-                          >
-                            {user.fullname || user.username}
-                          </a>
-                          {isGold && (
-                            <span className="inline-flex text-[9px] font-black tracking-wider px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/40 uppercase">
-                              GOLD
-                            </span>
-                          )}
-                          {isSilver && (
-                            <span className="inline-flex text-[9px] font-black tracking-wider px-1.5 py-0.5 rounded bg-slate-400/20 text-slate-300 border border-slate-400/40 uppercase">
-                              SILVER
-                            </span>
-                          )}
-                          {isBronze && (
-                            <span className="inline-flex text-[9px] font-black tracking-wider px-1.5 py-0.5 rounded bg-orange-500/20 text-orange-300 border border-orange-500/40 uppercase">
-                              BRONZE
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs md:text-sm text-gray-400 md:text-gray-500 truncate mt-0.5 font-mono">
-                          @{user.username}
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Mobile 3-dots Menu Button */}
-                    <div className="relative md:hidden flex-shrink-0" ref={el => menuRefs.current[`mobile-${idx}`] = el}>
-                      <button
-                        onClick={() => setMenuIdx(isMenuOpen ? null : idx)}
-                        className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-white hover:bg-white/5 transition-colors"
-                        aria-label="Options"
-                      >
-                        <svg viewBox="0 0 20 20" className="w-4 h-4" fill="currentColor">
-                          <circle cx="10" cy="4" r="1.5" />
-                          <circle cx="10" cy="10" r="1.5" />
-                          <circle cx="10" cy="16" r="1.5" />
-                        </svg>
-                      </button>
-
-                      {isMenuOpen && (
-                        <div className="absolute right-0 top-9 z-30 w-44 bg-[#0c101d] border border-gray-800 rounded-lg overflow-hidden shadow-2xl animate-in fade-in slide-in-from-top-2 duration-100" role="menu">
-                          <a
-                            href={`/@${user.username}`}
-                            data-lexum={true}
-                            onClick={() => setMenuIdx(null)}
-                            className="w-full flex items-center gap-3 px-4 py-3 text-xs text-gray-300 hover:bg-white/5 font-semibold border-b border-gray-800/80 transition-colors"
-                          >
-                            View Profile
-                          </a>
-                          <button
-                            onClick={() => {
-                              setMenuIdx(null);
-                              setGiftTarget(user);
-                              setGiftAmount('');
-                              setGiftStatus(null);
-                            }}
-                            className="w-full flex items-center gap-3 px-4 py-3 text-xs text-brand-400 font-bold hover:bg-brand-500/10 transition-colors text-left"
-                          >
-                            Gift Mobcoins
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Bottom Stats Row on Mobile / Right Stats Group on Desktop */}
-                  <div className="flex items-center justify-between md:justify-end gap-3.5 md:gap-6 pt-2.5 md:pt-0 border-t border-gray-800/50 md:border-t-0 flex-shrink-0">
-                    <div className="flex items-center gap-6 md:gap-6">
-                      {/* Likes Stat */}
-                      <div className="flex items-center gap-2">
-                        <svg className="w-4 h-4 text-pink-500/90 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
-                        </svg>
-                        <div>
-                          <div className="text-xs md:text-sm font-bold text-white md:text-gray-900 leading-tight">
-                            {formatStat(user.totalLikes)}
-                          </div>
-                          <div className="text-[10px] text-gray-400 md:text-gray-500 font-medium leading-none mt-0.5">
-                            Likes
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Followers Stat */}
-                      <div className="flex items-center gap-2">
-                        <svg className="w-4 h-4 text-brand-400/90 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-                        </svg>
-                        <div>
-                          <div className="text-xs md:text-sm font-bold text-white leading-tight">
-                            {formatStat(user.followersCount)}
-                          </div>
-                          <div className="text-[10px] text-gray-400 font-medium leading-none mt-0.5">
-                            Followers
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Desktop 3-dots Menu Button */}
-                    <div className="relative hidden md:block" ref={el => menuRefs.current[`desktop-${idx}`] = el}>
-                      <button
-                        onClick={() => setMenuIdx(isMenuOpen ? null : idx)}
-                        className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-white hover:bg-white/5 transition-colors"
-                        aria-label="Options"
-                      >
-                        <svg viewBox="0 0 20 20" className="w-4 h-4" fill="currentColor">
-                          <circle cx="10" cy="4" r="1.5" />
-                          <circle cx="10" cy="10" r="1.5" />
-                          <circle cx="10" cy="16" r="1.5" />
-                        </svg>
-                      </button>
-
-                      {isMenuOpen && (
-                        <div className="absolute right-0 top-9 z-30 w-44 bg-[#0c101d] border border-gray-800 rounded-lg overflow-hidden shadow-2xl animate-in fade-in slide-in-from-top-2 duration-100" role="menu">
-                          <a
-                            href={`/@${user.username}`}
-                            data-lexum={true}
-                            onClick={() => setMenuIdx(null)}
-                            className="w-full flex items-center gap-3 px-4 py-3 text-xs text-gray-300 hover:bg-white/5 font-semibold border-b border-gray-800/80 transition-colors"
-                          >
-                            View Profile
-                          </a>
-                          <button
-                            onClick={() => {
-                              setMenuIdx(null);
-                              setGiftTarget(user);
-                              setGiftAmount('');
-                              setGiftStatus(null);
-                            }}
-                            className="w-full flex items-center gap-3 px-4 py-3 text-xs text-brand-400 font-bold hover:bg-brand-500/10 transition-colors text-left"
-                          >
-                            Gift Mobcoins
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Bottom Banner Section */}
-        <div className="mt-5 bg-gradient-to-r from-brand-950/40 via-[#0a1224] to-brand-950/20 md:from-white md:via-[#F1F3FF] md:to-white border border-brand-900/40 md:border-brand-100 rounded-2xl p-4 md:p-6 flex items-center justify-between gap-4 shadow-sm">
-          <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-lg bg-brand-600/20 border border-brand-500/30 flex items-center justify-center text-brand-400 flex-shrink-0">
-              <svg viewBox="0 0 24 24" className="w-5 h-5 fill-none stroke-current" strokeWidth="2">
-                <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
-                <polyline points="17 6 23 6 23 12" />
-              </svg>
+        <main className="pt-5 md:pt-7">
+          {loading ? (
+            <PageSkeleton />
+          ) : errorMessage ? (
+            <div className="rounded-3xl border border-red-200 bg-white px-6 py-12 text-center dark:border-red-500/30 dark:bg-slate-900">
+              <p className="text-sm font-bold text-red-600 dark:text-red-400">{errorMessage}</p>
+              <button
+                type="button"
+                onClick={() => fetchLeaderboard(true)}
+                className="mt-4 rounded-full border border-red-200 px-4 py-1.5 text-xs font-black uppercase tracking-wide text-red-600 transition-colors hover:bg-red-50 dark:border-red-500/30 dark:text-red-400 dark:hover:bg-red-500/10"
+              >
+                Try again
+              </button>
             </div>
-            <div>
-              <p className="text-xs md:text-sm font-bold text-brand-400 md:text-brand-700">
-                Ranking is based on total likes and followers.
-              </p>
-              <p className="text-[11px] md:text-xs text-gray-400 md:text-gray-500 mt-0.5">
-                Consistent engagement. Quality content. Real impact.
+          ) : leaders.length === 0 ? (
+            <div className="rounded-3xl border border-gray-200 bg-white px-6 py-20 text-center dark:border-white/10 dark:bg-slate-900">
+              <p className="text-sm font-medium text-gray-500 dark:text-slate-400">
+                The board is still empty. Be the first name here.
               </p>
             </div>
-          </div>
+          ) : (
+            <>
+              <section className="grid gap-4 md:grid-cols-3 md:items-end">
+                {topThree.map((user, index) => (
+                  <PodiumCard
+                    key={user.id || user.username || index}
+                    user={user}
+                    rank={index + 1}
+                    currentUser={currentUser}
+                    onGift={openGift}
+                  />
+                ))}
+              </section>
 
-          <button
-            onClick={() => setShowRankTips(true)}
-            className="hidden sm:flex items-center gap-1 text-xs font-semibold text-brand-400/80 hover:text-brand-300 transition-colors whitespace-nowrap"
-          >
-            <span>Top 5 by likes + followers • all time</span>
-            <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2.5">
-              <polyline points="9 18 15 12 9 6" />
-            </svg>
-          </button>
-        </div>
+              {shortlist.length > 0 && (
+                <section className="mt-5 md:mt-7">
+                  <div className="mb-3 flex items-center justify-between px-1">
+                    <h2 className="text-[11px] font-black uppercase tracking-[0.2em] text-gray-500 dark:text-slate-400">
+                      Honourable mentions
+                    </h2>
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-gray-400">
+                      Ranks 4–{3 + shortlist.length}
+                    </span>
+                  </div>
+                  <div className="divide-y divide-gray-200 overflow-hidden rounded-3xl border border-gray-200 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-slate-900">
+                    {shortlist.map((user, index) => (
+                      <ShortlistRow
+                        key={user.id || user.username || index}
+                        user={user}
+                        rank={index + 4}
+                        currentUser={currentUser}
+                        onGift={openGift}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
+        </main>
       </div>
 
-      {/* How to Rank Strategy Modal */}
-      {showRankTips && (
-        <>
-          <div className="fixed inset-0 bg-black/70 z-40 transition-opacity" onClick={() => setShowRankTips(false)} />
-          <div role="dialog" aria-modal="true" className="fixed z-50 bottom-0 left-0 right-0 bg-[#0c101d] text-gray-100 rounded-t-lg md:inset-0 md:m-auto md:rounded-lg md:max-w-md md:h-fit border-t border-gray-800 md:border md:border-gray-800 flex flex-col shadow-2xl animate-in slide-in-from-bottom duration-200">
-            <div className="flex justify-center pt-3 pb-1 md:hidden">
-              <div className="w-10 h-1.5 rounded-full bg-gray-700" />
-            </div>
-            <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-gray-800/80">
-              <div>
-                <h3 className="text-sm font-black text-white">How to Rank in Hall of Fame</h3>
-                <p className="text-xs text-gray-400 mt-0.5">Top 5 by Total Likes & Followers</p>
-              </div>
-              <button
-                onClick={() => setShowRankTips(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-white hover:bg-gray-800"
-              >
-                <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2.5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-            <div className="overflow-y-auto max-h-[60vh] px-3 py-2 space-y-2">
-              {rankTips.map((tip, idx) => (
-                <div key={idx} className="flex items-start gap-3.5 px-3 py-3 rounded-lg bg-white/[0.02] border border-gray-800/50">
-                  <div className={cn("w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 font-bold", tip.c)}>
-                    <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2.5">
-                      <path strokeLinecap="round" strokeLinejoin="round" d={tip.d} />
-                    </svg>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h4 className="text-xs font-bold text-white">{tip.t}</h4>
-                    <p className="text-[11px] text-gray-400 mt-0.5 leading-relaxed">{tip.b}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="px-5 pb-8 md:pb-4 pt-3 border-t border-gray-800/80">
-              <button
-                onClick={() => setShowRankTips(false)}
-                className="w-full h-11 rounded-lg bg-brand-600 text-white text-xs font-bold hover:bg-brand-700 active:scale-[0.98] transition-all shadow-sm"
-              >
-                Got It
-              </button>
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* Gift Transfer Overlay Panel */}
       {giftTarget && (
-        <>
-          <div className="fixed inset-0 bg-black/70 z-40" onClick={() => setGiftTarget(null)} />
-          <div role="dialog" aria-modal="true" className="fixed z-50 bottom-0 left-0 right-0 bg-[#0c101d] text-gray-100 rounded-t-lg md:inset-0 md:m-auto md:rounded-lg md:max-w-sm md:h-fit border-t border-gray-800 md:border md:border-gray-800 flex flex-col shadow-2xl animate-in slide-in-from-bottom duration-200">
-            <div className="flex justify-center pt-3 pb-1 md:hidden">
-              <div className="w-10 h-1.5 rounded-full bg-gray-700" />
-            </div>
-            <div className="flex items-center justify-between px-5 pt-4 pb-3 border-b border-gray-800/80">
-              <h3 className="text-sm font-black text-white">Honor with Mobcoins</h3>
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={() => setGiftTarget(null)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={e => e.stopPropagation()}
+            className="w-full overflow-hidden rounded-t-3xl border border-gray-200 bg-white dark:border-white/10 dark:bg-slate-900 sm:max-w-sm sm:rounded-3xl"
+          >
+            <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4 dark:border-white/10">
+              <h3 className="text-sm font-black">Gift Mobcoins</h3>
               <button
+                type="button"
                 onClick={() => setGiftTarget(null)}
-                className="w-8 h-8 rounded-full flex items-center justify-center text-gray-400 hover:text-white hover:bg-gray-800"
+                aria-label="Close"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-white"
               >
-                <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="2.5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current" strokeWidth="2.4">
+                  <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </button>
             </div>
 
-            <div className="flex items-center gap-3 px-5 py-4 border-b border-gray-800/60 bg-white/[0.02]">
-              <div className="w-10 h-10 rounded-full overflow-hidden bg-brand-600 flex items-center justify-center text-white text-xs font-bold flex-shrink-0 shadow-inner">
-                {giftTarget.avatar ? (
-                  <img src={giftTarget.avatar} alt="" className="w-full h-full object-cover" />
-                ) : (
-                  getAvatarInitials(giftTarget.fullname, giftTarget.username)
-                )}
-              </div>
-              <div>
-                <p className="text-xs font-bold text-white">{giftTarget.fullname || giftTarget.username}</p>
-                <p className="text-[11px] font-mono text-gray-400 mt-0.5">@{giftTarget.username}</p>
+            <div className="flex items-center gap-3 border-b border-gray-200 px-5 py-4 dark:border-white/10">
+              <Avatar user={giftTarget} size="sm" />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold">{giftTarget.fullname || giftTarget.username}</p>
+                <p className="truncate text-[11px] text-gray-500 dark:text-slate-400">@{giftTarget.username}</p>
               </div>
             </div>
 
             <div className="px-5 py-5">
-              <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2">Amount to Transfer</label>
-              <div className="flex items-center gap-2.5 border border-gray-700 rounded-lg px-4 py-3 focus-within:border-brand-500 focus-within:ring-1 focus-within:ring-brand-500 transition-all bg-[#111625]">
+              <label className="block text-[10px] font-black uppercase tracking-[0.16em] text-gray-400">
+                Amount
+              </label>
+              <div className="mt-2 flex items-center gap-2 rounded-2xl border border-gray-200 px-3 py-2.5 transition-colors focus-within:border-brand-600 dark:border-white/10 dark:focus-within:border-brand-400">
                 <GiftIcon id="diamond" size={15} />
                 <input
                   type="number"
@@ -575,42 +448,44 @@ export default function HallOfFameContent() {
                   value={giftAmount}
                   onChange={e => setGiftAmount(e.target.value)}
                   placeholder="0"
-                  className="flex-1 text-sm bg-transparent outline-none text-white placeholder-gray-500 font-bold"
+                  className="flex-1 bg-transparent text-sm font-bold text-gray-900 outline-none placeholder:text-gray-300 dark:text-slate-100"
                   autoFocus
                 />
-                <span className="text-xs font-bold text-gray-400">Mobcoins</span>
+                <span className="text-[10px] font-bold uppercase tracking-wide text-gray-400">Mobcoins</span>
               </div>
-              <p className="text-[10px] font-medium text-gray-500 mt-2">In-app asset status · Non-fiat circulation</p>
+              <p className="mt-2 text-[10px] font-medium text-gray-400">In-app asset. Non-fiat circulation.</p>
             </div>
 
             {giftStatus?.error && (
-              <div className="mx-5 mb-4 text-xs font-semibold text-red-400 bg-red-950/40 border border-red-800/50 rounded-lg px-3.5 py-2.5">
+              <div className="mx-5 mb-4 rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-600 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-400">
                 {giftStatus.error}
               </div>
             )}
             {giftStatus?.success && (
-              <div className="mx-5 mb-4 text-xs font-semibold text-emerald-400 bg-emerald-950/40 border border-emerald-800/50 rounded-lg px-3.5 py-2.5">
+              <div className="mx-5 mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-400">
                 {giftStatus.success}
               </div>
             )}
 
-            <div className="px-5 pb-8 md:pb-4 flex gap-2 border-t border-gray-800/80 pt-3">
+            <div className="flex gap-2 border-t border-gray-200 px-5 py-4 dark:border-white/10">
               <button
+                type="button"
                 onClick={() => setGiftTarget(null)}
-                className="flex-1 h-11 rounded-lg border border-gray-700 text-xs font-bold text-gray-300 hover:bg-white/5 transition-all"
+                className="flex-1 rounded-full border border-gray-200 py-2.5 text-[11px] font-black uppercase tracking-[0.12em] text-gray-600 transition-colors hover:bg-gray-50 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/5"
               >
                 Cancel
               </button>
               <button
+                type="button"
                 onClick={handleGiftTransfer}
                 disabled={giftSending || !!giftStatus?.success}
-                className="flex-1 h-11 rounded-lg bg-brand-600 text-white text-xs font-bold hover:bg-brand-700 active:scale-[0.98] transition-all disabled:opacity-40 shadow-sm"
+                className="flex-1 rounded-full bg-brand-600 py-2.5 text-[11px] font-black uppercase tracking-[0.12em] text-white transition-colors hover:bg-brand-700 disabled:opacity-40"
               >
-                {giftSending ? 'Processing…' : giftStatus?.success ? 'Dispatched' : 'Confirm Gift'}
+                {giftSending ? 'Sending…' : giftStatus?.success ? 'Sent' : 'Send gift'}
               </button>
             </div>
           </div>
-        </>
+        </div>
       )}
     </div>
   );
