@@ -2508,15 +2508,24 @@ export default function SnapsContent({ startSnapId, embedded = false, feedMode =
 
  if (loading) {
  return (
+ <>
  <div className={embedded ? 'flex flex-col items-center justify-center py-20 gap-3' : 'fixed inset-0 tm-canvas flex flex-col items-center justify-center gap-4'}>
  <div className="w-10 h-10 rounded-full border-2 border-gray-300 dark:border-white/20 border-t-brand-600 animate-spin" />
  <p className="text-xs font-semibold text-gray-500 dark:text-slate-400">Loading Snaps…</p>
  </div>
+ <NewSnapModal
+ isOpen={isCreatorOpen}
+ onClose={() => setIsCreatorOpen(false)}
+ username={currentUser}
+ onPosted={handlePosted}
+ />
+ </>
  );
  }
 
  if (errorMsg) {
  return (
+ <>
  <div className={embedded ? 'flex flex-col items-center justify-center py-20 gap-4 px-6' : 'fixed inset-0 tm-canvas flex flex-col items-center justify-center gap-4 px-6'}>
  <p className="text-xs text-gray-500 dark:text-slate-400 text-center">{errorMsg}</p>
  <button
@@ -2526,6 +2535,13 @@ export default function SnapsContent({ startSnapId, embedded = false, feedMode =
  Retry
  </button>
  </div>
+ <NewSnapModal
+ isOpen={isCreatorOpen}
+ onClose={() => setIsCreatorOpen(false)}
+ username={currentUser}
+ onPosted={handlePosted}
+ />
+ </>
  );
  }
 
