@@ -23,6 +23,7 @@ export default function HomeDesktop({ initialView, startSnapId = null }) {
     return saved || 'foryou';
   });
   const [snapsRefreshKey, setSnapsRefreshKey] = useState(0);
+  const [createSnapRequest, setCreateSnapRequest] = useState(0);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const currentUser = localStorage.getItem('currentUser');
   const isLoggedIn = !!currentUser && currentUser !== 'undefined';
@@ -32,6 +33,17 @@ export default function HomeDesktop({ initialView, startSnapId = null }) {
       setActiveView(initialView);
     }
   }, [initialView]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('createSnap') !== '1') return;
+    params.delete('createSnap');
+    const query = params.toString();
+    const cleanUrl = window.location.pathname + (query ? '?' + query : '') + window.location.hash;
+    window.history.replaceState(window.history.state, '', cleanUrl);
+    setActiveView('snaps');
+    setCreateSnapRequest((current) => current + 1);
+  }, []);
 
   useEffect(() => {
     const onSwitchView = (e) => {
@@ -209,7 +221,7 @@ export default function HomeDesktop({ initialView, startSnapId = null }) {
           {activeView === 'posts' ? (
             <HomeFeed feedMode={feedMode} hideDesktopTabs desktopLayout />
           ) : (
-            <SnapsContent embedded feedMode={feedMode} refreshKey={snapsRefreshKey} startSnapId={startSnapId} />
+            <SnapsContent embedded feedMode={feedMode} refreshKey={snapsRefreshKey} startSnapId={startSnapId} createSnapRequest={createSnapRequest} />
           )}
         </div>
       </div>
