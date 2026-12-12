@@ -26,6 +26,7 @@ export default function HomeMobile({ initialView, startSnapId = null }) {
     return saved || 'foryou';
   });
   const [snapsRefreshKey, setSnapsRefreshKey] = useState(0);
+  const [createSnapRequest, setCreateSnapRequest] = useState(0);
   const { scrollDirection, isAtTop } = useScrollDirection();
   const isLoggedIn = !!localStorage.currentUser && localStorage.currentUser !== 'undefined';
 
@@ -44,11 +45,26 @@ export default function HomeMobile({ initialView, startSnapId = null }) {
       const next = e?.detail;
       if (next === 'foryou' || next === 'following' || next === 'trending') setFeedMode(next);
     };
+    const onOpenCreateSnap = () => {
+      setActiveView('snaps');
+      setCreateSnapRequest((current) => current + 1);
+    };
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('createSnap') === '1') {
+      params.delete('createSnap');
+      const query = params.toString();
+      const cleanUrl = window.location.pathname + (query ? '?' + query : '') + window.location.hash;
+      window.history.replaceState(window.history.state, '', cleanUrl);
+      setActiveView('snaps');
+      setCreateSnapRequest((current) => current + 1);
+    }
     window.addEventListener('textmob-switch-view', onSwitchView);
     window.addEventListener('textmob-feed-mode', onFeedMode);
+    window.addEventListener('textmob-open-create-snap', onOpenCreateSnap);
     return () => {
       window.removeEventListener('textmob-switch-view', onSwitchView);
       window.removeEventListener('textmob-feed-mode', onFeedMode);
+      window.removeEventListener('textmob-open-create-snap', onOpenCreateSnap);
     };
   }, []);
 
@@ -160,7 +176,7 @@ export default function HomeMobile({ initialView, startSnapId = null }) {
         <HomeFeed feedMode={feedMode} hideDesktopTabs desktopLayout={false} />
       ) : (
         <div className="py-1">
-          <SnapsContent embedded feedMode={feedMode} refreshKey={snapsRefreshKey} startSnapId={startSnapId} />
+          <SnapsContent embedded feedMode={feedMode} refreshKey={snapsRefreshKey} startSnapId={startSnapId} createSnapRequest={createSnapRequest} />
         </div>
       )}
 
