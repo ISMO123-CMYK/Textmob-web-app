@@ -211,6 +211,28 @@ export default function MobileNav() {
     setShowCreate(true);
   };
 
+  const openSnapCreator = () => {
+    setShowCreate(false);
+    if (!isLoggedIn) {
+      if (window.showAuthPrompt) window.showAuthPrompt('Log in to create snaps');
+      if (window.Lexum && window.Lexum.navigate) window.Lexum.navigate('/auth');
+      return;
+    }
+
+    const path = window.location.pathname;
+    const isHomeOrSnaps = path === '/' || path === '/feed' || path.indexOf('/snaps') === 0;
+    if (isHomeOrSnaps) {
+      window.dispatchEvent(new CustomEvent('textmob-open-create-snap'));
+      return;
+    }
+
+    if (window.Lexum && window.Lexum.navigate) {
+      window.Lexum.navigate('/?view=snaps&createSnap=1');
+    } else {
+      window.location.href = '/?view=snaps&createSnap=1';
+    }
+  };
+
   const openFeedSettings = () => {
     setMenuOpen(false);
     const onHome = currentPath === '/' || currentPath === '/feed';
@@ -535,7 +557,7 @@ export default function MobileNav() {
                       if (item.to === '/make-post') {
                         window.dispatchEvent(new CustomEvent('open-quick-compose'));
                       } else if (item.to === '/snaps') {
-                        switchView('snaps');
+                        openSnapCreator();
                       } else {
                         window.Lexum?.navigate(item.to);
                       }
