@@ -238,6 +238,7 @@ export default function MakePostContent(props) {
             videos={media.filter((m) => m.type === 'video')}
             onAdd={setMedia}
             onRemove={setMedia}
+            onNext={() => setStep('preview')}
             maxImages={10}
             maxVideos={1}
           />
