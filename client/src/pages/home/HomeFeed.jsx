@@ -928,7 +928,7 @@ window.__feedState[tab] = cached;
  </div>
  )}
  {isOffline && cachedPosts && cachedPosts.length > 0 && (
-  <div className="flex flex-col w-full bg-white">
+  <div className="flex flex-col w-full bg-white dark:bg-black">
   <p className="px-4 py-2 text-xs font-semibold text-gray-500 bg-gray-50 border-b border-gray-100">Showing cached content</p>
   {cachedPosts.slice(0, 20).map((post, idx) => post?.__type === 'discussion_recommendation'
    ? <DiscussionRecCard key={post.id || `disc-rec-${idx}`} rooms={post.rooms} />
@@ -942,10 +942,10 @@ window.__feedState[tab] = cached;
  // Initial loading
  if (loading && page === 1) {
  return (
-  <div className={cn('flex flex-col w-full overflow-visible pb-20', desktopLayout ? 'max-w-[640px] mx-auto px-3 gap-3' : 'bg-white')}>
+  <div className={cn('flex flex-col w-full overflow-visible pb-20', desktopLayout ? 'max-w-[640px] mx-auto px-3 gap-3' : 'bg-white dark:bg-black')}>
   <TabBar isMobile={false} />
   {[0, 1, 2, 3].map(i => (
-    <div key={i} className={desktopLayout ? 'rounded-2xl overflow-hidden bg-white/85 border border-white/70 shadow-sm' : ''}>
+    <div key={i} className={desktopLayout ? 'rounded-2xl overflow-hidden bg-white/85 dark:bg-black border border-white/70 shadow-sm' : ''}>
       <PostSkeleton />
     </div>
   ))}
@@ -970,7 +970,7 @@ window.__feedState[tab] = cached;
  {/* Mobile tab bar (hidden when the host page owns navigation) */}
  <TabBar isMobile={true} />
 
-  <div className={cn('flex flex-col w-full overflow-visible pb-20', desktopLayout ? 'max-w-[640px] mx-auto px-3 pt-1' : 'bg-white')}>
+  <div className={cn('flex flex-col w-full overflow-visible pb-20', desktopLayout ? 'max-w-[640px] mx-auto px-3 pt-1' : 'bg-white dark:bg-black')}>
   {/* Desktop tab bar */}
   <TabBar isMobile={false} />
 
@@ -1005,7 +1005,7 @@ window.__feedState[tab] = cached;
  <div
    data-post-id={String(post.id)}
    ref={trackPostRef}
-   className={desktopLayout ? 'rounded-2xl overflow-hidden border border-white/80 bg-white/95 shadow-sm hover:shadow-md transition-shadow' : ''}
+   className={desktopLayout ? 'rounded-2xl overflow-hidden border border-white/80 bg-white/95 dark:bg-black shadow-sm hover:shadow-md transition-shadow' : ''}
  >
  <PostCard
  post={post}

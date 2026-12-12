@@ -1470,7 +1470,7 @@ function SnapEmbed({ post, currentUser, handleLike }) {
 /* ─── _Component23 – skeleton loader ─── */
 export function PostSkeleton() {
  return (
- <div className="bg-white border-b border-gray-100 px-4 pt-4 pb-5">
+ <div className="bg-white dark:bg-black border-b border-gray-100 px-4 pt-4 pb-5">
  <div className="flex items-center mb-3 gap-2">
  <div className="w-10 h-10 rounded-full bg-gray-100 animate-pulse flex-shrink-0" />
  <div className="flex-1 space-y-2">
@@ -1758,8 +1758,8 @@ const PostCard = ({
  <article
    onClick={stickyHeader ? undefined : openFromCard}
    className={cn(
-     'tm-post bg-white/95 dark:bg-slate-900/90 border-b border-gray-200/70 dark:border-white/10 transition-colors',
-     stickyHeader ? 'px-4 pt-3 pb-3' : 'px-3.5 pt-2.5 pb-2 hover:bg-gray-50/60 dark:hover:bg-slate-800/60 cursor-pointer'
+     'tm-post bg-white/95 dark:bg-black border-b border-gray-200/70 dark:border-white/10 transition-colors',
+     stickyHeader ? 'px-4 pt-3 pb-3' : 'px-3.5 pt-2.5 pb-2 hover:bg-gray-50/60 dark:hover:bg-black cursor-pointer'
    )}
  >
    {stickyHeader ? (
