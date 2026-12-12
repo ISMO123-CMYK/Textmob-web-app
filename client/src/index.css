@@ -18,10 +18,10 @@
 }
 
 html.dark {
-  --tm-canvas-bg: radial-gradient(circle at 15% 15%, rgba(24, 28, 38, 0.96), rgba(16, 19, 27, 0.98) 55%, rgba(11, 13, 19, 1) 100%);
-  --tm-glass-bg: rgba(22, 26, 36, 0.72);
-  --tm-card-bg: rgba(24, 28, 38, 0.88);
-  --tm-surface-subtle: rgba(34, 40, 54, 0.8);
+  --tm-canvas-bg: #212121;
+  --tm-glass-bg: rgba(33, 33, 33, 0.94);
+  --tm-card-bg: #2a2a2a;
+  --tm-surface-subtle: #303030;
   --tm-border: rgba(255, 255, 255, 0.09);
   --tm-text: #f1f5f9;
   --tm-muted: #94a3b8;
