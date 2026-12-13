@@ -1114,9 +1114,9 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
  let [currentSnap, setCurrentSnap] = useState(snap);
  let [isPlaying, setIsPlaying] = useState(false);
  let [isInViewport, setIsInViewport] = useState(false);
- const mediaSrc = Array.isArray(currentSnap?.media)
-   ? currentSnap.media[0]
-   : (currentSnap?.media || currentSnap?.video || '');
+ const mediaSrc = Array.isArray(snap?.media)
+   ? snap.media[0]
+   : (snap?.media || snap?.video || '');
  let [isMuted, setIsMuted] = useState(false);
  let [progressPercent, setProgressPercent] = useState(0);
  let [hearts, setHearts] = useState([]);
@@ -1275,7 +1275,6 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
         try { videoEl.load(); } catch (_) {}
       }
 
-      videoEl.muted = isMuted;
       const playRequest = videoEl.play();
       if (playRequest && typeof playRequest.then === 'function') {
         playRequest.then(() => {
@@ -1334,12 +1333,7 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
       videoEl.removeAttribute('src');
       try { videoEl.load(); } catch (_) {}
     };
-  }, [isActive, isInViewport, currentSnap?.id, mediaSrc]);
-
-  useEffect(() => {
-    const videoEl = videoRef.current;
-    if (videoEl) videoEl.muted = isMuted;
-  }, [isMuted]);
+  }, [isActive, isInViewport, snap?.id, mediaSrc]);
 
  useEffect(() => {
  if (videoRef.current) {

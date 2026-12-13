@@ -5722,9 +5722,9 @@ app.post("/snaps-feed", express.json(), async (req, res) => {
       return result.slice(0, targetCount);
     }
 
-    // Paginate: use page to slice the scored array, then diversify
+    // Scan the full ranked pool before accepting repeated authors.
     const startIdx = (page - 1) * limit * 2;
-    const pagePool = scored.slice(startIdx, startIdx + limit * 2);
+    const pagePool = scored.slice(startIdx);
     const diversified = diversifySnaps(pagePool, limit);
     const batch = diversified.map(({ _score, ...snap }) => snap);
 
@@ -10970,8 +10970,10 @@ app.post("/get-posts", express.json(), async (req, res) => {
         return { ...p, _score: score };
       });
       scored.sort((a, b) => b._score - a._score);
+      const maxPerAuthor = (isColdStart || isPublic) ? 4 : 2;
+      const ordered = diversifyFeedPosts(scored, scored.length, maxPerAuthor);
       const startIndex = (pg - 1) * limit;
-      const final = scored.slice(startIndex, startIndex + limit).map(({ _score, ...p }) => p);
+      const final = ordered.slice(startIndex, startIndex + limit).map(({ _score, ...p }) => p);
       final.forEach(attachLinkPreview);
       return res.json(final);
     }
@@ -10992,7 +10994,9 @@ app.post("/get-posts", express.json(), async (req, res) => {
           _score: computeScore(p, { ...ctx, ageHours: Math.max(0.1, (NOW - new Date(p.created_at).getTime()) / HOUR) })
         }));
         scored.sort((a, b) => b._score - a._score);
-        const sliced = scored.slice((pg - 1) * limit, (pg - 1) * limit + limit).map(({ _score, ...p }) => p);
+        const maxPerAuthor = (isColdStart || isPublic) ? 4 : 2;
+        const ordered = diversifyFeedPosts(scored, scored.length, maxPerAuthor);
+        const sliced = ordered.slice((pg - 1) * limit, (pg - 1) * limit + limit).map(({ _score, ...p }) => p);
         sliced.forEach(p => {
           clientSeenIds.add(String(p.id));
           if (username) {
@@ -11025,8 +11029,10 @@ app.post("/get-posts", express.json(), async (req, res) => {
         _score: computeScore(p, { ...ctx, ageHours: Math.max(0.1, (NOW - new Date(p.created_at).getTime()) / HOUR) })
       }));
       scored.sort((a, b) => b._score - a._score);
+      const maxPerAuthor = (isColdStart || isPublic) ? 4 : 2;
+      const ordered = diversifyFeedPosts(scored, scored.length, maxPerAuthor);
       const startIndex = (pg - 1) * limit;
-      const final = scored.slice(startIndex, startIndex + limit).map(({ _score, ...p }) => p);
+      const final = ordered.slice(startIndex, startIndex + limit).map(({ _score, ...p }) => p);
       final.forEach(p => {
         clientSeenIds.add(String(p.id));
         if (username) {
