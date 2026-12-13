@@ -3834,10 +3834,13 @@ app.post("/profile/:username/change-username", express.json(), async (req, res) 
     if (!existing) return res.status(404).json({ error: "User not found" });
 
     // Treat handles as case-insensitive to match signup and routing rules.
+    const clashPattern = newUsername.replace(/[\\%_]/g, function (character) {
+      return "\\" + character;
+    });
     const { data: clash, error: clashErr } = await supabase
       .from("users")
       .select("id")
-      .ilike("username", newUsername)
+      .ilike("username", clashPattern)
       .maybeSingle();
     if (clashErr) throw clashErr;
     if (clash && String(clash.id) !== String(existing.id)) {
@@ -3932,6 +3935,7 @@ app.post("/profile/:username/change-username", express.json(), async (req, res) 
 
     if (onlineUsers && onlineUsers[oldUsername]) {
       onlineUsers[newUsername] = onlineUsers[oldUsername];
+      if (onlineUsers[newUsername]) onlineUsers[newUsername].username = newUsername;
       delete onlineUsers[oldUsername];
     }
 
@@ -4227,7 +4231,7 @@ async function renameUsernameReferencesInTable(client, table, oldVal, newVal, ap
     applied.push({
       client,
       table,
-      id: row.id,
+      id: Object.prototype.hasOwnProperty.call(patch, "id") ? patch.id : row.id,
       original: Object.keys(patch).reduce(function (out, key) {
         out[key] = row[key];
         return out;
@@ -10965,11 +10969,16 @@ app.post("/get-posts", express.json(), async (req, res) => {
               const eb = (b.likes || []).length + (b.comments || []).length * 3;
               return eb - ea;
             });
-            for (const p of trendingPosts) {
-              if (final.length >= limit) break;
-              final.push(p);
-              existingIds.add(String(p.id));
-            }
+            const fallbackCandidates = trendingPosts.filter(p => !existingIds.has(String(p.id)));
+            const maxPerAuthor = (isColdStart || isPublic) ? 4 : 2;
+            const diversifiedFallback = diversifyFeedPosts(
+              final.concat(fallbackCandidates),
+              limit,
+              maxPerAuthor
+            );
+            final.length = 0;
+            final.push(...diversifiedFallback);
+            final.forEach(p => existingIds.add(String(p.id)));
           }
         } catch (e) {
           console.error("[feed] trending fallback error:", e && e.message);
