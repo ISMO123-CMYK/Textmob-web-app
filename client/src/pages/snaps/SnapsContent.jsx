@@ -19,6 +19,10 @@ import { useSnapUpload } from '../../utils/SnapUploadContext';
 import { CATEGORIES } from '../../data/categories';
 import { markSnapViewed } from '../../components/ui/SnapSuggestionsStrip';
 
+// Only one Snap video may own playback across the current page.
+let activeSnapPlayback = null;
+let snapPlaybackSequence = 0;
+
 // Time formatter function fi
 function fi(e) {
  if (!e) return '';
@@ -1109,6 +1113,10 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
  let containerRef = useRef(null);
  let [currentSnap, setCurrentSnap] = useState(snap);
  let [isPlaying, setIsPlaying] = useState(false);
+ let [isInViewport, setIsInViewport] = useState(false);
+ const mediaSrc = Array.isArray(currentSnap?.media)
+   ? currentSnap.media[0]
+   : (currentSnap?.media || currentSnap?.video || '');
  let [isMuted, setIsMuted] = useState(false);
  let [progressPercent, setProgressPercent] = useState(0);
  let [hearts, setHearts] = useState([]);
@@ -1123,6 +1131,22 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
  let [recognizedMusic, setRecognizedMusic] = useState(null);
  let musicAttemptedRef = useRef(false);
  let [menuOpen, setMenuOpen] = useState(false);
+
+ // Do not start playback while the card is clipped or off-screen.
+ useEffect(() => {
+   const element = containerRef.current;
+   if (!element) return undefined;
+   if (typeof IntersectionObserver === 'undefined') {
+     setIsInViewport(true);
+     return undefined;
+   }
+   const observer = new IntersectionObserver(entries => {
+     const entry = entries && entries[0];
+     setIsInViewport(!!(entry && entry.isIntersecting && entry.intersectionRatio >= 0.6));
+   }, { threshold: [0, 0.6, 1] });
+   observer.observe(element);
+   return () => observer.disconnect();
+ }, []);
 
  useEffect(() => {
    setRecognizedMusic(null);
@@ -1200,29 +1224,122 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
   }, [isActive, currentSnap?.id, username]);
 
   useEffect(() => {
- let videoEl = videoRef.current;
- if (videoEl) {
- videoEl.muted = isMuted;
- if (isActive) {
- if (!videoEl.src && currentSnap?.media?.[0]) {
- videoEl.src = currentSnap.media[0];
- }
- videoEl.play()
- .then(() => setIsPlaying(true))
- .catch(() => setIsPlaying(false));
- } else {
- videoEl.pause();
- setIsPlaying(false);
- }
- }
- return () => {
- if (videoEl) {
- try { videoEl.pause(); } catch {}
- videoEl.removeAttribute('src'); // clear source
- try { videoEl.load(); } catch {}
- }
- };
- }, [isActive]);
+    const videoEl = videoRef.current;
+    if (!videoEl) return undefined;
+
+    let cancelled = false;
+    let ownerToken = 0;
+
+    const canPlay = () => (
+      !!isActive &&
+      !!isInViewport &&
+      !!mediaSrc &&
+      !document.hidden &&
+      document.visibilityState !== 'hidden'
+    );
+
+    const stop = (clearSource, updateState) => {
+      if (
+        activeSnapPlayback &&
+        activeSnapPlayback.video === videoEl &&
+        (!ownerToken || activeSnapPlayback.token === ownerToken)
+      ) {
+        activeSnapPlayback = null;
+        snapPlaybackSequence += 1;
+      }
+      try { videoEl.pause(); } catch (_) {}
+      if (clearSource) {
+        videoEl.removeAttribute('src');
+        try { videoEl.load(); } catch (_) {}
+      }
+      if (updateState !== false) setIsPlaying(false);
+    };
+
+    const start = () => {
+      if (!canPlay()) {
+        stop(false, true);
+        return;
+      }
+
+      // A newly active card takes ownership and pauses the previous one.
+      if (activeSnapPlayback && activeSnapPlayback.video !== videoEl) {
+        try { activeSnapPlayback.video.pause(); } catch (_) {}
+      }
+
+      ownerToken = ++snapPlaybackSequence;
+      activeSnapPlayback = { video: videoEl, token: ownerToken };
+
+      if (videoEl.getAttribute('src') !== mediaSrc) {
+        try { videoEl.pause(); } catch (_) {}
+        videoEl.setAttribute('src', mediaSrc);
+        try { videoEl.load(); } catch (_) {}
+      }
+
+      videoEl.muted = isMuted;
+      const playRequest = videoEl.play();
+      if (playRequest && typeof playRequest.then === 'function') {
+        playRequest.then(() => {
+          const stillOwnsPlayback = (
+            !cancelled &&
+            canPlay() &&
+            activeSnapPlayback &&
+            activeSnapPlayback.video === videoEl &&
+            activeSnapPlayback.token === ownerToken
+          );
+          if (!stillOwnsPlayback) {
+            try { videoEl.pause(); } catch (_) {}
+            return;
+          }
+          setIsPlaying(true);
+        }).catch(() => {
+          if (!cancelled) setIsPlaying(false);
+        });
+      } else {
+        setIsPlaying(true);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden || document.visibilityState === 'hidden') {
+        stop(false, true);
+      } else {
+        start();
+      }
+    };
+    const onPageHide = () => stop(false, true);
+    const onPageShow = () => start();
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+
+    if (canPlay()) start();
+    else stop(true, true);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
+
+      if (
+        activeSnapPlayback &&
+        activeSnapPlayback.video === videoEl &&
+        activeSnapPlayback.token === ownerToken
+      ) {
+        activeSnapPlayback = null;
+        snapPlaybackSequence += 1;
+      }
+      try { videoEl.pause(); } catch (_) {}
+      videoEl.removeAttribute('src');
+      try { videoEl.load(); } catch (_) {}
+    };
+  }, [isActive, isInViewport, currentSnap?.id, mediaSrc]);
+
+  useEffect(() => {
+    const videoEl = videoRef.current;
+    if (videoEl) videoEl.muted = isMuted;
+  }, [isMuted]);
 
  useEffect(() => {
  if (videoRef.current) {
@@ -1246,11 +1363,24 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
  let videoEl = videoRef.current;
  if (videoEl) {
  if (videoEl.paused) {
- videoEl.play()
- .then(() => setIsPlaying(true))
- .catch(() => {});
+   if (!isActive || !isInViewport || document.hidden) return;
+   if (activeSnapPlayback && activeSnapPlayback.video !== videoEl) {
+     try { activeSnapPlayback.video.pause(); } catch (_) {}
+   }
+   const token = ++snapPlaybackSequence;
+   activeSnapPlayback = { video: videoEl, token };
+   videoEl.play()
+   .then(() => {
+     if (!activeSnapPlayback || activeSnapPlayback.video !== videoEl || activeSnapPlayback.token !== token || document.hidden) {
+       try { videoEl.pause(); } catch (_) {}
+       return;
+     }
+     setIsPlaying(true);
+   })
+   .catch(() => setIsPlaying(false));
  } else {
  videoEl.pause();
+ if (activeSnapPlayback && activeSnapPlayback.video === videoEl) activeSnapPlayback = null;
  setIsPlaying(false);
  clearTimeout(pauseTimer.current);
  setShowPauseIc(true);
@@ -1354,6 +1484,8 @@ function SnapItem({ snap, username, isActive, onLike, onProfileClick, onOpenComm
  muted={isMuted}
  className={cn("absolute inset-0 w-full h-full", isFeed ? "object-contain" : "object-cover")}
  onClick={handleVideoClick}
+ onPlay={() => setIsPlaying(true)}
+ onPause={() => setIsPlaying(false)}
  aria-label={`Snap by ${currentSnap?.username}`}
  />
  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/60 pointer-events-none" />
@@ -2039,7 +2171,7 @@ function SnapsCarousel({ snaps: initialSnaps, startIndex = 0, onClose, username,
  <SnapItem
  snap={snap}
  username={username}
- isActive={index === s && !l}
+ isActive={index === s && !l && !searchOpen}
  onLike={onLike}
  onProfileClick={target => Lexum.navigate(`/@${target}`)}
  onOpenComments={handleOpenComments}

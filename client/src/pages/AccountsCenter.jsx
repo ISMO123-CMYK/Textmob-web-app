@@ -1464,7 +1464,7 @@ function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentTe
   }
 
   async function handleUsernameChange() {
-    const next = (fields.username || '').trim().replace(/^@/, '');
+    const next = (fields.username || '').trim().replace(/^@/, '').toLowerCase();
     if (!/^[A-Za-z0-9_]{3,30}$/.test(next)) {
       setUsernameMsg({ text: 'Use 3–30 letters, numbers or underscores.', ok: false });
       return;
@@ -1500,6 +1500,8 @@ function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentTe
           .forEach(key => localStorage.removeItem(key));
       } catch (_) { }
       setProfile(prev => ({ ...prev, username: applied }));
+      setFields(prev => ({ ...prev, username: applied }));
+      window.dispatchEvent(new CustomEvent('textmob-username-changed', { detail: { oldUsername: username, newUsername: applied } }));
       setUsernameMsg({ text: `Username changed to @${applied}. Reloading…`, ok: true });
       setTimeout(() => window.location.reload(), 900);
     } catch (err) {

@@ -3807,74 +3807,104 @@ app.post(
   }
 );
 
-// --- Change username (remaps ownership and social edges) --------------------
+// --- Change username (remaps stored identity references across Textmob) ----
 app.post("/profile/:username/change-username", express.json(), async (req, res) => {
+  const oldUsername = String(req.params.username || "").trim();
+  const newUsername = String((req.body && (req.body.newUsername || req.body.username)) || "")
+    .trim()
+    .replace(/^@/, "")
+    .toLowerCase();
+
+  if (!oldUsername) return res.status(400).json({ error: "Current username is required." });
+  if (!/^[a-z0-9_]{3,30}$/.test(newUsername)) {
+    return res.status(400).json({ error: "Username must be 3-30 lowercase letters, numbers or underscores." });
+  }
+  if (newUsername === oldUsername.toLowerCase()) {
+    return res.json({ ok: true, username: oldUsername, unchanged: true });
+  }
+
+  const applied = [];
   try {
-    const oldUsername = String(req.params.username || "").trim();
-    const newUsername = String((req.body && (req.body.newUsername || req.body.username)) || "").trim();
-    if (!/^[A-Za-z0-9_]{3,30}$/.test(newUsername)) {
-      return res.status(400).json({ error: "Username must be 3-30 letters, numbers or underscores." });
-    }
-    if (newUsername.toLowerCase() === oldUsername.toLowerCase()) {
-      return res.json({ ok: true, username: oldUsername, unchanged: true });
-    }
-    const { data: clash } = await supabase.from("users").select("id").eq("username", newUsername).maybeSingle();
-    if (clash) return res.status(409).json({ error: "That username is already taken." });
-    const { data: existing, error: findErr } = await supabase.from("users").select("id").eq("username", oldUsername).maybeSingle();
+    const { data: existing, error: findErr } = await supabase
+      .from("users")
+      .select("id")
+      .eq("username", oldUsername)
+      .maybeSingle();
     if (findErr) throw findErr;
     if (!existing) return res.status(404).json({ error: "User not found" });
 
-    const { error: renameErr } = await supabase.from("users").update({ username: newUsername }).eq("id", existing.id);
-    if (renameErr) throw renameErr;
+    // Treat handles as case-insensitive to match signup and routing rules.
+    const { data: clash, error: clashErr } = await supabase
+      .from("users")
+      .select("id")
+      .ilike("username", newUsername)
+      .maybeSingle();
+    if (clashErr) throw clashErr;
+    if (clash && String(clash.id) !== String(existing.id)) {
+      return res.status(409).json({ error: "That username is already taken." });
+    }
 
-    // Social edges stored as username arrays.
-    let touchedUsers = 0;
-    let users = [];
-    try { users = await paginateAll(supabase, "users"); } catch (_) { }
-    for (const row of users) {
-      const patch = {};
-      for (const key of ["followers", "following", "friends", "blocked_users"]) {
-        if (Array.isArray(row[key]) && row[key].some(v => String(v) === oldUsername)) {
-          patch[key] = replaceInArray(row[key], oldUsername, newUsername);
+    const updated = {};
+    try {
+      updated.users = await renameUsernameReferencesInTable(
+        supabase, "users", oldUsername, newUsername, applied, existing.id
+      );
+      updated.posts = await renameUsernameReferencesInTable(
+        supabase2, "Posts", oldUsername, newUsername, applied
+      );
+      updated.messages = await renameUsernameReferencesInTable(
+        supabase, "Messages", oldUsername, newUsername, applied
+      );
+      updated.groups = await renameUsernameReferencesInTable(
+        supabase2, "groups", oldUsername, newUsername, applied
+      );
+      updated.rooms = await renameUsernameReferencesInTable(
+        supabase2, "live_rooms", oldUsername, newUsername, applied
+      );
+      updated.roomMessages = await renameUsernameReferencesInTable(
+        supabase2, "live_room_messages", oldUsername, newUsername, applied
+      );
+      updated.sparks = await renameUsernameReferencesInTable(
+        supabase, "Sparks", oldUsername, newUsername, applied
+      );
+      updated.rewardEvents = await renameUsernameReferencesInTable(
+        supabase, "mobcoin_reward_events", oldUsername, newUsername, applied
+      );
+      updated.negativeSignals = await renameUsernameReferencesInTable(
+        supabase, "negative_signals", oldUsername, newUsername, applied
+      );
+      updated.activity = await renameUsernameReferencesInTable(
+        supabase, "user_activity", oldUsername, newUsername, applied
+      );
+
+      // Rename the account row last, after all stored references succeed.
+      const { error: renameErr } = await supabase
+        .from("users")
+        .update({ username: newUsername })
+        .eq("id", existing.id);
+      if (renameErr) throw renameErr;
+      applied.push({
+        client: supabase,
+        table: "users",
+        id: existing.id,
+        original: { username: oldUsername }
+      });
+    } catch (migrationError) {
+      // Undo completed row updates if any part of the migration fails.
+      for (let i = applied.length - 1; i >= 0; i--) {
+        const entry = applied[i];
+        try {
+          const { error: rollbackError } = await entry.client
+            .from(entry.table)
+            .update(entry.original)
+            .eq("id", entry.id);
+          if (rollbackError) console.error("[change-username] rollback failed:", entry.table, entry.id, rollbackError);
+        } catch (rollbackError) {
+          console.error("[change-username] rollback exception:", entry.table, entry.id, rollbackError);
         }
       }
-      if (Object.keys(patch).length) {
-        await supabase.from("users").update(patch).eq("id", row.id);
-        touchedUsers++;
-      }
+      throw migrationError;
     }
-
-    // Authored posts + embedded usernames (likes, comments, views).
-    let touchedPosts = 0;
-    let posts = [];
-    try { posts = await paginateAll(supabase2, "Posts"); } catch (_) { }
-    for (const p of posts) {
-      const patch = {};
-      if (String(p.username) === oldUsername) patch.username = newUsername;
-      if (Array.isArray(p.likes) && p.likes.some(v => String(v) === oldUsername)) {
-        patch.likes = replaceInArray(p.likes, oldUsername, newUsername);
-      }
-      if (Array.isArray(p.views) && p.views.some(v => String(v && v.username ? v.username : v) === oldUsername)) {
-        patch.views = p.views.map(v => {
-          if (typeof v === "string") return v === oldUsername ? newUsername : v;
-          if (v && String(v.username) === oldUsername) return { ...v, username: newUsername };
-          return v;
-        });
-      }
-      if (Array.isArray(p.comments)) {
-        const nextComments = renameCommentUsername(p.comments, oldUsername, newUsername);
-        if (nextComments !== p.comments) patch.comments = nextComments;
-      }
-      if (Object.keys(patch).length) {
-        await supabase2.from("Posts").update(patch).eq("id", p.id);
-        touchedPosts++;
-      }
-    }
-
-    try {
-      await supabase.from("Messages").update({ sender: newUsername }).eq("sender", oldUsername);
-      await supabase.from("Messages").update({ receiver: newUsername }).eq("receiver", oldUsername);
-    } catch (_) { }
 
     if (memoryDb && memoryDb.isReady) {
       try {
@@ -3882,21 +3912,32 @@ app.post("/profile/:username/change-username", express.json(), async (req, res) 
           const cached = memoryDb.users.get(oldUsername);
           if (cached) {
             memoryDb.users.delete(oldUsername);
-            memoryDb.users.set(newUsername, { ...cached, username: newUsername });
+            memoryDb.users.set(newUsername, Object.assign({}, cached, { username: newUsername }));
           }
         }
-        for (const p of memoryDb.posts || []) {
-          if (String(p.username) === oldUsername) p.username = newUsername;
-          if (Array.isArray(p.likes) && p.likes.some(v => String(v) === oldUsername)) p.likes = replaceInArray(p.likes, oldUsername, newUsername);
-          if (Array.isArray(p.comments)) p.comments = renameCommentUsername(p.comments, oldUsername, newUsername);
+        for (const post of memoryDb.posts || []) {
+          const updatedPost = renameUsernameReferences(post, oldUsername, newUsername, "");
+          if (updatedPost !== post) Object.assign(post, updatedPost);
         }
-      } catch (_) { }
+      } catch (cacheError) {
+        console.warn("[change-username] memory cache refresh skipped:", cacheError);
+      }
     }
 
-    res.json({ ok: true, username: newUsername, updatedUsers: touchedUsers, updatedPosts: touchedPosts });
+    if (onlineUsers && onlineUsers[oldUsername]) {
+      onlineUsers[newUsername] = onlineUsers[oldUsername];
+      delete onlineUsers[oldUsername];
+    }
+
+    res.json({
+      ok: true,
+      username: newUsername,
+      updatedRows: updated,
+      updatedTables: Object.keys(updated).length
+    });
   } catch (err) {
-    console.error("/change-username error:", err);
-    res.status(500).json({ error: "Failed to change username" });
+    console.error("[change-username error]", err);
+    res.status(500).json({ error: err.message || "Failed to change username" });
   }
 });
 
@@ -3977,16 +4018,173 @@ function renameCommentUsername(comments, oldVal, newVal) {
   let changed = false;
   const next = comments.map(c => {
     const n = { ...c };
-    if (String(n.username) === String(oldVal)) { n.username = newVal; changed = true; }
+    if (String(n.username).toLowerCase() === String(oldVal).toLowerCase()) { n.username = newVal; changed = true; }
     if (Array.isArray(n.replies)) {
       const nr = renameCommentUsername(n.replies, oldVal, newVal);
       if (nr !== n.replies) { n.replies = nr; changed = true; }
     }
     return n;
   });
-  // Return the SAME reference when nothing changed so callers can cheaply
-  // detect "no comment update needed" (a `.map()` always returns a new array).
   return changed ? next : comments;
+}
+
+const USERNAME_REFERENCE_KEYS = new Set([
+  "username", "user_name", "user_id", "userid", "user", "sender", "receiver",
+  "sender_username", "receiver_username", "author", "author_username",
+  "host_username", "created_by", "owner", "owner_username", "actor",
+  "actor_username", "target_username", "source_username", "recipient",
+  "recipient_username", "member", "member_id", "follower", "following_user",
+  "from", "to", "fromid", "toid"
+]);
+const USERNAME_REFERENCE_ARRAY_KEYS = new Set([
+  "followers", "following", "friends", "blocked_users", "likes", "views",
+  "reactions", "viewers", "seen_by", "liked_by", "saved_by", "muted_users",
+  "removed_users", "participants", "members", "members_ids", "member_ids",
+  "admins", "moderators", "usernames", "mentions", "tagged_users", "read_by",
+  "toids", "recipient_usernames"
+]);
+const USERNAME_TEXT_KEYS = new Set([
+  "text", "caption", "content", "message", "msg", "comment", "comment_text",
+  "reply", "title", "description", "html", "subject", "body", "biography", "bio"
+]);
+const USERNAME_URL_KEYS = new Set(["link", "url", "href", "route"]);
+
+function renameMentionTokens(value, oldVal, newVal) {
+  const source = String(value);
+  const token = "@" + String(oldVal);
+  const tokenLower = token.toLowerCase();
+  let result = "";
+  let cursor = 0;
+  let index = source.toLowerCase().indexOf(tokenLower, cursor);
+
+  while (index >= 0) {
+    const previous = index > 0 ? source.charAt(index - 1) : "";
+    const next = source.charAt(index + token.length) || "";
+    const hasLeftBoundary = !previous || !/[A-Za-z0-9_]/.test(previous);
+    const hasRightBoundary = !next || !/[A-Za-z0-9_]/.test(next);
+
+    if (hasLeftBoundary && hasRightBoundary) {
+      result += source.slice(cursor, index) + "@" + newVal;
+      cursor = index + token.length;
+    } else {
+      result += source.slice(cursor, index + 1);
+      cursor = index + 1;
+    }
+    index = source.toLowerCase().indexOf(tokenLower, cursor);
+  }
+
+  return result ? result + source.slice(cursor) : source;
+}
+
+function replaceUrlToken(source, token, replacement) {
+  const lower = source.toLowerCase();
+  const tokenLower = token.toLowerCase();
+  let result = "";
+  let cursor = 0;
+  let index = lower.indexOf(tokenLower, cursor);
+
+  while (index >= 0) {
+    const end = index + token.length;
+    const next = source.charAt(end);
+    if (!next || /[/?#]/.test(next)) {
+      result += source.slice(cursor, index) + replacement;
+      cursor = end;
+    } else {
+      result += source.slice(cursor, index + 1);
+      cursor = index + 1;
+    }
+    index = source.toLowerCase().indexOf(tokenLower, cursor);
+  }
+
+  return result ? result + source.slice(cursor) : source;
+}
+
+function renameUsernameUrl(value, oldVal, newVal) {
+  let result = String(value);
+  const oldNames = [String(oldVal), encodeURIComponent(String(oldVal))];
+  const newName = encodeURIComponent(String(newVal));
+  oldNames.forEach(function (name) {
+    result = replaceUrlToken(result, "/@" + name, "/@" + newName);
+    result = replaceUrlToken(result, "/profile/" + name, "/profile/" + newName);
+  });
+  return result;
+}
+
+function renameUsernameReferences(value, oldVal, newVal, parentKey) {
+  const oldLower = String(oldVal).toLowerCase();
+  const keyName = String(parentKey || "").toLowerCase();
+
+  if (Array.isArray(value)) {
+    let changed = false;
+    const next = value.map(function (item) {
+      let updated = item;
+      if (USERNAME_REFERENCE_ARRAY_KEYS.has(keyName) && typeof item === "string" && item.toLowerCase() === oldLower) {
+        updated = newVal;
+      } else {
+        updated = renameUsernameReferences(item, oldVal, newVal, "");
+      }
+      if (updated !== item) changed = true;
+      return updated;
+    });
+    return changed ? next : value;
+  }
+
+  if (!value || typeof value !== "object") return value;
+
+  let changed = false;
+  const next = {};
+  Object.keys(value).forEach(function (key) {
+    const keyLower = key.toLowerCase();
+    const current = value[key];
+    let updated = current;
+
+    if (USERNAME_REFERENCE_KEYS.has(keyLower) && typeof current === "string" && current.toLowerCase() === oldLower) {
+      updated = newVal;
+    } else if (USERNAME_REFERENCE_ARRAY_KEYS.has(keyLower) && Array.isArray(current)) {
+      updated = renameUsernameReferences(current, oldVal, newVal, keyLower);
+    } else if (USERNAME_TEXT_KEYS.has(keyLower) && typeof current === "string") {
+      updated = renameMentionTokens(current, oldVal, newVal);
+    } else if (USERNAME_URL_KEYS.has(keyLower) && typeof current === "string") {
+      updated = renameUsernameUrl(current, oldVal, newVal);
+    } else {
+      updated = renameUsernameReferences(current, oldVal, newVal, keyLower);
+    }
+
+    if (updated !== current) changed = true;
+    next[key] = updated;
+  });
+  return changed ? next : value;
+}
+
+async function renameUsernameReferencesInTable(client, table, oldVal, newVal, applied, skipUsernameId) {
+  const rows = await paginateAll(client, table);
+  let updatedRows = 0;
+
+  for (const row of rows) {
+    const patch = {};
+    for (const key of Object.keys(row)) {
+      if (key === "id") continue;
+      if (table === "users" && row.id === skipUsernameId && key === "username") continue;
+      const updated = renameUsernameReferences(row[key], oldVal, newVal, key);
+      if (updated !== row[key]) patch[key] = updated;
+    }
+
+    if (!Object.keys(patch).length) continue;
+    const { error } = await client.from(table).update(patch).eq("id", row.id);
+    if (error) throw new Error("Could not update " + table + " row " + row.id + ": " + error.message);
+    applied.push({
+      client,
+      table,
+      id: row.id,
+      original: Object.keys(patch).reduce(function (out, key) {
+        out[key] = row[key];
+        return out;
+      }, {})
+    });
+    updatedRows++;
+  }
+
+  return updatedRows;
 }
 
 async function paginateAll(client, table) {
@@ -5477,29 +5675,49 @@ app.post("/snaps-feed", express.json(), async (req, res) => {
 
     scored.sort((a, b) => b._score - a._score);
 
-    // Diversify: no 2 consecutive from same author, max 2 per batch
+    // Prefer author variety, then relax the cap, then adjacency only if needed.
     function diversifySnaps(scoredSnaps, targetCount) {
       const result = [];
-      const remaining = [];
+      const deferred = [];
+      const adjacencyFallback = [];
       const userCount = new Map();
-      // First pass: no consecutive, max 2 per user
+
+      // Pass one: no adjacent author repeats and no more than two per author.
       for (const snap of scoredSnaps) {
-        const count = userCount.get(snap.username) || 0;
-        if (count >= 2) { remaining.push(snap); continue; }
-        const lastAuthor = result.length > 0 ? result[result.length - 1].username : null;
-        if (snap.username === lastAuthor) { remaining.push(snap); continue; }
-        result.push(snap);
-        userCount.set(snap.username, count + 1);
-      }
-      // Second pass: fill from remaining, still no consecutive
-      for (const snap of remaining) {
         if (result.length >= targetCount) break;
-        const count = userCount.get(snap.username) || 0;
-        if (count >= 2) continue;
-        const lastAuthor = result.length > 0 ? result[result.length - 1].username : null;
-        if (snap.username === lastAuthor) continue;
+        const author = String(snap.username || '').toLowerCase();
+        const count = userCount.get(author) || 0;
+        const lastAuthor = result.length ? String(result[result.length - 1].username || '').toLowerCase() : null;
+        if (count >= 2 || author === lastAuthor) {
+          deferred.push(snap);
+          continue;
+        }
         result.push(snap);
-        userCount.set(snap.username, count + 1);
+        userCount.set(author, count + 1);
+      }
+
+      // Pass two: allow a third or later snap, but keep authors separated.
+      for (const snap of deferred) {
+        if (result.length >= targetCount) {
+          adjacencyFallback.push(snap);
+          continue;
+        }
+        const author = String(snap.username || '').toLowerCase();
+        const lastAuthor = result.length ? String(result[result.length - 1].username || '').toLowerCase() : null;
+        if (author === lastAuthor) {
+          adjacencyFallback.push(snap);
+          continue;
+        }
+        result.push(snap);
+        userCount.set(author, (userCount.get(author) || 0) + 1);
+      }
+
+      // Final fallback: repeat an author consecutively only when necessary.
+      for (const snap of adjacencyFallback) {
+        if (result.length >= targetCount) break;
+        const author = String(snap.username || '').toLowerCase();
+        result.push(snap);
+        userCount.set(author, (userCount.get(author) || 0) + 1);
       }
       return result.slice(0, targetCount);
     }
@@ -10367,6 +10585,52 @@ app.post("/get-posts", express.json(), async (req, res) => {
 
     const isColdStart = !isPublic && userFollowing.size === 0 && userFriends.size === 0;
 
+    // Prefer variety first; progressively relax only when the batch cannot fill.
+    function diversifyFeedPosts(items, targetCount, maxPerAuthor) {
+      const result = [];
+      const deferred = [];
+      const adjacencyFallback = [];
+      const counts = new Map();
+
+      for (const post of items) {
+        if (result.length >= targetCount) break;
+        const author = String(post.username || '').toLowerCase();
+        const count = counts.get(author) || 0;
+        const lastAuthor = result.length ? String(result[result.length - 1].username || '').toLowerCase() : null;
+        if (count >= maxPerAuthor || author === lastAuthor) {
+          deferred.push(post);
+          continue;
+        }
+        result.push(post);
+        counts.set(author, count + 1);
+      }
+
+      // Reuse the remaining ranked candidates before allowing adjacent repeats.
+      for (const post of deferred) {
+        if (result.length >= targetCount) {
+          adjacencyFallback.push(post);
+          continue;
+        }
+        const author = String(post.username || '').toLowerCase();
+        const lastAuthor = result.length ? String(result[result.length - 1].username || '').toLowerCase() : null;
+        if (author === lastAuthor) {
+          adjacencyFallback.push(post);
+          continue;
+        }
+        result.push(post);
+        counts.set(author, (counts.get(author) || 0) + 1);
+      }
+
+      // Only the final fallback permits consecutive posts from one author.
+      for (const post of adjacencyFallback) {
+        if (result.length >= targetCount) break;
+        const author = String(post.username || '').toLowerCase();
+        result.push(post);
+        counts.set(author, (counts.get(author) || 0) + 1);
+      }
+      return result.slice(0, targetCount);
+    }
+
     // ─── NEW UNIFIED SCORING ENGINE ───
     // Used by both /get-posts and /snaps-feed
     const isVideo = file => /\.(mp4|webm|ogg)$/i.test(String(file || ''));
@@ -10586,8 +10850,9 @@ app.post("/get-posts", express.json(), async (req, res) => {
         return { ...p, _score: score };
       });
       scored.sort((a, b) => b._score - a._score);
+      const ordered = diversifyFeedPosts(scored, scored.length, (isColdStart || isPublic) ? 4 : 2);
       const startIndex = (pg - 1) * limit;
-      const final = scored.slice(startIndex, startIndex + limit).map(({ _score, ...p }) => p);
+      const final = ordered.slice(startIndex, startIndex + limit).map(({ _score, ...p }) => p);
       final.forEach(attachLinkPreview);
       return res.json(final);
     }
@@ -10614,60 +10879,10 @@ app.post("/get-posts", express.json(), async (req, res) => {
 
       scored.sort((a, b) => b._score - a._score);
 
-      // Diversity: max 1 consecutive from same author, max 2 per batch
-      function diversify(arr, targetCount) {
-        const result = [];
-        const userCount = new Map();
-        const remaining = [];
-        // First pass: take posts ensuring no 2 consecutive same author, max 2 per user
-        for (const post of arr) {
-          const cnt = userCount.get(post.username) || 0;
-          if (cnt >= 2) { remaining.push(post); continue; }
-          const lastAuthor = result.length > 0 ? result[result.length - 1].username : null;
-          if (post.username === lastAuthor) { remaining.push(post); continue; }
-          result.push(post);
-          userCount.set(post.username, cnt + 1);
-        }
-        // Second pass: fill from remaining, still no consecutive, max 2 per user
-        for (const post of remaining) {
-          if (result.length >= targetCount) break;
-          const cnt = userCount.get(post.username) || 0;
-          if (cnt >= 2) continue;
-          const lastAuthor = result.length > 0 ? result[result.length - 1].username : null;
-          if (post.username === lastAuthor) continue;
-          result.push(post);
-          userCount.set(post.username, cnt + 1);
-        }
-        // Third pass: fill ignoring consecutive, still max 2 per user
-        if (result.length < targetCount) {
-          for (const post of remaining) {
-            if (result.length >= targetCount) break;
-            if (result.includes(post)) continue;
-            const cnt = userCount.get(post.username) || 0;
-            if (cnt >= 2) continue;
-            result.push(post);
-            userCount.set(post.username, cnt + 1);
-          }
-        }
-        return result.length >= targetCount ? result.slice(0, targetCount) : result;
-      }
-
+      const maxPerAuthor = (isColdStart || isPublic) ? 4 : 2;
+      const ordered = diversifyFeedPosts(scored, scored.length, maxPerAuthor);
       const startIdx = (pg - 1) * limit;
-      const bestNext = scored.slice(startIdx, startIdx + limit * 3);
-      let final = diversify(bestNext, limit).map(({ _score, ...p }) => p);
-
-      // Safety net: if diversify returned fewer than limit, pull more from scored directly
-      if (final.length < limit) {
-        const existingIds = new Set(final.map(p => String(p.id)));
-        for (const p of scored) {
-          if (final.length >= limit) break;
-          if (!existingIds.has(String(p.id))) {
-            const { _score, ...clean } = p;
-            final.push(clean);
-            existingIds.add(String(p.id));
-          }
-        }
-      }
+      const final = ordered.slice(startIdx, startIdx + limit).map(({ _score, ...p }) => p);
 
       // Trending hashtags fallback: when feed is still short, inject posts with trending tags
       if (final.length < limit && !isPublic) {
@@ -10882,50 +11097,13 @@ app.post("/get-posts", express.json(), async (req, res) => {
     }));
     scoredPosts.sort((a, b) => b._score - a._score);
 
-    // Diversity pass
-    function diversify(arr, targetCount) {
-      const result = [];
-      const skipped = [];
-      const userCount = new Map();
-      const maxPer = (isColdStart || isPublic) ? 4 : 2;
-      for (const post of arr) {
-        const cnt = userCount.get(post.username) || 0;
-        if (cnt >= maxPer) { skipped.push(post); continue; }
-        const lastAuthor = result.length > 0 ? result[result.length - 1].username : null;
-        if (post.username === lastAuthor) { skipped.push(post); continue; }
-        result.push(post);
-        userCount.set(post.username, cnt + 1);
-      }
-      // Fill from skipped — still no consecutive, still respect max
-      for (const post of skipped) {
-        if (result.length >= targetCount) break;
-        const cnt = userCount.get(post.username) || 0;
-        if (cnt >= maxPer) continue;
-        const lastAuthor = result.length > 0 ? result[result.length - 1].username : null;
-        if (post.username === lastAuthor) continue;
-        result.push(post);
-        userCount.set(post.username, cnt + 1);
-      }
-      // Last resort: fill ignoring consecutive, respect max
-      if (result.length < targetCount) {
-        for (const post of skipped) {
-          if (result.length >= targetCount) break;
-          if (result.includes(post)) continue;
-          const cnt = userCount.get(post.username) || 0;
-          if (cnt >= maxPer) continue;
-          result.push(post);
-          userCount.set(post.username, cnt + 1);
-        }
-      }
-      return result.slice(0, targetCount);
-    }
-
     const humanPosts = scoredPosts.filter(p => p.username !== 'textmobai');
     const aiPosts = scoredPosts.filter(p => p.username === 'textmobai' && !clientSeenIds.has(String(p.id)));
 
     const startIdx = (pg - 1) * limit;
-    const bestNext = humanPosts.slice(startIdx, startIdx + limit * 2);
-    const diversified = diversify(bestNext, limit);
+    const maxPerAuthor = (isColdStart || isPublic) ? 4 : 2;
+    const orderedHumanPosts = diversifyFeedPosts(humanPosts, humanPosts.length, maxPerAuthor);
+    const diversified = orderedHumanPosts.slice(startIdx, startIdx + limit);
 
     // Interleave AI posts every 5th position
     const finalFeed = [];
