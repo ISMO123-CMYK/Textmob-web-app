@@ -3876,6 +3876,12 @@ app.post("/profile/:username/change-username", express.json(), async (req, res) 
       updated.activity = await renameUsernameReferencesInTable(
         supabase, "user_activity", oldUsername, newUsername, applied
       );
+      updated.pollVotes = await renameUsernameReferencesInTable(
+        supabase, "mobui_poll_votes", oldUsername, newUsername, applied
+      );
+      updated.reports = await renameUsernameReferencesInTable(
+        supabase, "reports", oldUsername, newUsername, applied
+      );
 
       // Rename the account row last, after all stored references succeed.
       const { error: renameErr } = await supabase
@@ -3927,6 +3933,30 @@ app.post("/profile/:username/change-username", express.json(), async (req, res) 
     if (onlineUsers && onlineUsers[oldUsername]) {
       onlineUsers[newUsername] = onlineUsers[oldUsername];
       delete onlineUsers[oldUsername];
+    }
+
+    // Preserve seen state and reconnect targeted socket routing under the new handle.
+    [userPostSeenMap, userSnapSeenMap].forEach(function (seenMap) {
+      if (seenMap && seenMap.has(oldUsername)) {
+        const seenIds = seenMap.get(oldUsername);
+        seenMap.delete(oldUsername);
+        seenMap.set(newUsername, seenIds);
+      }
+    });
+    if (userSockets && userSockets.has(oldUsername)) {
+      const sockets = userSockets.get(oldUsername);
+      userSockets.delete(oldUsername);
+      const existingSockets = userSockets.get(newUsername) || new Set();
+      sockets.forEach(function (socketId) { existingSockets.add(socketId); });
+      userSockets.set(newUsername, existingSockets);
+    }
+    if (disabledUserCache) {
+      disabledUserCache.delete(oldUsername);
+      disabledUserCache.delete(newUsername);
+    }
+    if (authorMobcoinsCache) {
+      authorMobcoinsCache.delete(oldUsername);
+      authorMobcoinsCache.delete(newUsername);
     }
 
     res.json({
@@ -4034,6 +4064,7 @@ const USERNAME_REFERENCE_KEYS = new Set([
   "host_username", "created_by", "owner", "owner_username", "actor",
   "actor_username", "target_username", "source_username", "recipient",
   "recipient_username", "member", "member_id", "follower", "following_user",
+  "reporter", "reporter_username", "reported_by", "reported_username", "target",
   "from", "to", "fromid", "toid"
 ]);
 const USERNAME_REFERENCE_ARRAY_KEYS = new Set([
@@ -4041,7 +4072,7 @@ const USERNAME_REFERENCE_ARRAY_KEYS = new Set([
   "reactions", "viewers", "seen_by", "liked_by", "saved_by", "muted_users",
   "removed_users", "participants", "members", "members_ids", "member_ids",
   "admins", "moderators", "usernames", "mentions", "tagged_users", "read_by",
-  "toids", "recipient_usernames"
+  "votes", "voters", "toids", "recipient_usernames"
 ]);
 const USERNAME_TEXT_KEYS = new Set([
   "text", "caption", "content", "message", "msg", "comment", "comment_text",
@@ -4157,13 +4188,34 @@ function renameUsernameReferences(value, oldVal, newVal, parentKey) {
 }
 
 async function renameUsernameReferencesInTable(client, table, oldVal, newVal, applied, skipUsernameId) {
-  const rows = await paginateAll(client, table);
+  let rows;
+  try {
+    rows = await paginateAll(client, table);
+  } catch (readError) {
+    const message = String(readError && readError.message || "").toLowerCase();
+    const missingTable = readError && readError.code === "PGRST205";
+    if (missingTable || message.indexOf("no such table") >= 0 || message.indexOf("table") >= 0 && message.indexOf("does not exist") >= 0) {
+      console.warn("[change-username] optional table is not present:", table);
+      return 0;
+    }
+    throw readError;
+  }
   let updatedRows = 0;
 
   for (const row of rows) {
     const patch = {};
     for (const key of Object.keys(row)) {
-      if (key === "id") continue;
+      if (key === "id") {
+        if (table === "mobui_poll_votes" && typeof row.id === "string") {
+          const cleanOld = String(oldVal).replace(/[^a-zA-Z0-9_-]/g, "_");
+          const cleanNew = String(newVal).replace(/[^a-zA-Z0-9_-]/g, "_");
+          const oldSuffix = "_" + cleanOld;
+          if (row.id.toLowerCase().endsWith(oldSuffix.toLowerCase())) {
+            patch.id = row.id.slice(0, row.id.length - oldSuffix.length) + "_" + cleanNew;
+          }
+        }
+        continue;
+      }
       if (table === "users" && row.id === skipUsernameId && key === "username") continue;
       const updated = renameUsernameReferences(row[key], oldVal, newVal, key);
       if (updated !== row[key]) patch[key] = updated;
