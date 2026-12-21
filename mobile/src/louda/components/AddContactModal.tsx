@@ -1,5 +1,6 @@
 ﻿import React, { useState } from 'react';
-import { View, Text, Image, StyleSheet, ActivityIndicator, TextInput } from 'react-native';
+import { View, Image, StyleSheet, ActivityIndicator, TextInput } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useLoudaTheme, LoudaModal, Button, PhoneInput, Input } from './primitives';
 import { Icons } from '../icons';
@@ -326,7 +327,7 @@ const s = StyleSheet.create({
     fontSize: 8,
     fontWeight: '900',
     textTransform: 'uppercase',
-    color: '#2563eb',
+    color: '#2B3EE8',
   },
   confirmHead: {
     alignItems: 'center',
@@ -349,7 +350,7 @@ const s = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#2563eb',
+    backgroundColor: '#2B3EE8',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,

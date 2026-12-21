@@ -1,7 +1,6 @@
 ﻿import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
-  Text,
   TextInput,
   Pressable,
   Modal as RNModal,
@@ -10,6 +9,7 @@ import {
   KeyboardTypeOptions,
   useWindowDimensions,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import Svg, { Circle, G } from 'react-native-svg';
 import { useTheme } from '../../context/ThemeContext';
 import { loudaPalette } from '../theme';
@@ -440,7 +440,7 @@ export function StatusRing({
       {statuses.map((st, i) => {
         const isViewed = !!(st.views && st.views.some((v: { userId?: string }) => v.userId === currentUserId));
         return (
-          <G key={st.id} rotation={i * anglePerSegment - 90} origin={`${size / 2}, ${size / 2}`}>
+          <G key={st.id} transform={`rotate(${i * anglePerSegment - 90} ${size / 2} ${size / 2})`}>
             <Circle
               cx={size / 2}
               cy={size / 2}

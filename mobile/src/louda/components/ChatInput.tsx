@@ -7,7 +7,6 @@
 } from 'react';
 import {
   View,
-  Text,
   TextInput,
   ScrollView,
   Image,
@@ -16,6 +15,7 @@ import {
   Keyboard,
   Platform,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -63,6 +63,7 @@ function haptic(style: 'light' | 'success' | 'warning') {
 // Port of ChatInput (LoudaApp.jsx:3178-3875)
 export function ChatInput({
   onSend,
+  draftKey,
   onTyping,
   userId: _userId,
   chatId: _chatId,
@@ -74,7 +75,8 @@ export function ChatInput({
   onEdit,
   focusComposer,
 }: {
-  onSend: (payload: any) => void;
+  onSend: (payload: any) => boolean;
+  draftKey: string;
   onTyping?: () => void;
   userId?: string;
   chatId?: string;
@@ -88,10 +90,10 @@ export function ChatInput({
 }) {
   const { p, isDark } = useLoudaTheme();
   const insets = useSafeAreaInsets();
-  const { setCameraRequest } = useLoudaStore();
+  const { setCameraRequest, drafts } = useLoudaStore();
   const mainInputRef = useRef<TextInput | null>(null);
   const [kbOpen, setKbOpen] = useState(false);
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => drafts.get(draftKey) || '');
   const [isRecording, setIsRecording] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
@@ -117,7 +119,7 @@ export function ChatInput({
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<any>(null);
   const isCancelledRef = useRef(false);
-  const enterSendRef = useRef(false);
+
 
   // Refs prevent duplicate recording starts while permissions are pending.
   const startingRef = useRef(false);
@@ -161,8 +163,33 @@ export function ChatInput({
   }, []);
 
   useEffect(() => {
-    if (editingMessage) setText(editingMessage.text || '');
-  }, [editingMessage]);
+    if (editingMessage) {
+      setText(editingMessage.text || '');
+      mainInputRef.current?.focus();
+    } else {
+      setText(drafts.get(draftKey) || '');
+    }
+  }, [editingMessage, drafts, draftKey]);
+
+  // A draft belongs to this account and conversation for the lifetime of
+  // the inbox. Never persist private messages in device preferences.
+  useEffect(() => {
+    if (editingMessage) return;
+    if (text) drafts.set(draftKey, text);
+    else drafts.delete(draftKey);
+  }, [text, draftKey, drafts, editingMessage]);
+
+  // RN Web reports the textarea's current height as a minimum content
+  // height. Measure at zero so removing lines also shrinks the composer.
+  React.useLayoutEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const field = mainInputRef.current as unknown as HTMLTextAreaElement | null;
+    if (!field) return;
+    field.style.height = '0px';
+    const height = Math.min(MAX_TEXTAREA_HEIGHT, Math.max(36, field.scrollHeight));
+    field.style.height = height + 'px';
+    setInputHeight(height);
+  }, [text]);
 
   // ─── Favourites (LoudaApp.jsx:3238-3261) ───
   const toggleFavEmoji = (emoji: string) => {
@@ -413,7 +440,7 @@ export function ChatInput({
   };
 
   const send = async () => {
-    if (!text.trim() && previewMedia.length === 0) return;
+    if (uploading || isRecording || (!text.trim() && previewMedia.length === 0)) return;
     if (editingMessage) {
       onEdit?.(editingMessage.id, text);
       setText('');
@@ -428,7 +455,9 @@ export function ChatInput({
         from: replyTo.from,
         fromName: replyTo.fromName,
       };
-    onSend(payload);
+    if (!onSend(payload)) return;
+    drafts.delete(draftKey);
+    haptic('light');
     setText('');
     setPreviewMedia([]);
     onCancelReply?.();
@@ -583,7 +612,7 @@ export function ChatInput({
     setShowEmojiPicker((v) => !v);
   };
 
-  const accent = p.accent;
+  const accent = p.bubbleSent;
 
   return (
     <View
@@ -913,10 +942,18 @@ export function ChatInput({
           </Ripple>
 
           <View style={{ flex: 1, minWidth: 0 }}>
+            {!!editingMessage && (
+              <View style={[s.replyChip, { backgroundColor: p.cardMuted, borderLeftColor: p.accent }]}>
+                <Text style={{ flex: 1, color: p.textSecondary, fontSize: 12 }}>Editing message</Text>
+                <Ripple accessibilityLabel="Cancel edit" onPress={onCancelEdit} hitSlop={8}>
+                  <Icons.x size={16} color={p.textSecondary} />
+                </Ripple>
+              </View>
+            )}
             {!!replyTo && (
               <View style={[s.replyChip, { backgroundColor: p.cardMuted, borderLeftColor: p.accent }]}>
                 <Text numberOfLines={1} style={{ flex: 1, fontSize: 12, color: p.textSecondary }}>
-                  Replying to {replyTo.fromName}
+                  Replying to {replyTo.fromName || 'message'} · {replyTo.text || 'Media'}
                 </Text>
                 <Ripple onPress={onCancelReply} hitSlop={6}>
                   <Text style={{ color: '#6b7280', fontSize: 12 }}>✕</Text>
@@ -948,7 +985,7 @@ export function ChatInput({
             )}
 
             <View style={s.inputRow}>
-              <Ripple onPress={openPicker} style={s.innerBtn}>
+              <Ripple accessibilityLabel="Emoji and stickers" onPress={openPicker} style={s.innerBtn}>
                 <Icons.smile
                   size={22}
                   color={showEmojiPicker ? '#10b981' : '#9ca3af'}
@@ -957,26 +994,17 @@ export function ChatInput({
               <TextInput
                 ref={mainInputRef}
                 value={text}
-                onChangeText={(next) => {
-                  // Enter-to-send (web onKeyDown parity, LoudaApp.jsx:3801-3807):
-                  // swallow the newline the hardware keyboard tries to insert
-                  if (enterSendRef.current) {
-                    enterSendRef.current = false;
-                    if (next === '\n' || next.endsWith('\n')) {
-                      send();
-                      return;
-                    }
-                  }
-                  handleChange(next);
-                }}
-                onKeyPress={(e) => {
-                  if (e.nativeEvent.key === 'Enter' && showSend && !enterSendRef.current) {
-                    enterSendRef.current = true;
+                onChangeText={handleChange}
+                onKeyPress={event => {
+                  // Mobile return inserts a newline. Web keeps Shift+Enter
+                  // for multiline drafts and leaves IME composition alone.
+                  const key = event.nativeEvent as { key: string; shiftKey?: boolean; isComposing?: boolean };
+                  if (Platform.OS === 'web' && key.key === 'Enter' && !key.shiftKey && !key.isComposing) {
+                    event.preventDefault();
+                    if (showSend) send();
                   }
                 }}
-                onSubmitEditing={() => {
-                  if (showSend) send();
-                }}
+                accessibilityLabel="Message"
                 placeholder="Message"
                 placeholderTextColor="#9ca3af"
                 multiline
@@ -991,14 +1019,14 @@ export function ChatInput({
                   setShowAttachMenu(false);
                   setShowEmojiPicker(false);
                 }}
-                onContentSizeChange={(e) =>
+                onContentSizeChange={Platform.OS === 'web' ? undefined : (e) =>
                   setInputHeight(
                     Math.min(e.nativeEvent.contentSize.height + 4, MAX_TEXTAREA_HEIGHT),
                   )
                 }
               />
               {!isTyping && !editingMessage && (
-                <Ripple onPress={takePhoto} style={s.innerBtn}>
+                <Ripple accessibilityLabel="Camera" onPress={takePhoto} style={s.innerBtn}>
                   <Icons.camera size={20} color="#9ca3af" />
                 </Ripple>
               )}
@@ -1010,6 +1038,7 @@ export function ChatInput({
           <Ripple
             activeOpacity={0.85}
             disabled={uploading}
+            accessibilityLabel={editingMessage ? 'Save edit' : 'Send message'}
             onPress={() => isRecording ? finishRecording(false) : send()}
             style={[
               s.sendBtn,
@@ -1028,6 +1057,7 @@ export function ChatInput({
           <Ripple
             activeOpacity={0.85}
             disabled={uploading}
+            accessibilityLabel="Record voice message"
             onPress={toggleRecording}
             style={[
               s.sendBtn,
@@ -1124,7 +1154,7 @@ const s = StyleSheet.create({
   innerBtn: { padding: 6, justifyContent: 'flex-end' },
   textInput: {
     flex: 1,
-    fontSize: 15,
+    fontSize: 16,
     lineHeight: 21,
     paddingHorizontal: 4,
     paddingTop: 6,

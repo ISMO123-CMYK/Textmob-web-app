@@ -1,15 +1,16 @@
 ﻿import React from 'react';
 import {
-  View, Text, StyleSheet,
+  View, StyleSheet,
   ScrollView, Linking,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import Constants from 'expo-constants';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 
-export default function AboutScreen({ navigation }: { navigation: any }) {
+export default function AboutScreen({ navigation, route }: any) {
   const { colors, isDark } = useTheme();
 
   const s = makeStyles(colors, isDark);
@@ -21,7 +22,7 @@ export default function AboutScreen({ navigation }: { navigation: any }) {
         <Ripple onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
         </Ripple>
-        <Text style={[s.headerTitle, { color: colors.textPrimary }]}>About</Text>
+        <Text style={[s.headerTitle, { color: colors.textPrimary }]}>{route.name === 'Install' ? 'Install Textmob' : 'About'}</Text>
         <View style={{ width: 40 }} />
       </View>
 
@@ -32,6 +33,13 @@ export default function AboutScreen({ navigation }: { navigation: any }) {
           <Text style={[s.version, { color: colors.textSecondary }]}>Version {appVersion || '1.0.0'}</Text>
         </View>
 
+        {route.name === 'Install' && <View style={{ gap: 16 }}>
+          <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>On iPhone</Text>
+          <Text style={{ color: colors.textSecondary }}>Open Textmob in Safari, tap Share, then choose Add to Home Screen.</Text>
+          <Ripple onPress={() => Linking.openURL('https://textmob.web.app/install')}>
+            <Text style={s.linkText}>View Android installation guide</Text>
+          </Ripple>
+        </View>}
         <Text style={[s.description, { color: colors.textSecondary }]}>
           Textmob is where Africa comes to talk — a social network built around African conversations. See what&apos;s being discussed, share your take, and find your community.
         </Text>

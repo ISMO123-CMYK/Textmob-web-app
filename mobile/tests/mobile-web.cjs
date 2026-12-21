@@ -1,0 +1,247 @@
+// With npm run web on port 3000, run npm run test:web after installing
+// Playwright Chromium and WebKit. All remote API and chat traffic is stubbed.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const pw = require('playwright');
+const base = 'http://localhost:3000';
+const me = { username: 'luna', fullname: 'Luna', profile_type: 'individual', verified: false, friends: ['remi'], following: ['remi'] };
+const now = new Date().toISOString();
+const remi = { username: 'remi', fullname: 'Remi', profile_type: 'individual', type: 'user' };
+const contact = { ...remi, id: 'friend', name: 'Remi', chatId: 'c1', lastMessage: 'Meet at seven?', lastMessageTime: now, unreadCount: 1 };
+const message = { id: 'msg1', text: contact.lastMessage, from: contact.id, timestamp: now, media: [] };
+const post = { id: 'p1', username: 'remi', fullname: 'Remi', text: 'What song is on **repeat** today?', content_format: 'markdown', created_at: now, verified: true, likes: [], reactions: [], comments: [], media: [] };
+const room = { id: 'room', host_username: 'remi', title: 'Campus life', status: 'live', members: [] };
+const fixtures = {
+  '/api/music/search': { results: [{ id: 'track', name: 'Test Track', artist_name: 'Test Artist', audio: '' }] },
+  '/get-notifications': [{ id: 'n1', type: 'mention', sender: 'remi', username: 'luna', read: false, message: 'Remi mentioned you', link: '/post/p1', timestamp: now, created_at: now }],
+  '/post-viewers': { viewers: [remi] }, '/pin-post': { ok: true }, '/account-stats': { mobcoins: 5400, rank: 3 },
+  '/edit-post': { ok: true }, '/mark-notification-read': { ok: true },
+  '/login': { user: me }, '/api/verify-user': { exists: true }, '/api/check-disabled': { disabled: false },
+  '/profile/luna': me, '/profile/remi': remi, '/get-profiles': [remi], '/get-suggestions-feed': [remi],
+  '/get-posts': [post, { ...post, id: 'p2', username: 'luna', text: 'Weekend plans?' }],
+  '/get-post': { ...post, comments: [{ id: 'c', username: 'remi', text: 'Any ideas?', timestamp: now, replies: [
+    { id: 'r', username: 'luna', text: 'Listen to this', timestamp: now },
+  ] }] }, '/get-user-posts': [{ ...post, id: 'mine', username: 'luna', likes: ['1', '2', '3', '4', '5'] }], '/create-post': { id: 'created' },
+  '/snaps-feed': { snaps: [], hasMore: false }, '/get-snap/p1': { ...post, type: 'snap' },
+  '/api/user/stats': { mobcoins: 5400, rank: 3 }, '/api/discussions/my-rooms': [room],
+  '/api/discussions/room/room': room, '/api/discussions/active': [room], '/general/search': [remi],
+  '/leaderboard': { leaderboard: [{ ...remi, totalLikes: 4, followersCount: 2 }] },
+  '/api/textmob/verify': { alreadyInLouda: true, loudaUserId: 'me', textmobUser: me },
+  '/api/user/me': { ...me, id: 'me', full_name: 'Luna' }, '/api/contacts': [contact],
+  '/api/chats/me/friend': { id: 'c1' }, '/api/chats/single/c1': { messages: [message] },
+  '/api/status': [{ user_id: 'friend', id: 's1', username: 'remi', type: 'text', content: 'Friday!', expires_at: new Date(Date.now() + 600000).toISOString() }],
+};
+
+// Keep the sweep in sync with registered routes, including aliases.
+const screens = {
+  '/': 'For You', '/feed': 'For You', '/auth': 'Welcome back', '/chats': 'Meet at seven?',
+  '/activity': 'Notifications', '/connections': 'Friends', '/view': 'What song', '/post/:id': 'What song',
+  '/menu': 'Switch Account', '/logout': 'Log out of', '/post-update': 'Edit Post', '/@(:username)': 'Gists',
+  '/wallet': 'Wallet & Earnings', '/snaps': 'No snaps yet', '/snaps/:id': 'What song', '/snap/:id': 'What song',
+  '/topsearch': 'Search', '/halloffame': 'Hall of Fame', '/tag/:hashtag': '#music', '/live/:postId': 'Coming soon',
+  '/make-post/:quoteId': 'What song', '/make-post': 'Create Post', '/create-live': 'Coming soon',
+  '/saved': 'No saved posts or snaps yet', '/discussions': 'Gists', '/discussions/:roomId': 'Campus life',
+  '/accountscenter': 'Wallet & Earnings', '/about': 'About', '/install': 'Install Textmob',
+};
+const client = fs.readFileSync('../client/src/main.jsx', 'utf8');
+assert.deepEqual([...client.matchAll(/\{ path: '([^']+)'/g)].map(m => m[1]).sort(), Object.keys(screens).sort());
+
+async function smoke(engine) {
+  fixtures['/login'] = { user: me };
+  const options = engine === 'chromium' && process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {};
+  const browser = await pw[engine].launch(options);
+  const iphone = engine === 'webkit';
+  const page = await browser.newPage({
+    ...pw.devices[iphone ? 'iPhone 13' : 'Pixel 5'], deviceScaleFactor: 1,
+    colorScheme: iphone ? 'light' : 'dark', serviceWorkers: 'block',
+  });
+  const sent = [], errors = [], requests = [];
+  page.setDefaultTimeout(15000);
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text().slice(0, 300)); });
+  await page.routeWebSocket(/socket\.io/, ws => {
+    ws.send('0' + JSON.stringify({ sid: 'fake', upgrades: [], pingInterval: 25000, pingTimeout: 20000, maxPayload: 1e6 }));
+    ws.onMessage(m => {
+      if (m.startsWith('40')) ws.send('40{"sid":"fake"}');
+      if (!m.startsWith('42')) return;
+      const [event, payload] = JSON.parse(m.slice(2));
+      if (event !== 'send-message') return;
+      sent.push(payload);
+      ws.send('42' + JSON.stringify(['new-message', { chatId: 'c1', message: { ...payload.message, from: 'me', id: 'msg2', timestamp: now } }]));
+    });
+  });
+  await page.route('**/*', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin === base || ['data:', 'blob:'].includes(url.protocol)) return route.continue();
+    if (request.method() !== 'OPTIONS') requests.push([url.pathname, request.postData()]);
+    const data = url.pathname === '/get-post' && url.searchParams.get('id') === 'mine'
+      ? { ...post, id: 'mine', username: 'luna' } : fixtures[url.pathname] || [];
+    return route.fulfill({ json: data, headers: {
+      'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS',
+    } });
+  });
+  const see = text => page.getByText(text).filter({visible:true}).first().waitFor({ timeout: 30000 });
+  const tap = text => page.getByText(text, { exact: true }).filter({visible:true}).last().tap();
+  const button = name => page.getByRole('button', { name, exact: true }).last().tap();
+  async function visit(path, marker) {
+    await page.goto(base + path, { waitUntil: 'load', timeout: 90000 });
+    await see(marker);
+    await page.waitForTimeout(450);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'Horizontal overflow on ' + path);
+    console.log(engine, path, marker);
+  }
+  try {
+    await page.addInitScript(() => localStorage.setItem('textmob_feed_onboarded', '1'));
+    await visit('/auth', screens['/auth']);
+    await tap('Create account');
+    await see('Your identity');
+    await visit('/auth/forgot-password', 'Find your account');
+    await visit('/', 'Welcome back');
+    await page.getByPlaceholder('Email, username, or phone').fill('luna');
+    await page.getByPlaceholder('Password', { exact: true }).fill('fixture');
+    await tap('Sign in');
+    await see('For You');
+    await tap('Trending');
+    await page.waitForTimeout(600);
+    assert(requests.some(([p, body]) => p === '/get-posts' && body?.includes('trending')));
+    await tap('Menu');
+    await tap('Following');
+    await tap('Messages');
+    await see('Meet at seven?');
+    await page.getByPlaceholder('Search messages or people').fill('seven');
+    await tap('Remi');
+    const input = page.getByPlaceholder('Message', { exact: true });
+    await input.fill('See you then');
+    await button('Back to messages');
+    await tap('Remi');
+    await input.waitFor();
+    assert.equal(await input.inputValue(), 'See you then');
+    await input.press('Enter');
+    await see('See you then');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].message.text, 'See you then');
+    await visit('/', screens['/']);
+    await button('Create');
+    await tap('Post');
+    await page.getByPlaceholder("What's on your mind?").fill('Hello **world**');
+    await tap('Next');
+    await see('CATEGORIES');
+    await tap('Next');
+    await see('world');
+    await tap('Post');
+    await see('For You');
+    const submissions = requests.filter(([path]) => path === '/create-post');
+    assert.equal(submissions.length, 1);
+    assert.match(submissions[0][1], /content_format/);
+    assert.match(submissions[0][1], /markdown/);
+    await see('Friday!');
+    await button('My Story');
+    await tap('Music');
+    await page.getByPlaceholder('Search Music...').fill('Test');
+    await tap('Search');
+    await see('Test Track');
+    await tap('Test Track');
+    await see('Test Track');
+
+    await visit('/make-post', 'Create Post');
+    await page.getByPlaceholder("What's on your mind?").fill('Photo');
+    await tap('Next');
+    const picked = page.waitForEvent('filechooser');
+    await tap('Media');
+    await (await picked).setFiles({
+      name: 'test.png', mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'),
+    });
+    await page.waitForTimeout(1100);
+    await tap('Next'); await tap('Post'); await see('For You');
+    const uploads = requests.filter(([path]) => path === '/create-post');
+    assert.equal(uploads.length, 2);
+    assert.match(uploads[1][1], /filename=/);
+    assert.doesNotMatch(uploads[1][1], /\[object Object\]/);
+
+    for (const [pattern, marker] of Object.entries(screens)) {
+      if (pattern === '/' || pattern === '/auth') continue;
+      const path = pattern.replace('(:username)', 'remi').replace(':hashtag', 'music').replace(':roomId', 'room')
+        .replace(/:(id|quoteId|postId)/, 'p1') + (pattern === '/view' ? '?id=p1' : pattern === '/post-update' ? '?id=mine' : '');
+      await visit(path, marker);
+      if (pattern === '/chats') {
+        await button('New message'); await see('Search Textmob');
+      }
+      if (pattern === '/activity') {
+        await tap('Mentions'); await tap('Remi mentioned you'); await see('What song');
+        assert(requests.some(([path]) => path === '/mark-notification-read'));
+      }
+      if (pattern === '/connections') {
+        await see('@remi'); await button('Discover'); await see('@remi');
+      }
+      if (pattern === '/post/:id') {
+        await tap('View 1 reply'); await see('Listen to this'); await tap('Hide replies');
+      }
+      if (pattern === '/post-update') {
+        await page.getByPlaceholder("What's on your mind?").fill('Revised');
+        await tap('Save'); await see('What song');
+        assert(requests.some(([path, body]) => path === '/edit-post' && JSON.parse(body).text === 'Revised'));
+      }
+      if (pattern === '/wallet') {
+        await tap('Show NGN'); await see('₦540'); await tap('Redeem'); await see('Organisation account required');
+        await tap('Send/Earn'); await tap('Gift'); await see('Coin Gifting');
+        await tap('Open Transfer Window');
+        await page.getByPlaceholder('Search by name or username...').waitFor();
+      }
+      if (pattern === '/@(:username)') {
+        await button('Profile options'); await tap('Report profile'); await see('Send report'); await tap('Cancel');
+        await tap('Gists'); await see('Campus life');
+        await tap('Media'); await see('None yet');
+        await tap('About'); await see('Individual');
+        await button('Feed'); await see('For You');
+      }
+      if (pattern === '/topsearch') {
+        const search = page.getByPlaceholder('Search people, posts, topics…');
+        await search.fill('remi'); await search.press('Enter'); await see('@remi');
+      }
+    }
+    await visit('/?view=snaps&createSnap=1', 'Upload Video');
+    for (const [tab, title] of Object.entries({
+      home: 'Overview', analytics: 'Analytics', snaps: 'Snaps Studio', grow: 'Milestones',
+      prefs: 'Theme', push: 'Push Notifications', leaderboard: 'Hall of Fame',
+    })) await visit('/accountscenter?tab=' + tab, title);
+    await visit('/accountscenter?tab=prefs', 'Theme');
+    await page.getByRole('switch', { name: 'Data Saver' }).tap();
+    await page.getByRole('switch', { name: 'Offline Mode' }).tap();
+    await visit('/accountscenter?tab=prefs', 'Recent feed posts are available offline.');
+    await see('The feed uses smaller images when available.');
+    await visit('/accountscenter?tab=posts', 'Pin post');
+    await see('499 milestone coins');
+    await tap('Pin post'); await see('Unpin');
+    await button('Viewers'); await see('Post viewers'); await see('@remi'); await button('Close viewers');
+    await visit('/accountscenter?tab=profile', 'Account type');
+    await page.getByPlaceholder('Location').fill('Lagos');
+    await page.getByLabel('Private account').tap();
+    await tap('Save changes'); await see('Profile updated!');
+    const update = requests.find(([path]) => path === '/profile/luna/update');
+    assert(update && update[1].includes('Lagos') && update[1].includes('private_account'));
+    await visit('/accountscenter?tab=report', 'What went wrong?');
+    await visit('/accountscenter?tab=verification', 'Organisation account required');
+    await page.evaluate(() => localStorage.setItem('textmobSavedAccounts', JSON.stringify([{ username: 'nova', password: 'fixture' }])));
+    fixtures['/login'] = { user: { ...me, username: 'nova', fullname: 'Nova' } };
+    fixtures['/profile/nova'] = fixtures['/login'].user;
+    await visit('/menu', 'Switch Account');
+    await tap('Switch Account'); await tap('Tap to switch');
+    await page.waitForFunction(() => localStorage.getItem('currentUser') === 'nova');
+    await visit('/menu', '@nova');
+    await tap('Log Out'); await see('Are you sure you want to log out?');
+    await tap('Log Out'); await see('Welcome back');
+    assert.deepEqual(errors, []);
+    console.log(engine, 'PASS', Object.keys(screens).length, 'client routes');
+  } catch (error) {
+    console.error(page.url(), (await page.locator('body').innerText()).slice(-600), errors);
+    throw error;
+  } finally {
+    await browser.close();
+  }
+}
+
+(async () => {
+  for (const engine of process.argv.length > 2 ? process.argv.slice(2) : ['chromium', 'webkit']) await smoke(engine);
+})();

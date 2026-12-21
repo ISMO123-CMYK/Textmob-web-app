@@ -5,7 +5,10 @@ import { useTheme } from '../context/ThemeContext';
 import { LIVE_STREAMING_ENABLED } from '../config/live';
 import LiveComingSoon from '../screens/live/LiveComingSoon';
 
-import MainTabs from './MainTabs';
+import { useAuth } from '../context/AuthContext';
+import { Text } from '../components/Text';
+import { Ripple } from '../components/Ripple';
+import MainTabs, { NavigationProvider, Dock } from './MainTabs';
 const HomeLauncherScreen = lazy(() => import('../screens/home/HomeLauncherScreen'));
 
 const PostDetailScreen = lazy(() => import('../screens/post/PostDetailScreen'));
@@ -74,17 +77,37 @@ const LazyDiscussions = (props: any) => {
   const { route, navigation } = props;
   const roomId = route?.params?.roomId;
   const onBack = () => navigation.goBack();
-  const onProfile = (id: string) => navigation.navigate('Discussions', { roomId: id });
+  const onProfile = (id: string) => navigation.push('Discussions', { roomId: id });
   const onUser = (u: string) => navigation.navigate('Profile', { username: u });
   return <LazyScreen Component={DiscussionsScreen} roomId={roomId} onBack={onBack} onProfile={roomId ? onUser : onProfile} />;
 };
 const LazyHomeLauncher = (props: any) => <LazyScreen Component={HomeLauncherScreen} {...props} />;
 
+function Logout({ navigation }: any) {
+  const { colors } = useTheme();
+  const { username, logout } = useAuth();
+  return <View style={{ flex: 1, justifyContent: 'center', padding: 28, gap: 18 }}>
+    <Text style={{ color: colors.textPrimary, fontSize: 24, fontWeight: '800' }}>Log out of @{username}?</Text>
+    <Ripple style={{ backgroundColor: colors.primary, borderRadius: 24, padding: 16 }} onPress={logout}>
+      <Text style={{ color: 'white', textAlign: 'center', fontWeight: '700' }}>Log Out</Text>
+    </Ripple>
+    <Ripple style={{ padding: 14 }} onPress={() => navigation.goBack()}>
+      <Text style={{ color: colors.textSecondary, textAlign: 'center' }}>Cancel</Text>
+    </Ripple>
+  </View>;
+}
+
+const withDock = new Set(['Profile', 'Activity', 'SavedPosts', 'Search', 'Connections', 'HallOfFame', 'Hashtag']);
+
 export default function RootNavigator() {
   const { colors, isDark } = useTheme();
 
   return (
+    <NavigationProvider>
     <Stack.Navigator
+      screenLayout={({ children, navigation, route }) => withDock.has(route.name)
+        ? <View style={{ flex: 1, paddingBottom: 84 }}>{children}<Dock stacked navigation={navigation} route={route.name} /></View>
+        : <>{children}</>}
       screenOptions={{
         headerShown: false,
         contentStyle: { backgroundColor: colors.background },
@@ -103,6 +126,8 @@ export default function RootNavigator() {
       <Stack.Screen name="Connections" component={LazyConnections} />
       <Stack.Screen name="HallOfFame" component={LazyHallOfFame} />
       <Stack.Screen name="Events" component={LazyEvents} />
+      <Stack.Screen name="Logout" component={Logout} />
+      <Stack.Screen name="Install" component={LazyAbout} />
       <Stack.Screen name="About" component={LazyAbout} />
       <Stack.Screen name="AccountsCenter" component={LazyAccountsCenter} />
       <Stack.Screen name="Profile" component={LazyProfile} />
@@ -115,5 +140,6 @@ export default function RootNavigator() {
       <Stack.Screen name="SavedPosts" component={LazySavedPosts} />
       <Stack.Screen name="Discussions" component={LazyDiscussions} initialParams={{}} />
     </Stack.Navigator>
+    </NavigationProvider>
   );
 }

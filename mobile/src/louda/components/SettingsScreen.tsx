@@ -1,7 +1,6 @@
 ﻿import React, { useState } from 'react';
 import {
   View,
-  Text,
   Image,
   Modal,
   Pressable,
@@ -10,6 +9,7 @@ import {
   ActivityIndicator,
   TextInput,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import * as ImagePicker from 'expo-image-picker';
 import { useLoudaTheme, Button, Input, Toggle, Section } from './primitives';

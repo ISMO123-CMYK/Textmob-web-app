@@ -1,5 +1,6 @@
 ﻿import React from 'react';
-import { Text, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { Icons } from '../icons';
 

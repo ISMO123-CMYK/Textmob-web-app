@@ -19,6 +19,7 @@ let throttleTimer: any = null;
 let reconcileTimer: any = null;
 let unsubscribers: (() => void)[] = [];
 let started = false;
+let generation = 0;
 
 // Socket events fire on every message — without a floor between full badge
 // refreshes an active chat turns into a continuous 2-request HTTP loop.
@@ -58,7 +59,9 @@ function scheduleRefetch(ms = 500) {
 
 /** connector.js:289 — messages (Textmob server) + unviewed status authors. */
 export async function refreshLoudaUnread(): Promise<number> {
+  const current = generation;
   const username = await getTextmobUser();
+  if (current !== generation) return 0;
   if (!username) {
     publish({ messages: 0, statuses: 0, total: 0 });
     return 0;
@@ -66,6 +69,7 @@ export async function refreshLoudaUnread(): Promise<number> {
   try {
     const messages = await fetchTextmobLoudaUnread(username);
     const statuses = await fetchUnviewedStatusCount().catch(() => 0);
+    if (current !== generation) return 0;
     publish({ messages, statuses, total: messages + statuses });
     return messages + statuses;
   } catch {
@@ -126,6 +130,8 @@ export function startLoudaUnreadBridge(): () => void {
 }
 
 export function stopLoudaUnreadBridge() {
+  generation++;
+  publish({ messages: 0, statuses: 0, total: 0 });
   started = false;
   if (refetchTimer) {
     clearTimeout(refetchTimer);

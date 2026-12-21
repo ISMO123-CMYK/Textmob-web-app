@@ -7,7 +7,6 @@
 } from 'react';
 import {
   View,
-  Text,
   FlatList,
   StyleSheet,
   LayoutChangeEvent,
@@ -17,6 +16,7 @@ import {
   ActivityIndicator,
   useWindowDimensions,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import * as Clipboard from 'expo-clipboard';
 import { useLoudaTheme, ContextMenu } from './primitives';
@@ -493,7 +493,7 @@ export function ChatMessages({
     if (singleSelectedMessage.from === userId && onEdit)
       opts.push({
         label: 'Edit Message',
-        icon: <Icons.edit size={16} color="#2563eb" />,
+        icon: <Icons.edit size={16} color="#2B3EE8" />,
         onClick: () => {
           onEdit(singleSelectedMessage);
           exitSelection();
@@ -554,7 +554,7 @@ export function ChatMessages({
           {isUnreadStart && (
             <View style={s.unreadRow}>
               <Text style={[s.unreadPill, { backgroundColor: '#dcfce7', color: '#166534' }]}>
-                {unreadCount} Unread Messages
+                {unreadCount} unread {unreadCount === 1 ? 'message' : 'messages'}
               </Text>
             </View>
           )}

@@ -1,5 +1,6 @@
 ﻿import React, { useState } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, ActivityIndicator } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import * as Clipboard from 'expo-clipboard';
 import { useLoudaTheme, LoudaModal } from './primitives';

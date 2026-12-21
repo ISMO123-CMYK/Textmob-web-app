@@ -114,7 +114,7 @@ export default function OnboardingScreen({ navigation }: { navigation: any }) {
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#2563eb" />
+      <StatusBar barStyle="light-content" backgroundColor="#2B3EE8" />
 
       <View style={styles.mainWrapper}>
         <ScrollView
@@ -172,7 +172,7 @@ export default function OnboardingScreen({ navigation }: { navigation: any }) {
             <Ionicons
               name={currentIndex === slides.length - 1 ? 'checkmark-circle' : 'arrow-forward'}
               size={20}
-              color="#2563eb"
+              color="#2B3EE8"
             />
           </Ripple>
         </View>
@@ -184,7 +184,7 @@ export default function OnboardingScreen({ navigation }: { navigation: any }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#2563eb',
+    backgroundColor: '#2B3EE8',
   },
   skipBtn: {
     position: 'absolute',
@@ -289,7 +289,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   actionBtnText: {
-    color: '#2563eb',
+    color: '#2B3EE8',
     fontSize: 16,
     fontFamily: 'Inter_700Bold',
   },

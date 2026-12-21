@@ -38,7 +38,10 @@ function setCache(key: string, data: any, ttl = 30000) {
   responseCache.set(key, { data, expiry: Date.now() + ttl });
 }
 
+let cacheGeneration = 0;
 export function clearApiCache() {
+  cacheGeneration++;
+  inflightDedup.clear();
   responseCache.clear();
 }
 
@@ -64,7 +67,10 @@ export async function apiFetch<T = any>(
     return uploadFile<T>(endpoint, options.body);
   }
 
+  const generation = cacheGeneration;
   const cacheKey = getCacheKey(endpoint, options);
+  // Retrying a timed-out write can duplicate a payment, submission or message.
+  if (!cacheKey && !['/get-posts', '/snaps-feed'].includes(endpoint)) retries = 0;
   if (cacheKey) {
     const cached = getFromCache(cacheKey);
     if (cached) return { ok: true, data: cached, status: 200 };
@@ -138,7 +144,7 @@ export async function apiFetch<T = any>(
         };
       }
 
-      if (cacheKey) {
+      if (cacheKey && generation === cacheGeneration) {
         setCache(cacheKey, data);
       }
 
@@ -167,7 +173,7 @@ export async function apiFetch<T = any>(
   const promise = doFetch(0);
   if (cacheKey) {
     inflightDedup.set(cacheKey, promise);
-    promise.finally(() => inflightDedup.delete(cacheKey!));
+    promise.finally(() => { if (inflightDedup.get(cacheKey) === promise) inflightDedup.delete(cacheKey); });
   }
 
   return promise;

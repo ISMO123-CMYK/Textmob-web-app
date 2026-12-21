@@ -1,12 +1,13 @@
 ﻿import React, { useState, useEffect } from 'react';
-import { View, Text, FlatList, StyleSheet, Image } from 'react-native';
+import { View, FlatList, StyleSheet, Image } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { useNavigation } from '@react-navigation/native';
 import { apiPost } from '../../api/client';
-import { imageUrl } from '../../utils/cloudinary';
+import { imageUrl, posterUrlFor } from '../../utils/cloudinary';
 
 const SAVED_KEY = 'textmob_saved_posts';
 const DEFAULT_PIC = 'https://api.dicebear.com/10.x/adventurer-neutral/png?seed=textmob&backgroundColor=18181b';
@@ -21,17 +22,6 @@ const TIME_AGO = (d: string) => {
   const days = Math.floor(hrs / 24);
   return days + 'd';
 };
-
-function getSavedIds(): string[] {
-  try {
-    const raw = JSON.parse((globalThis as any).__storage_cache?.[SAVED_KEY] || '[]');
-    if (Array.isArray(raw)) return raw.map(String);
-  } catch {}
-  try {
-    const raw = require('@react-native-async-storage/async-storage').default;
-    return [];
-  } catch { return []; }
-}
 
 export default function SavedPostsScreen() {
   const { colors, isDark } = useTheme();
@@ -74,8 +64,8 @@ export default function SavedPostsScreen() {
   const renderPost = ({ item }: { item: any }) => (
     <Ripple
       style={[styles.postCard, { backgroundColor: colors.card, borderColor: colors.border }]}
-      activeOpacity={0.7}
-      onPress={() => navigation.navigate('PostDetail', { postId: String(item.id) })}
+      accessibilityRole="link" activeOpacity={0.7}
+      onPress={() => item.type === 'snap' ? navigation.navigate('Snaps', { startSnapId: String(item.id) }) : navigation.navigate('PostDetail', { postId: String(item.id) })}
     >
       <View style={styles.postHeader}>
         <Image source={{ uri: imageUrl(item.profile_pic, 128) || DEFAULT_PIC }} style={styles.avatar} />
@@ -91,7 +81,7 @@ export default function SavedPostsScreen() {
       </View>
       {item.text ? <Text style={[styles.postText, { color: colors.textPrimary }]} numberOfLines={4}>{item.text}</Text> : null}
       {item.media && item.media.length > 0 && (
-        <Image source={{ uri: item.media[0] }} style={styles.postImage} resizeMode="cover" />
+        <Image source={{ uri: item.type === 'snap' ? posterUrlFor(item.media[0]) || undefined : item.media[0] }} style={styles.postImage} resizeMode="cover" />
       )}
     </Ripple>
   );
@@ -102,7 +92,7 @@ export default function SavedPostsScreen() {
         <Ripple onPress={() => navigation.goBack()} style={styles.backBtn}>
           <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
         </Ripple>
-        <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>Saved Posts</Text>
+        <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>Saved</Text>
         <View style={{ width: 32 }} />
       </View>
 
@@ -113,8 +103,8 @@ export default function SavedPostsScreen() {
       ) : posts.length === 0 ? (
         <View style={styles.center}>
           <Ionicons name="bookmark-outline" size={48} color={colors.textSecondary} />
-          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No saved posts yet</Text>
-          <Text style={[styles.emptySub, { color: colors.textSecondary }]}>Tap the bookmark icon on any post to save it here</Text>
+          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No saved posts or snaps yet</Text>
+          <Text style={[styles.emptySub, { color: colors.textSecondary }]}>Tap the bookmark icon on a post or snap to save it here</Text>
         </View>
       ) : (
         <FlatList

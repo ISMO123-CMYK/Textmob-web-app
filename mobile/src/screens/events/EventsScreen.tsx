@@ -1,8 +1,9 @@
 ﻿import React, { useState, useEffect } from 'react';
 import {
-  View, Text, FlatList, StyleSheet,
+  View, FlatList, StyleSheet,
   ActivityIndicator, Linking,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -59,7 +60,7 @@ export default function EventsScreen() {
       {loading ? (
         <View style={{ padding: 16, gap: 12 }}>
           {[0, 1, 2].map(i => (
-            <View key={i} style={[s.skeleton, { backgroundColor: isDark ? '#1e293b' : '#e5e7eb' }]} />
+            <View key={i} style={[s.skeleton, { backgroundColor: isDark ? '#303030' : '#e5e7eb' }]} />
           ))}
         </View>
       ) : (
@@ -110,7 +111,7 @@ export default function EventsScreen() {
                       </Ripple>
                     )}
                     <Ripple
-                      style={[s.interestBtn, liked ? { backgroundColor: '#2B3EE8' } : ended ? { backgroundColor: isDark ? '#334155' : '#e5e7eb' } : { backgroundColor: isDark ? 'rgba(110,124,247,0.15)' : '#EEF1FE' }]}
+                      style={[s.interestBtn, liked ? { backgroundColor: '#2B3EE8' } : ended ? { backgroundColor: isDark ? '#404040' : '#e5e7eb' } : { backgroundColor: isDark ? 'rgba(110,124,247,0.15)' : '#EEF1FE' }]}
                       onPress={() => !ended && handleInterest(item.id)}
                       disabled={ended}
                     >

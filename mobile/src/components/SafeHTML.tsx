@@ -220,7 +220,7 @@ export default React.memo(function SafeHTML({ text, style }: { text: string; sty
       ...flatStyle,
     },
     a: {
-      color: '#2563eb',
+      color: '#2B3EE8',
       textDecorationLine: 'none',
       fontWeight: '700',
     },
@@ -242,7 +242,7 @@ export default React.memo(function SafeHTML({ text, style }: { text: string; sty
     code: {
       fontFamily: 'monospace',
       fontSize: 13,
-      backgroundColor: isDark ? '#334155' : '#f3f4f6',
+      backgroundColor: isDark ? '#404040' : '#f3f4f6',
       paddingHorizontal: 4,
       paddingVertical: 1,
       borderRadius: 4,
@@ -260,7 +260,7 @@ export default React.memo(function SafeHTML({ text, style }: { text: string; sty
       textTransform: 'uppercase',
     },
     pre: {
-      backgroundColor: isDark ? '#334155' : '#f3f4f6',
+      backgroundColor: isDark ? '#404040' : '#f3f4f6',
       borderRadius: 8,
       padding: 8,
       marginVertical: 6,

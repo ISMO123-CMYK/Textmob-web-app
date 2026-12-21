@@ -1,16 +1,18 @@
 ﻿import React, { memo, useEffect, useRef, useState } from 'react';
 import {
   View,
-  Text,
+
   TextInput,
   ScrollView,
   Modal,
   StyleSheet,
   Image,
   ActivityIndicator,
-  Alert,
   Platform,
 } from 'react-native';
+import { apiGet } from '../../api/client';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import {
   createVideoPlayer,
@@ -158,9 +160,14 @@ export const StatusCreator = memo(function StatusCreator({
   };
 
   const searchMusic = async () => {
-    if (!musicQuery.trim()) return;
+    if (!musicQuery.trim() || searchingMusic) return;
     setSearchingMusic(true);
     try {
+      const catalog = await apiGet('/api/music/search?q=' + encodeURIComponent(musicQuery.trim()));
+      if (Array.isArray(catalog.data?.results) && catalog.data.results.length) {
+        setMusicResults(catalog.data.results);
+        return;
+      }
       const res = await fetch(
         `https://itunes.apple.com/search?term=${encodeURIComponent(musicQuery)}&entity=song&limit=15`,
       );
@@ -402,7 +409,7 @@ export const StatusCreator = memo(function StatusCreator({
         {/* Post FAB (web 453-461) */}
         <View style={s.fabWrap}>
           <Ripple
-            style={[s.fab, { backgroundColor: '#2563eb', opacity: canPost ? 1 : 0.5 }]}
+            style={[s.fab, { backgroundColor: '#2B3EE8', opacity: canPost ? 1 : 0.5 }]}
             disabled={!canPost}
             onPress={postStatus}
           >
@@ -432,36 +439,27 @@ export const StatusCreator = memo(function StatusCreator({
             </View>
             <ScrollView contentContainerStyle={{ padding: 8 }}>
               {searchingMusic && (
-                <ActivityIndicator style={{ marginTop: 40 }} color="#2563eb" />
+                <ActivityIndicator style={{ marginTop: 40 }} color="#2B3EE8" />
               )}
               {!searchingMusic &&
                 musicResults.map((m) => (
-                  <Ripple
-                    key={m.id}
-                    activeOpacity={0.8}
-                    style={s.musicRow}
-                    onPress={() => {
-                      setSelectedMusic(m);
-                      setShowMusicSearch(false);
-                      stopMusicPreview();
-                    }}
-                  >
-                    <Ripple style={s.musicRowPlay} onPress={() => toggleMusicPreview(m)}>
+                  <View key={m.id} style={s.musicRow}>
+                    <Ripple accessibilityLabel={`Preview ${m.name}`} style={s.musicRowPlay} onPress={() => toggleMusicPreview(m)}>
                       {playingMusicId === m.id ? (
-                        <Icons.pause size={18} color="#2563eb" />
+                        <Icons.pause size={18} color="#2B3EE8" />
                       ) : (
                         <Icons.play size={18} color="#6b7280" />
                       )}
                     </Ripple>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={s.musicName} numberOfLines={1}>
-                        {m.name}
-                      </Text>
-                      <Text style={s.musicArtist} numberOfLines={1}>
-                        {m.artist_name}
-                      </Text>
-                    </View>
-                  </Ripple>
+                    <Ripple style={{ flex: 1, minWidth: 0 }} onPress={() => {
+                      setSelectedMusic(m);
+                      setShowMusicSearch(false);
+                      stopMusicPreview();
+                    }}>
+                      <Text style={s.musicName} numberOfLines={1}>{m.name}</Text>
+                      <Text style={s.musicArtist} numberOfLines={1}>{m.artist_name}</Text>
+                    </Ripple>
+                  </View>
                 ))}
               {!searchingMusic && musicResults.length === 0 && musicQuery.length > 0 && (
                 <Text style={s.musicEmpty}>Press Search to find music</Text>

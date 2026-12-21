@@ -64,7 +64,7 @@ export async function fetchProfile(username: string) {
       const profile = {
         fullname: data.fullname || username,
         profile_pic: data.profile_pic || DEFAULT_PIC,
-        verified: data.verified || false,
+        verified: String(data.verified) === 'true',
         biography: data.biography || '',
         followers: data.followers || [],
         following: data.following || [],

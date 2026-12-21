@@ -1,11 +1,11 @@
 ﻿import React, { memo, useEffect, useRef, useState } from 'react';
 import {
   View,
-  Text,
   Pressable,
   StyleSheet,
   LayoutChangeEvent,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import {
   createVideoPlayer,

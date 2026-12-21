@@ -1,7 +1,6 @@
 ﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
-  Text,
   Image,
   Modal,
   Pressable,
@@ -11,6 +10,7 @@ import {
   ActivityIndicator,
   TextInput,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import * as ImagePicker from 'expo-image-picker';
 import { useLoudaTheme, Button } from './primitives';
@@ -315,36 +315,37 @@ export function UnifiedProfileView({
                   </View>
                   <View style={{ gap: 12 }}>
                     {uniqMembers(chat.members).map((m: any) => (
-                      <Ripple
-                        key={m.user_id}
-                        activeOpacity={0.8}
-                        onPress={() => onAction('viewMember', m.user_id)}
-                        style={[
+                      <View key={m.user_id} style={[
                           s.memberRow,
                           { backgroundColor: p.cardMuted, borderColor: 'transparent' },
-                        ]}
-                      >
-                        <Image
-                          source={{ uri: m.avatar_url || DEFAULT_AVATAR }}
-                          style={[s.memberAvatar, { borderColor: 'rgba(230,74,25,0.15)' }]}
-                        />
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <View style={s.memberNameRow}>
-                            <Text style={[s.memberName, { color: p.text }]} numberOfLines={1}>
-                              {m.nickname || m.real_name}
+                        ]}>
+                        <Ripple
+                          activeOpacity={0.8}
+                          onPress={() => onAction('viewMember', m.user_id)}
+                          style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14 }}
+                        >
+                          <Image
+                            source={{ uri: m.avatar_url || DEFAULT_AVATAR }}
+                            style={[s.memberAvatar, { borderColor: 'rgba(230,74,25,0.15)' }]}
+                          />
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <View style={s.memberNameRow}>
+                              <Text style={[s.memberName, { color: p.text }]} numberOfLines={1}>
+                                {m.nickname || m.real_name}
+                              </Text>
+                              {m.role === 'admin' && (
+                                <View style={[s.adminChip, { backgroundColor: p.accentSoft }]}>
+                                  <Text style={{ color: p.accent, fontSize: 9, fontWeight: '900' }}>
+                                    ADMIN
+                                  </Text>
+                                </View>
+                              )}
+                            </View>
+                            <Text style={[s.memberSub, { color: p.textMuted }]} numberOfLines={1}>
+                              {m.status || (m.role === 'admin' ? 'Group Admin' : 'Member')}
                             </Text>
-                            {m.role === 'admin' && (
-                              <View style={[s.adminChip, { backgroundColor: p.accentSoft }]}>
-                                <Text style={{ color: p.accent, fontSize: 9, fontWeight: '900' }}>
-                                  ADMIN
-                                </Text>
-                              </View>
-                            )}
                           </View>
-                          <Text style={[s.memberSub, { color: p.textMuted }]} numberOfLines={1}>
-                            {m.status || (m.role === 'admin' ? 'Group Admin' : 'Member')}
-                          </Text>
-                        </View>
+                        </Ripple>
                         {isAdmin && m.user_id !== user?.id && (
                           <View style={s.memberActions}>
                             {m.role !== 'admin' ? (
@@ -372,7 +373,7 @@ export function UnifiedProfileView({
                             </Ripple>
                           </View>
                         )}
-                      </Ripple>
+                      </View>
                     ))}
                   </View>
                 </View>
@@ -472,7 +473,7 @@ export function UnifiedProfileView({
                           </View>
                         ) : m.type === 'file' || m.type === 'document' ? (
                           <View style={[s.mediaPh, { backgroundColor: 'rgba(59,130,246,0.12)' }]}>
-                            <Icons.file size={20} color="#2563eb" />
+                            <Icons.file size={20} color="#2B3EE8" />
                             <Text style={s.mediaDocName} numberOfLines={1}>
                               {m.name || 'Doc'}
                             </Text>
@@ -1092,7 +1093,7 @@ const s = StyleSheet.create({
     fontSize: 8,
     fontWeight: '900',
     textTransform: 'uppercase',
-    color: '#2563eb',
+    color: '#2B3EE8',
     textAlign: 'center',
   },
   mediaEmpty: {

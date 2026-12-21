@@ -1,7 +1,8 @@
 ﻿import React, { createContext, useContext, useEffect, useRef, useState, useMemo, ReactNode } from 'react';
 import {
-  Modal, View, Text, ActivityIndicator, StyleSheet, Platform, Linking,
+  Modal, View, ActivityIndicator, StyleSheet, Platform, Linking,
 } from 'react-native';
+import { Text } from '../components/Text';
 import { Ripple } from '../components/Ripple';
 import Constants from 'expo-constants';
 import * as FileSystem from 'expo-file-system/legacy';

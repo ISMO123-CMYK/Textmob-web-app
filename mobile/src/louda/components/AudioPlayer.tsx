@@ -1,11 +1,11 @@
 ﻿import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
-  Text,
   Pressable,
   StyleSheet,
   LayoutChangeEvent,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { createAudioPlayer, type AudioPlayer as AudioPlayerInstance } from 'expo-audio';
 import { useLoudaTheme } from './primitives';
@@ -114,9 +114,7 @@ export const AudioPlayer = memo(function AudioPlayer({ src }: { src: string }) {
   const activeColor = p.accent;
 
   return (
-    <Ripple
-      activeOpacity={1}
-      onPress={() => {}}
+    <View
       style={[s.wrap, { backgroundColor: 'rgba(255,255,255,0.4)' }]}
     >
       <Ripple
@@ -167,7 +165,7 @@ export const AudioPlayer = memo(function AudioPlayer({ src }: { src: string }) {
           </Text>
         )}
       </View>
-    </Ripple>
+    </View>
   );
 });
 

@@ -1,9 +1,11 @@
 ﻿import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
-  View, Text, Image, StyleSheet, TextInput, Modal,
-  FlatList, ActivityIndicator, Alert, Pressable, ScrollView, Dimensions, Share, Animated, useWindowDimensions, PanResponder, Linking,
+  View, Image, StyleSheet, TextInput, Modal,
+  FlatList, ActivityIndicator, Pressable, ScrollView, Dimensions, Share, Animated, useWindowDimensions, PanResponder, Linking,
   KeyboardAvoidingView, Platform,
 } from 'react-native';
+import { Alert } from './Alerts';
+import { Text } from './Text';
 import { Ripple } from './Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/build/MaterialCommunityIcons';
@@ -18,8 +20,9 @@ import {
   votePollAPI, deletePostAPI, Post, Comment, Reaction,
   likeCount, commentCount, viewerLiked, seedLikes, seedComments,
 } from '../api/posts';
-import { apiGet, apiPost } from '../api/client';
-import { storage, KEYS } from '../utils/storage';
+import { apiGet, apiPost, clearApiCache } from '../api/client';
+import { changeBlock } from '../api/blocks';
+import * as Clipboard from 'expo-clipboard';
 import { getProfileAPI } from '../api/auth';
 import { timeAgo } from '../utils/format';
 import { imageUrl, posterUrlFor } from '../utils/cloudinary';
@@ -115,7 +118,7 @@ function PostMenu({ visible, onClose, post, onNegativeSignal, onBlocked, onDelet
   ];
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Ripple style={pmStyles.overlay} activeOpacity={1} onPress={onClose}>
+      <Ripple accessibilityRole={undefined} style={pmStyles.overlay} activeOpacity={1} onPress={onClose}>
         <View style={[pmStyles.sheet, { backgroundColor: colors.card }]}>
           <View style={[pmStyles.handle, { backgroundColor: isDark ? '#475569' : '#cbd5e1' }]} />
           {items.map((item: any) => {
@@ -133,20 +136,19 @@ function PostMenu({ visible, onClose, post, onNegativeSignal, onBlocked, onDelet
                     } else if (item.edit) {
                       navigation.navigate('PostUpdate', { postId: String(post.id) });
                     } else if (item.label === 'Copy link') {
-                      Alert.alert('Copied', 'Post link copied to clipboard!');
+                      const url = 'https://textmob.web.app/' + (post.type === 'snap' ? 'snap/' : 'post/') + encodeURIComponent(post.id);
+                      Clipboard.setStringAsync(url).then(ok => {
+                        if (ok) Alert.alert('Copied', 'Post link copied to clipboard!');
+                        else Alert.alert('Post link', url);
+                      }).catch(() => Alert.alert('Post link', url));
                     } else if (item.block) {
                       Alert.alert('Block user', `Block @${post.username}? You won't see their posts anymore.`, [
                         { text: 'Cancel', style: 'cancel' },
                         { text: 'Block', style: 'destructive', onPress: () => {
                           if (!username || !post.username || username === post.username) return;
                           (async () => {
-                            let list: string[] = [];
-                            try { list = JSON.parse((await storage.getStore(KEYS.BLOCKED_USERS)) || '[]'); } catch (e) { /* ignore */ }
-                            const lower = post.username.toLowerCase();
-                            if (!list.some(u => String(u).toLowerCase() === lower)) {
-                              list.push(post.username);
-                              await storage.setStore(KEYS.BLOCKED_USERS, JSON.stringify(list));
-                            }
+                            const res = await changeBlock(username, post.username, 'block');
+                            if (!res.ok) return Alert.alert('Couldn’t block this account', res.error);
                             onBlocked?.(post.username);
                           })();
                         }},
@@ -201,7 +203,7 @@ function PostMenu({ visible, onClose, post, onNegativeSignal, onBlocked, onDelet
               </Ripple>
             );
           })}
-          <Ripple style={[pmStyles.cancelBtn, { backgroundColor: isDark ? '#1e293b' : '#f1f5f9' }]} onPress={onClose}>
+          <Ripple style={[pmStyles.cancelBtn, { backgroundColor: isDark ? '#303030' : '#f1f5f9' }]} onPress={onClose}>
             <Text style={[pmStyles.cancelText, { color: colors.textPrimary }]}>Cancel</Text>
           </Ripple>
         </View>
@@ -279,7 +281,7 @@ function QuotedPostView({ quotedPostId, onNavigate }: { quotedPostId: string; on
   const [post, setPost] = useState<Post | null>(null);
   useEffect(() => {
     if (quotedPostId) {
-      apiGet(`/get-post?postId=${encodeURIComponent(quotedPostId)}`)
+      apiGet(`/get-post?id=${encodeURIComponent(quotedPostId)}`)
         .then(r => { if (r.ok) setPost(r.data); });
     }
   }, [quotedPostId]);
@@ -326,7 +328,7 @@ function VideoThumbnail({ uri, aspectRatio, noMargin, onPress }: { uri: string; 
       style={{ width: '100%', aspectRatio, maxHeight: SCREEN_HEIGHT * 0.75, borderRadius: noMargin ? 0 : 12, overflow: 'hidden', marginBottom: noMargin ? 0 : 10 }}
     >
       {imgError ? (
-        <View style={{ flex: 1, backgroundColor: '#1e293b', alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ flex: 1, backgroundColor: '#303030', alignItems: 'center', justifyContent: 'center' }}>
           <Ionicons name="videocam" size={40} color="rgba(255,255,255,0.3)" />
         </View>
       ) : (
@@ -592,7 +594,7 @@ function EventCard({ post, onLike }: { post: Post; onLike: (id: string | number)
             </View>
           )}
           <Ripple
-            style={[eStyles.interestBtn, liked ? { backgroundColor: colors.primary } : ended ? { backgroundColor: colors.border } : { backgroundColor: isDark ? 'rgba(110,124,247,0.15)' : '#EEF1FE' }]}
+            style={[eStyles.interestBtn, liked ? { backgroundColor: colors.brand } : ended ? { backgroundColor: colors.border } : { backgroundColor: isDark ? 'rgba(110,124,247,0.15)' : '#EEF1FE' }]}
             onPress={() => !ended && onLike(post.id)}
             disabled={ended}
           >
@@ -830,26 +832,26 @@ export function PostSkeleton() {
   return (
     <View style={[skStyles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-        <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: isDark ? '#334155' : '#e5e7eb' }} />
+        <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: isDark ? '#404040' : '#e5e7eb' }} />
         <View style={{ flex: 1, gap: 6 }}>
-          <View style={{ height: 12, width: '40%', borderRadius: 6, backgroundColor: isDark ? '#334155' : '#e5e7eb' }} />
-          <View style={{ height: 10, width: '25%', borderRadius: 5, backgroundColor: isDark ? '#334155' : '#e5e7eb' }} />
+          <View style={{ height: 12, width: '40%', borderRadius: 6, backgroundColor: isDark ? '#404040' : '#e5e7eb' }} />
+          <View style={{ height: 10, width: '25%', borderRadius: 5, backgroundColor: isDark ? '#404040' : '#e5e7eb' }} />
         </View>
       </View>
       <View style={{ gap: 6, marginBottom: 10 }}>
-        <View style={{ height: 12, borderRadius: 6, backgroundColor: isDark ? '#334155' : '#e5e7eb' }} />
-        <View style={{ height: 12, width: '80%', borderRadius: 6, backgroundColor: isDark ? '#334155' : '#e5e7eb' }} />
+        <View style={{ height: 12, borderRadius: 6, backgroundColor: isDark ? '#404040' : '#e5e7eb' }} />
+        <View style={{ height: 12, width: '80%', borderRadius: 6, backgroundColor: isDark ? '#404040' : '#e5e7eb' }} />
       </View>
-      <View style={{ width: '100%', height: 180, borderRadius: 12, backgroundColor: isDark ? '#334155' : '#e5e7eb', marginBottom: 12 }} />
+      <View style={{ width: '100%', height: 180, borderRadius: 12, backgroundColor: isDark ? '#404040' : '#e5e7eb', marginBottom: 12 }} />
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <View style={{ width: 60, height: 24, borderRadius: 12, backgroundColor: isDark ? '#334155' : '#e5e7eb' }} />
-        <View style={{ width: 60, height: 24, borderRadius: 12, backgroundColor: isDark ? '#334155' : '#e5e7eb' }} />
+        <View style={{ width: 60, height: 24, borderRadius: 12, backgroundColor: isDark ? '#404040' : '#e5e7eb' }} />
+        <View style={{ width: 60, height: 24, borderRadius: 12, backgroundColor: isDark ? '#404040' : '#e5e7eb' }} />
       </View>
     </View>
   );
 }
 const skStyles = StyleSheet.create({
-  card: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  card: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, marginBottom: 12 },
 });
 
 function SnapEmbed({ post, authorProfile, handleLike, liked, navigate, isActive }: { post: Post; authorProfile: any; handleLike: () => void; liked: boolean; navigate: (path: string) => void; isActive?: boolean }) {
@@ -875,7 +877,7 @@ function SnapEmbed({ post, authorProfile, handleLike, liked, navigate, isActive 
       ) : mediaUrl ? (
         <Image source={{ uri: imageUrl(mediaUrl, 1000) }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
       ) : (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: isDark ? '#1e293b' : '#111' }}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: isDark ? '#303030' : '#111' }}>
           <Text style={{ color: '#fff', fontSize: 16, textAlign: 'center', lineHeight: 22 }}>{post.text}</Text>
         </View>
       )}
@@ -1012,25 +1014,36 @@ const PostCard = React.memo(function PostCard({
     onLike?.(post.id);
     // Send the desired end state so a duplicate/retried request is a no-op,
     // not a toggle that flips the like back off.
-    likePostAPI(String(post.id), username!, wasLiked ? 'unlike' : 'like').catch(() => setLocalLikes(seedLikes(post, username)));
+    likePostAPI(String(post.id), username!, wasLiked ? 'unlike' : 'like').then(result => {
+      if (result.ok) return;
+      setLocalLikes(prev => wasLiked ? [...new Set([...prev, username!])] : prev.filter(u => u !== username));
+      onLike?.(post.id);
+      Alert.alert('Couldn’t update your like', result.error || 'Try again later.');
+    });
   };
 
-  const handleComment = () => {
+  const postingComment = useRef(false);
+  const handleComment = async () => {
     const payload = withSticker(commentText, stickerUrl);
-    if (!username || !payload) return;
-    const newC: Comment = { id: Date.now().toString(), username, text: payload, created_at: new Date().toISOString() };
-    setLocalComments(prev => [...prev, newC]);
-    setCommentText('');
-    setStickerUrl(null);
-    setShowCommentField(false);
-    onComment?.(post.id, payload);
-    addCommentAPI(String(post.id), username, payload);
+    if (!username || !payload || postingComment.current) return;
+    postingComment.current = true;
+    try {
+      const result = await addCommentAPI(String(post.id), username, payload);
+      if (!result.ok) { Alert.alert('Couldn’t post your comment', result.error || 'Try again.'); return; }
+      clearApiCache();
+      const newC: Comment = { id: Date.now().toString(), username, text: payload, created_at: new Date().toISOString() };
+      setLocalComments(prev => [...prev, newC]);
+      setCommentText(prev => prev === commentText ? '' : prev);
+      setStickerUrl(null);
+      setShowCommentField(false);
+      onComment?.(post.id, payload);
+    } finally { postingComment.current = false; }
   };
 
   const handleReact = (reaction: string, etext: string) => {
     if (authGuard('Log in to react')) return;
-    onReact?.(post.id, reaction, etext);
-    reactPostAPI(String(post.id), username!, reaction, etext);
+    if (onReact) onReact(post.id, reaction, etext);
+    else reactPostAPI(String(post.id), username!, reaction, etext);
     setLocalReactionCounts(prev => {
       const counts = { ...prev.counts };
       if (prev.userReaction === reaction) {
@@ -1049,8 +1062,8 @@ const PostCard = React.memo(function PostCard({
 
   const handlePollVote = (postId: string | number, optionId: string | number) => {
     if (authGuard('Log in to vote in polls')) return;
-    onVotePoll?.(postId, optionId);
-    votePollAPI(String(postId), optionId, username!);
+    if (onVotePoll) onVotePoll(postId, optionId);
+    else votePollAPI(String(postId), optionId, username!);
   };
 
   const isLongText = post.text && post.text.length > 200;
@@ -1075,7 +1088,8 @@ const PostCard = React.memo(function PostCard({
 
   return (
     <Ripple
-      style={[s.card, { backgroundColor: colors.card, borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)' }]}
+      style={[s.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+      accessibilityRole="link"
       // Whole-card tap opens the post. Children with their own onPress (like,
       // comment, menu, media, poll…) win the responder, so they keep working.
       // `hideHeader` marks the PostDetail screen itself — pushing it again
@@ -1122,7 +1136,7 @@ const PostCard = React.memo(function PostCard({
         <View style={s.reactionsBar}>
           <View style={{ flexDirection: 'row' }}>
             {topReactions.map((r, i) => (
-              <View key={i} style={[s.reactionPill, { backgroundColor: isDark ? '#334155' : '#f3f4f6', borderColor: colors.card }]}>
+              <View key={i} style={[s.reactionPill, { backgroundColor: isDark ? '#404040' : '#f3f4f6', borderColor: colors.card }]}>
                 <Text style={{ fontSize: 12 }}>{r.e}</Text>
               </View>
             ))}
@@ -1158,12 +1172,13 @@ const PostCard = React.memo(function PostCard({
 
       {/* Comment modal */}
       <Modal visible={showCommentField && !!username} transparent animationType="fade" onRequestClose={() => setShowCommentField(false)}>
-        <Ripple style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' }} activeOpacity={1} onPress={() => setShowCommentField(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' }}>
+          <Ripple style={StyleSheet.absoluteFill} accessibilityLabel="Dismiss" onPress={() => setShowCommentField(false)} />
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             style={{ width: '90%', maxHeight: '80%' }}
           >
-            <Ripple activeOpacity={1} onPress={() => { }} style={{ width: '100%', backgroundColor: isDark ? '#1e293b' : '#fff', borderRadius: 16, padding: 20 }}>
+            <View style={{ width: '100%', backgroundColor: isDark ? '#303030' : '#fff', borderRadius: 16, padding: 20 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
               <Text style={{ fontWeight: '700', fontSize: 16, color: colors.textPrimary }}>Add comment</Text>
               <Ripple onPress={() => setShowCommentField(false)}>
@@ -1195,9 +1210,9 @@ const PostCard = React.memo(function PostCard({
                 <Text style={{ color: '#fff', fontWeight: '700', fontSize: 14 }}>Post</Text>
               </Ripple>
             </View>
-            </Ripple>
+            </View>
           </KeyboardAvoidingView>
-        </Ripple>
+        </View>
       </Modal>
       <StickerPicker
         visible={showStickerPicker}
@@ -1205,7 +1220,7 @@ const PostCard = React.memo(function PostCard({
         onClose={() => setShowStickerPicker(false)}
       />
       {showCommentField && !username && (
-        <Ripple style={[s.guestComment, { backgroundColor: isDark ? '#1e293b' : '#f3f4f6' }]} onPress={() => { setShowCommentField(false); Alert.alert('Sign in', 'Log in to leave a comment'); }}>
+        <Ripple style={[s.guestComment, { backgroundColor: isDark ? '#303030' : '#f3f4f6' }]} onPress={() => { setShowCommentField(false); Alert.alert('Sign in', 'Log in to leave a comment'); }}>
           <Text style={{ fontSize: 12, color: colors.textSecondary, textAlign: 'center' }}>
             <Text style={{ fontWeight: '700', color: colors.primary }}>Log in</Text> to leave a comment
           </Text>
@@ -1232,7 +1247,7 @@ const PostCard = React.memo(function PostCard({
 export default PostCard;
 
 const s = StyleSheet.create({
-  card: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  card: { paddingHorizontal: 14, paddingTop: 12, paddingBottom: 10, borderWidth: StyleSheet.hairlineWidth, borderRadius: 24, marginBottom: 12 },
   header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 8, position: 'relative' },
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
   avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#e5e7eb' },

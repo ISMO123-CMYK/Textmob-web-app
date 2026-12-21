@@ -213,7 +213,7 @@ export default function SafeHTML({
   // Apply consistent styles to all links
   processed = processed.replace(
     /<a\b([^>]*)>/gi,
-    '<a$1 style="color:#2563eb;text-decoration:underline;font-weight:600;">'
+    '<a$1 style="color:#2B3EE8;text-decoration:underline;font-weight:600;">'
   );
 
   const flattenedStyle = Array.isArray(style)
@@ -261,7 +261,12 @@ export default function SafeHTML({
 
   return (
     <div
-      style={flattenedStyle}
+      style={{
+        fontFamily: 'Inter_400Regular, system-ui, sans-serif',
+        ...flattenedStyle,
+        overflowWrap: 'anywhere',
+        lineHeight: typeof flattenedStyle.lineHeight === 'number' ? flattenedStyle.lineHeight + 'px' : flattenedStyle.lineHeight,
+      }}
       onClick={onLinkClick}
       dangerouslySetInnerHTML={{ __html: processed }}
     />

@@ -10,7 +10,8 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
+import { Alert } from '../components/Alerts';
 import { getStore, setStore } from '../utils/storage';
 import * as api from './api';
 import {
@@ -173,6 +174,7 @@ export type ActiveTab = 'chats' | 'status' | 'gallery' | 'archived' | 'settings'
 type ContextMenuState = { position: { x: number; y: number }; options: any[] } | null;
 
 export type LoudaStoreValue = {
+  drafts: Map<string, string>;
   // data
   user: any;
   contacts: any[];
@@ -293,7 +295,7 @@ export type LoudaStoreValue = {
   handleSave: (prefs: any) => Promise<void>;
   handleUpdateProfile: (updates: any) => Promise<void>;
   handleUpdateField: (id: string, field: string, value: any, isGroup: boolean) => Promise<void>;
-  handleSend: (msg: any) => void;
+  handleSend: (msg: any) => boolean;
   handleEditMessage: (messageId: string, newText: string) => void;
   handleTyping: () => void;
   onDeleteMessage: (messageId: string) => Promise<void>;
@@ -711,9 +713,17 @@ export function LoudaStoreProvider({
     const autoTranslate = () =>
       userRef.current?.preferences?.language_preferences?.auto_translate ?? false;
 
+    const preview = (message: any) => ({
+      lastMessage: (message.from === uid() ? 'You: ' : '') + (message.text || 'Media'),
+      lastMessageTime: message.timestamp || message.created_at || new Date().toISOString(),
+      lastMessageStatus: message.status || 'sent',
+      unreadCount: 0, unread_count: 0,
+    });
+
     on('new-message', ({ chatId, message }: any) => {
       const currentChat = selectedChatRef.current;
       if (currentChat && !currentChat.isGroup && currentChat.chatId === chatId) {
+        setContacts(rows => rows.map(c => c.id === currentChat.id ? { ...c, ...preview(message) } : c));
         setMessages((prev) => appendUniqueMsg(prev, message));
         if (autoTranslate() && message.from !== uid() && message.text) {
           handleTranslate(message.id, message.text);
@@ -741,6 +751,7 @@ export function LoudaStoreProvider({
     on('new-group-message', ({ groupId, message }: any) => {
       const currentChat = selectedChatRef.current;
       if (currentChat && currentChat.isGroup && currentChat.id === groupId) {
+        setGroups(rows => rows.map(g => g.id === groupId ? { ...g, ...preview(message) } : g));
         setMessages((prev) => appendUniqueMsg(prev, message));
         if (autoTranslate() && message.from !== uid() && message.text) {
           handleTranslate(message.id, message.text);
@@ -923,6 +934,11 @@ export function LoudaStoreProvider({
     // Cache the messages currently on screen BEFORE any early return — runs
     // on chat switch and on close, so the previous chat repaints instantly
     // on its next open.
+    if (!selectedChat) {
+      setReplyTo(null);
+      setEditingMessage(null);
+      setShowChatSearch(false);
+    }
     const prevKey = messagesKeyRef.current;
     if (prevKey) putMessagesCache(prevKey, { messages, hasMore: hasMoreMessages });
 
@@ -1002,7 +1018,7 @@ export function LoudaStoreProvider({
         );
       }
 
-      if (stale) return;
+      if (stale || !Array.isArray(fullData?.messages)) return;
 
       // Union fresh page + cached history (older pages from handleLoadMore),
       // de-duped and sorted oldest → newest — never a blind replace.
@@ -1011,7 +1027,13 @@ export function LoudaStoreProvider({
           new Date(a.timestamp || a.created_at || 0).getTime() -
           new Date(b.timestamp || b.created_at || 0).getTime(),
       );
-      setMessages(merged);
+      // A socket message may have arrived while history was in flight.
+      setMessages(current => uniqByIdList([...merged, ...current]).sort((a: any, b: any) =>
+        Date.parse(a.timestamp || a.created_at) - Date.parse(b.timestamp || b.created_at)));
+      const clearUnread = (rows: any[]) => rows.map(row => String(row.id) === contactId
+        ? { ...row, unreadCount: 0, unread_count: 0 } : row);
+      if (isGroup) setGroups(clearUnread);
+      else setContacts(clearUnread);
       const more = loadedMessages.length >= 20 || (cached?.hasMore ?? false);
       setHasMoreMessages(more);
       putMessagesCache(cacheKey, { messages: merged, hasMore: more });
@@ -1064,14 +1086,17 @@ export function LoudaStoreProvider({
       const oldest = messages[0].timestamp || messages[0].created_at;
       const chatId = chat.isGroup ? chat.id : chat.chatId;
       if (!chatId) return;
+      const key = messagesKeyRef.current;
       const data = await api.getMessages(chatId, chat.isGroup, 20, oldest);
+      if (key !== messagesKeyRef.current || !Array.isArray(data?.messages)) return;
       const newMessages = data?.messages || [];
       if (newMessages.length < 20) setHasMoreMessages(false);
       if (newMessages.length > 0) setMessages((prev) => prependUniqueMsgs(newMessages, prev));
     } catch (e) {
       console.error('[Louda] load more failed', e);
+    } finally {
+      setIsLoadingMore(false);
     }
-    setIsLoadingMore(false);
   }, [isLoadingMore, messages]);
 
   // ─── Textmob bridge intents (LoudaApp.jsx:6898-6979) ───
@@ -1772,9 +1797,9 @@ export function LoudaStoreProvider({
   // ─── messaging (LoudaApp.jsx:8383-8447) ───
   const handleSend = useCallback((msg: any) => {
     const chat = selectedChatRef.current;
-    if (!chat) {
+    if (!chat || (!chat.isGroup && !chat.chatId)) {
       loudaAlert({ title: 'Not sent', message: 'Open a conversation and try again.' });
-      return;
+      return false;
     }
     const result = chat.isGroup
       ? emitLoudaSocket('send-group-message', { groupId: chat.id, message: msg })
@@ -1790,7 +1815,7 @@ export function LoudaStoreProvider({
         title: 'Not sent',
         message: 'You are offline. Reconnect and send the message again.',
       });
-      return;
+      return false;
     }
     if (result === 'queued') {
       loudaAlert({
@@ -1799,7 +1824,8 @@ export function LoudaStoreProvider({
       });
     }
     const notifyPayload = buildPushNotifyPayload(userRef.current, chat, msg);
-    if (notifyPayload) api.notifyLoudaMessage(notifyPayload);
+    if (result === 'sent' && notifyPayload) api.notifyLoudaMessage(notifyPayload);
+    return true;
   }, []);
 
   const handleEditMessage = useCallback((messageId: string, newText: string) => {
@@ -2202,7 +2228,9 @@ export function LoudaStoreProvider({
   // every provider render. This provider owns 47 useState hooks and 26 socket
   // handlers, so without this a single typing indicator or presence tick
   // re-rendered LoudaHomeScreen, ChatListPane, ChatThreadPane and friends.
+  const drafts = useRef(new Map<string, string>()).current;
   const value: LoudaStoreValue = useMemo(() => ({
+    drafts,
     user,
     contacts,
     groups,

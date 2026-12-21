@@ -1,9 +1,12 @@
-﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { appendMedia } from '../../utils/media';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, TextInput, StyleSheet,
+  View, TextInput, StyleSheet,
   ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform,
-  Image, Modal, Alert, Linking,
+  Image, Modal, Linking,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,7 +14,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { createPostAPI, getPostAPI, Post } from '../../api/posts';
 import { searchUsersAPI, UserProfile } from '../../api/users';
-import { apiGet } from '../../api/client';
+import { apiGet, apiPost, clearApiCache } from '../../api/client';
 import { CATEGORIES, CATEGORY_IDS } from '../../data/categories';
 import type { Category } from '../../data/categories';
 import * as ImagePicker from 'expo-image-picker';
@@ -64,7 +67,19 @@ export default function CreatePostScreen({ route }: { route: any }) {
   const sharedMedia = route?.params?.sharedMedia as { uri: string; name: string; type: string }[] | undefined;
 
   const [text, setText] = useState(sharedText || '');
-  const [parsed, setParsed] = useState('');
+  const [step, setStep] = useState(0);
+  const [prompt, setPrompt] = useState('');
+  const [writing, setWriting] = useState(false);
+  const limit = profile?.verified ? 10000 : 1000;
+  const suggest = async () => {
+    if (writing || !prompt.trim()) return;
+    setWriting(true);
+    const res = await apiPost('/api/plus/ai-post', { username, prompt: prompt.trim(), draft: text });
+    setWriting(false);
+    if (!res.ok || !res.data?.text) return Alert.alert('No suggestion available', res.error || 'Try again later.');
+    setText(res.data.text.slice(0, limit));
+    setPrompt('');
+  };
   const [selection, setSelection] = useState({ start: 0, end: 0 });
   const inputRef = useRef<TextInput>(null);
   const [media, setMedia] = useState<string[]>(() => (sharedMedia || []).map(m => m.uri));
@@ -78,7 +93,7 @@ export default function CreatePostScreen({ route }: { route: any }) {
   const [showPollBuilder, setShowPollBuilder] = useState(false);
   const [pollOptions, setPollOptions] = useState<PollOption[]>([{ id: '1', text: '' }, { id: '2', text: '' }]);
   const [quotedPost, setQuotedPost] = useState<Post | null>(null);
-  const [showPreview, setShowPreview] = useState(true);
+  const [showPreview, setShowPreview] = useState(false);
   const [postCategories, setPostCategories] = useState<string[]>([]);
   const [linkPreview, setLinkPreview] = useState<LinkPreview | null>(null);
   const [linkPreviewLoading, setLinkPreviewLoading] = useState(false);
@@ -116,17 +131,19 @@ export default function CreatePostScreen({ route }: { route: any }) {
   const insertMarkdown = useCallback((before: string, after: string = '') => {
     const { start, end } = selection;
     const selected = text.slice(start, end);
-    const wrapped = selected ? `${before}${selected}${after}` : before;
+    const wrapped = before + selected + after;
     const newText = text.slice(0, start) + wrapped + text.slice(end);
     setText(newText);
-    const cursor = start + wrapped.length;
+    if (newText.length > limit) { setText(text); return; }
+    const cursor = start + wrapped.length - (selected ? 0 : after.length);
+    inputRef.current?.focus();
     setSelection({ start: cursor, end: cursor });
-  }, [text, selection]);
+  }, [text, selection, limit]);
 
   // Fetch quoted post if quotePostId is provided
   useEffect(() => {
     if (quotePostId) {
-      apiGet(`/get-post?postId=${encodeURIComponent(quotePostId)}`).then(r => {
+      getPostAPI(quotePostId).then(r => {
         if (r.ok && r.data) setQuotedPost(r.data);
       });
     }
@@ -134,12 +151,13 @@ export default function CreatePostScreen({ route }: { route: any }) {
 
   // Parse @mentions for autocomplete
   useEffect(() => {
+    let current = true;
     const atMatch = text.match(/@(\w*)$/);
     if (atMatch && atMatch[1].length >= 1) {
       const q = atMatch[1];
       setMentionQuery(q);
       searchUsersAPI(q, 6).then(r => {
-        if (r.ok && r.data) {
+        if (current && r.ok && Array.isArray(r.data)) {
           setMentionResults(r.data);
           setShowMentions(true);
         }
@@ -148,6 +166,7 @@ export default function CreatePostScreen({ route }: { route: any }) {
       setShowMentions(false);
       setMentionResults([]);
     }
+    return () => { current = false; };
   }, [text]);
 
   const selectMention = (user: UserProfile) => {
@@ -188,52 +207,52 @@ export default function CreatePostScreen({ route }: { route: any }) {
   };
 
   const handleSubmit = async () => {
-    if (!username) return;
-    const hasText = text.trim().length > 0;
-    const hasMedia = media.length > 0;
-    const hasPoll = showPollBuilder && pollOptions.some(o => o.text.trim());
-    if (!hasText && !hasMedia && !hasPoll) return;
-
+    if (!username || !canSubmit || loading) return;
     setLoading(true);
-    const formData = new FormData();
-    formData.append('username', username);
-    // The API rejects a falsy `text` (server.js:5480), so a media-only post
-    // needs a non-empty body — the same ' ' trick snaps already use.
-    formData.append('text', parsed || text || ' ');
-    if (quotePostId) formData.append('quoted_post_id', quotePostId);
-    if (selectedMood) formData.append('activities', selectedMood.label);
+    try {
+      const formData = new FormData();
+      formData.append('username', username);
+      // The API rejects a falsy `text` (server.js:5480), so a media-only post
+      // needs a non-empty body — the same ' ' trick snaps already use.
+      formData.append('text', text.trim() || ' ');
+      formData.append('content_format', 'markdown');
+      formData.append('visib', 'public');
+      if (quotedPost && quotePostId) formData.append('quoted_post_id', quotePostId);
+      if (selectedMood) formData.append('activities', selectedMood.label + ' ' + selectedMood.emoji);
 
-    for (const file of mediaFiles) {
-      const filename = withExtension(file.fileName, file.mimeType, file.uri);
-      formData.append('media', { uri: file.uri, type: file.mimeType || 'image/jpeg', name: filename } as any);
-    }
-
-    if (showPollBuilder) {
-      const validOptions = pollOptions.filter(o => o.text.trim());
-      if (validOptions.length >= 2) {
-        // server.js:5520 only recognises a JSON `options` array of
-        // {id: number, text, votes: []}. The old `type=poll` + `option_1..N`
-        // fields matched nothing and the poll was saved as a plain post.
-        formData.append(
-          'options',
-          JSON.stringify(validOptions.map((o, i) => ({ id: i + 1, text: o.text.trim(), votes: [] }))),
-        );
+      for (const file of mediaFiles) {
+        const filename = withExtension(file.fileName, file.mimeType, file.uri);
+        await appendMedia(formData, 'media', { uri: file.uri, type: file.mimeType || 'image/jpeg', name: filename });
       }
-    }
 
-    if (postCategories.length > 0) formData.append('categories', JSON.stringify(postCategories));
+      if (showPollBuilder) {
+        const validOptions = pollOptions.filter(o => o.text.trim());
+        if (validOptions.length >= 2) {
+          // server.js:5520 only recognises a JSON `options` array of
+          // {id: number, text, votes: []}. The old `type=poll` + `option_1..N`
+          // fields matched nothing and the poll was saved as a plain post.
+          formData.append(
+            'options',
+            JSON.stringify(validOptions.map((o, i) => ({ id: i + 1, text: o.text.trim(), votes: [] }))),
+          );
+        }
+      }
 
-    const res = await createPostAPI(formData);
-    setLoading(false);
-    if (res.ok) {
-      navigation.goBack();
-    } else {
-      Alert.alert('Error', res.error || 'Failed to create post');
-    }
+      if (postCategories.length > 0) formData.append('categories', JSON.stringify(postCategories));
+
+      const res = await createPostAPI(formData);
+      if (!res.ok) throw Error(res.error || 'Please try again.');
+      clearApiCache();
+      navigation.popTo('MainTabs', { screen: 'Home', params: { refresh: Date.now() } });
+    } catch (err: any) {
+      Alert.alert('Couldn’t publish your post', err.message);
+    } finally { setLoading(false); }
   };
 
   const s = makeStyles(colors, isDark);
-  const canSubmit = text.trim().length > 0 || media.length > 0 || (showPollBuilder && pollOptions.some(o => o.text.trim()));
+  const canSubmit = !writing && text.length <= limit && (showPollBuilder
+    ? pollOptions.filter(o => o.text.trim()).length >= 2
+    : !!text.trim() || media.length > 0 || !!quotedPost);
 
   return (
     <SafeAreaView style={[s.safe, { backgroundColor: colors.background }]}>
@@ -243,17 +262,26 @@ export default function CreatePostScreen({ route }: { route: any }) {
           <Ripple onPress={() => navigation.goBack()} style={s.headerBtn}>
             <Ionicons name="close" size={22} color={colors.textSecondary} />
           </Ripple>
-          <Text style={[s.headerTitle, { color: colors.textPrimary }]}>New Post</Text>
+          <Text style={[s.headerTitle, { color: colors.textPrimary }]}>Create Post</Text>
           <Ripple
-            style={[s.postBtn, (!canSubmit || loading) && { opacity: 0.5 }]}
-            onPress={handleSubmit}
-            disabled={!canSubmit || loading}
+            style={[s.postBtn, ((step === 2 && !canSubmit) || loading) && { opacity: 0.5 }]}
+            onPress={() => step === 2 ? handleSubmit() : setStep(step + 1)}
+            disabled={(step === 2 && !canSubmit) || loading}
           >
-            {loading ? <ActivityIndicator color="#fff" size="small" /> : <Text style={s.postBtnText}>Post</Text>}
+            {loading ? <ActivityIndicator color="#fff" size="small" /> : <Text style={s.postBtnText}>{step === 2 ? 'Post' : 'Next'}</Text>}
           </Ripple>
         </View>
 
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+        <View style={{ flexDirection: 'row', padding: 8, gap: 6, backgroundColor: colors.card }}>
+          {['Write', 'Media', 'Preview'].map((label, i) => (
+            <Ripple key={label} accessibilityState={{ selected: step === i }} onPress={() => setStep(i)}
+              style={{ flex: 1, paddingVertical: 12, borderRadius: 20, backgroundColor: i === step ? colors.primary : colors.track }}>
+              <Text style={{ fontSize: 13, textAlign: 'center', color: i === step ? '#fff' : colors.textSecondary, fontWeight: '700' }}>{label}</Text>
+            </Ripple>
+          ))}
+        </View>
+        <ScrollView key={step} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
+          {step === 0 && <>
           <View style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
             <Image
               source={{ uri: profile?.profile_pic || DEFAULT_PIC }}
@@ -262,7 +290,7 @@ export default function CreatePostScreen({ route }: { route: any }) {
             <View style={{ flex: 1 }}>
               {/* Mood indicator inside row header */}
               {selectedMood && (
-                <Ripple
+                <Ripple accessibilityRole="link"
                   style={[s.moodBadge, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#f3f4f6', marginBottom: 8 }]}
                   onPress={() => setShowMoodPicker(true)}
                 >
@@ -280,6 +308,7 @@ export default function CreatePostScreen({ route }: { route: any }) {
                 style={[s.textInput, { color: colors.textPrimary }]}
                 placeholder="What's on your mind?"
                 placeholderTextColor={colors.textSecondary}
+                maxLength={limit}
                 value={text}
                 onChangeText={setText}
                 onSelectionChange={e => setSelection(e.nativeEvent.selection)}
@@ -304,17 +333,151 @@ export default function CreatePostScreen({ route }: { route: any }) {
             </View>
           )}
 
+          <Text style={{ color: colors.textSecondary, textAlign: 'right', fontSize: 12 }}>{text.length} / {limit}</Text>
+          {/* Markdown formatting toolbar */}
+          <View style={[s.mdToolbar, { borderTopColor: colors.border }]}>
+            <Ripple style={s.mdBtn} onPress={() => insertMarkdown('**', '**')}>
+              <Text style={[s.mdBtnText, { color: colors.textPrimary }]}>B</Text>
+            </Ripple>
+            <Ripple style={s.mdBtn} onPress={() => insertMarkdown('*', '*')}>
+              <Text style={[s.mdBtnText, { color: colors.textPrimary, fontStyle: 'italic' }]}>I</Text>
+            </Ripple>
+            <Ripple style={s.mdBtn} onPress={() => insertMarkdown('~~', '~~')}>
+              <Text style={[s.mdBtnText, { color: colors.textPrimary, textDecorationLine: 'line-through' }]}>S</Text>
+            </Ripple>
+            <Ripple style={s.mdBtn} onPress={() => insertMarkdown('`', '`')}>
+              <Text style={[s.mdBtnText, { color: colors.textPrimary, fontFamily: 'monospace' }]}>{'<>'}</Text>
+            </Ripple>
+            <Ripple style={s.mdBtn} onPress={() => insertMarkdown('\n# ', '')}>
+              <Text style={[s.mdBtnText, { color: colors.textPrimary }]}>H</Text>
+            </Ripple>
+            <Ripple style={s.mdBtn} onPress={() => insertMarkdown('\n> ', '')}>
+              <Text style={[s.mdBtnText, { color: colors.textPrimary }]}>{'">"'}</Text>
+            </Ripple>
+            <Ripple style={s.mdBtn} onPress={() => insertMarkdown('\n- ', '')}>
+              <Text style={[s.mdBtnText, { color: colors.textPrimary }]}>{'•'}</Text>
+            </Ripple>
+            <Ripple
+              style={[s.mdBtn, showPreview && { backgroundColor: isDark ? 'rgba(110,124,247,0.15)' : '#EEF1FE' }]}
+              onPress={() => setShowPreview(p => !p)}
+            >
+              <Ionicons name={showPreview ? 'eye' : 'eye-off-outline'} size={16} color={showPreview ? '#2B3EE8' : colors.textSecondary} />
+            </Ripple>
+          </View>
+
+          {/* Markdown preview */}
+          {showPreview && text.trim() ? (
+            <View style={[s.previewCard, { backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#f9fafb', borderColor: colors.border }]}>
+              <Text style={[s.previewLabel, { color: colors.textSecondary }]}>Preview</Text>
+              <SafeHTML text={text} style={{ fontSize: 14, lineHeight: 20, color: colors.textPrimary }} />
+            </View>
+          ) : null}
+
+          {profile?.verified && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 12 }}>
+            <TextInput placeholder="Ask AI to help with this draft" placeholderTextColor={colors.textSecondary} value={prompt} onChangeText={setPrompt}
+              style={{ color: colors.textPrimary, flex: 1, padding: 12, borderRadius: 14, backgroundColor: colors.card, fontSize: 16 }} />
+            <Ripple disabled={writing || !prompt.trim()} onPress={suggest} style={{ padding: 10 }}>
+              <Text style={{ color: colors.primary, fontWeight: '700' }}>{writing ? 'Writing…' : 'Suggest'}</Text>
+            </Ripple>
+          </View>}
+          </>}
+          {step === 2 && <View style={{ padding: 18, gap: 12, backgroundColor: colors.card, borderRadius: 20, marginBottom: 16 }}>
+            <Text style={{ fontWeight: '800', color: colors.textPrimary }}>@{username} · Public</Text>
+            {selectedMood && <Text style={{ color: colors.textSecondary }}>Feeling {selectedMood.label} {selectedMood.emoji}</Text>}
+            {!!text && <SafeHTML text={text} style={{ fontSize: 16, lineHeight: 24, color: colors.textPrimary }} />}
+            {showPollBuilder && pollOptions.filter(o => o.text.trim()).map(o =>
+              <Text key={o.id} style={{ padding: 12, borderRadius: 14, color: colors.primary, backgroundColor: colors.track }}>{o.text}</Text>)}
+            {!canSubmit && <Text style={{ color: colors.textSecondary }}>{showPollBuilder ? 'Add at least two poll options.' : 'Write something or add media to publish.'}</Text>}
+          </View>}
+          {step !== 2 && <>
+          {/* Actions toolbar */}
+          <View style={s.toolbar}>
+            <Ripple
+              style={[s.toolbarItem, media.length > 0 && { backgroundColor: isDark ? 'rgba(43,62,232,0.12)' : '#EEF1FE' }]}
+              onPress={pickMedia}
+              disabled={showPollBuilder}
+            >
+              <Ionicons name="image-outline" size={20} color={showPollBuilder ? colors.border : media.length > 0 ? '#2B3EE8' : colors.textSecondary} />
+              <Text style={[s.toolbarLabel, { color: showPollBuilder ? colors.border : media.length > 0 ? '#2B3EE8' : colors.textSecondary }]}>Media</Text>
+            </Ripple>
+            <Ripple
+              style={[s.toolbarItem, selectedMood && { backgroundColor: isDark ? 'rgba(43,62,232,0.12)' : '#EEF1FE' }]}
+              onPress={() => setShowMoodPicker(true)}
+            >
+              {selectedMood ? (
+                <Text style={{ fontSize: 18 }}>{selectedMood.emoji}</Text>
+              ) : (
+                <Ionicons name="happy-outline" size={20} color={colors.textSecondary} />
+              )}
+              <Text style={[s.toolbarLabel, { color: selectedMood ? '#2B3EE8' : colors.textSecondary }]}>{selectedMood ? selectedMood.label : 'Feeling'}</Text>
+            </Ripple>
+            <Ripple
+              style={[s.toolbarItem, showPollBuilder && { backgroundColor: isDark ? 'rgba(43,62,232,0.12)' : '#EEF1FE' }]}
+              onPress={() => setShowPollBuilder(!showPollBuilder)}
+              disabled={media.length > 0}
+            >
+              <Ionicons name="bar-chart-outline" size={20} color={media.length > 0 ? colors.border : showPollBuilder ? '#2B3EE8' : colors.textSecondary} />
+              <Text style={[s.toolbarLabel, { color: media.length > 0 ? colors.border : showPollBuilder ? '#2B3EE8' : colors.textSecondary }]}>Poll</Text>
+            </Ripple>
+          </View>
+          {/* Poll builder */}
+          {showPollBuilder && (
+            <View style={[s.pollSection, { borderColor: colors.border }]}>
+              <Text style={[s.pollTitle, { color: colors.textSecondary }]}>Poll</Text>
+              {pollOptions.map((opt) => (
+                <View key={opt.id} style={s.pollRow}>
+                  <TextInput
+                    style={[s.pollInput, { backgroundColor: isDark ? '#303030' : '#f3f4f6', color: colors.textPrimary }]}
+                    placeholder={`Option ${pollOptions.indexOf(opt) + 1}`}
+                    placeholderTextColor={colors.textSecondary}
+                    value={opt.text}
+                    onChangeText={t => updatePollOption(opt.id, t)}
+                  />
+                  {pollOptions.length > 2 && (
+                    <Ripple onPress={() => removePollOption(opt.id)}>
+                      <Ionicons name="close-circle" size={18} color="#ef4444" />
+                    </Ripple>
+                  )}
+                </View>
+              ))}
+              {pollOptions.length < 6 && (
+                <Ripple style={s.addPollBtn} onPress={addPollOption}>
+                  <Ionicons name="add-circle-outline" size={18} color={colors.primary} />
+                  <Text style={[s.addPollText, { color: colors.primary }]}>Add option</Text>
+                </Ripple>
+              )}
+            </View>
+          )}
+
+          </>}
           {/* Media preview */}
           {media.length > 0 && (
             <View style={s.mediaRow}>
               {media.map((uri, i) => (
                 <View key={i} style={s.mediaItem}>
-                  <Image source={{ uri }} style={s.mediaPreview} />
+                  {mediaFiles[i]?.mimeType?.startsWith('video/') ? <View style={[s.mediaPreview, { backgroundColor: colors.track, alignItems: 'center', justifyContent: 'center' }]}>
+                    <Ionicons name="videocam" size={26} color={colors.primary} />
+                    <Text style={{ color: colors.textSecondary, fontSize: 11 }}>Video {i + 1}</Text>
+                  </View> : <Image source={{ uri }} style={s.mediaPreview} />}
                   <Ripple style={s.removeMedia} onPress={() => { setMedia(prev => prev.filter((_, idx) => idx !== i)); setMediaFiles(prev => prev.filter((_, idx) => idx !== i)); }}>
                     <Ionicons name="close" size={12} color="#fff" />
                   </Ripple>
                 </View>
               ))}
+            </View>
+          )}
+
+          {/* Quoted post preview */}
+          {quotedPost && (
+            <View style={[s.quoteCard, { backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#f9fafb', borderColor: colors.border }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                <Image source={{ uri: DEFAULT_PIC }} style={{ width: 20, height: 20, borderRadius: 10 }} />
+                <Text style={[s.quoteName, { color: colors.textPrimary }]}>{quotedPost.fullname || quotedPost.username}</Text>
+              </View>
+              <Text style={[s.quoteText, { color: colors.textSecondary }]} numberOfLines={2}>{quotedPost.text}</Text>
+              <Ripple style={{ position: 'absolute', top: 4, right: 4 }} onPress={() => setQuotedPost(null)}>
+                <Ionicons name="close" size={16} color={colors.textSecondary} />
+              </Ripple>
             </View>
           )}
 
@@ -364,144 +527,28 @@ export default function CreatePostScreen({ route }: { route: any }) {
             </View>
           )}
 
-          {/* Quoted post preview */}
-          {quotedPost && (
-            <View style={[s.quoteCard, { backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#f9fafb', borderColor: colors.border }]}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                <Image source={{ uri: DEFAULT_PIC }} style={{ width: 20, height: 20, borderRadius: 10 }} />
-                <Text style={[s.quoteName, { color: colors.textPrimary }]}>{quotedPost.fullname || quotedPost.username}</Text>
-              </View>
-              <Text style={[s.quoteText, { color: colors.textSecondary }]} numberOfLines={2}>{quotedPost.text}</Text>
-              <Ripple style={{ position: 'absolute', top: 4, right: 4 }} onPress={() => setQuotedPost(null)}>
-                <Ionicons name="close" size={16} color={colors.textSecondary} />
-              </Ripple>
-            </View>
-          )}
-
+          {step === 1 && <>
           {/* Category picker (multi-select) */}
           {!showPollBuilder && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
               <Text style={[s.sectionLabel, { color: colors.textSecondary, width: '100%', marginBottom: 4 }]}>CATEGORIES</Text>
               {CATEGORIES.map(cat => (
                 <Ripple key={cat.id} onPress={() => setPostCategories(prev => prev.includes(cat.id) ? prev.filter(c => c !== cat.id) : [...prev, cat.id])}
-                  style={[s.catChip, { backgroundColor: postCategories.includes(cat.id) ? cat.color + '30' : isDark ? '#1e293b' : '#f3f4f6' }]}>
+                  style={[s.catChip, { backgroundColor: postCategories.includes(cat.id) ? cat.color + '30' : isDark ? '#303030' : '#f3f4f6' }]}>
                   <Text style={[s.catChipText, { color: postCategories.includes(cat.id) ? cat.color : colors.textSecondary }]}>{cat.name}</Text>
                 </Ripple>
               ))}
             </View>
           )}
 
-          {/* Poll builder */}
-          {showPollBuilder && (
-            <View style={[s.pollSection, { borderColor: colors.border }]}>
-              <Text style={[s.pollTitle, { color: colors.textSecondary }]}>Poll</Text>
-              {pollOptions.map((opt) => (
-                <View key={opt.id} style={s.pollRow}>
-                  <TextInput
-                    style={[s.pollInput, { backgroundColor: isDark ? '#1e293b' : '#f3f4f6', color: colors.textPrimary }]}
-                    placeholder={`Option ${pollOptions.indexOf(opt) + 1}`}
-                    placeholderTextColor={colors.textSecondary}
-                    value={opt.text}
-                    onChangeText={t => updatePollOption(opt.id, t)}
-                  />
-                  {pollOptions.length > 2 && (
-                    <Ripple onPress={() => removePollOption(opt.id)}>
-                      <Ionicons name="close-circle" size={18} color="#ef4444" />
-                    </Ripple>
-                  )}
-                </View>
-              ))}
-              {pollOptions.length < 6 && (
-                <Ripple style={s.addPollBtn} onPress={addPollOption}>
-                  <Ionicons name="add-circle-outline" size={18} color={colors.primary} />
-                  <Text style={[s.addPollText, { color: colors.primary }]}>Add option</Text>
-                </Ripple>
-              )}
-            </View>
-          )}
-
-          {/* Markdown formatting toolbar */}
-          <View style={[s.mdToolbar, { borderTopColor: colors.border }]}>
-            <Ripple style={s.mdBtn} onPress={() => insertMarkdown('**', '**')}>
-              <Text style={[s.mdBtnText, { color: colors.textPrimary }]}>B</Text>
-            </Ripple>
-            <Ripple style={s.mdBtn} onPress={() => insertMarkdown('*', '*')}>
-              <Text style={[s.mdBtnText, { color: colors.textPrimary, fontStyle: 'italic' }]}>I</Text>
-            </Ripple>
-            <Ripple style={s.mdBtn} onPress={() => insertMarkdown('~~', '~~')}>
-              <Text style={[s.mdBtnText, { color: colors.textPrimary, textDecorationLine: 'line-through' }]}>S</Text>
-            </Ripple>
-            <Ripple style={s.mdBtn} onPress={() => insertMarkdown('`', '`')}>
-              <Text style={[s.mdBtnText, { color: colors.textPrimary, fontFamily: 'monospace' }]}>{'<>'}</Text>
-            </Ripple>
-            <Ripple style={s.mdBtn} onPress={() => insertMarkdown('\n# ', '')}>
-              <Text style={[s.mdBtnText, { color: colors.textPrimary }]}>H</Text>
-            </Ripple>
-            <Ripple style={s.mdBtn} onPress={() => insertMarkdown('\n> ', '')}>
-              <Text style={[s.mdBtnText, { color: colors.textPrimary }]}>{'">"'}</Text>
-            </Ripple>
-            <Ripple style={s.mdBtn} onPress={() => insertMarkdown('\n- ', '')}>
-              <Text style={[s.mdBtnText, { color: colors.textPrimary }]}>{'•'}</Text>
-            </Ripple>
-            <Ripple
-              style={[s.mdBtn, showPreview && { backgroundColor: isDark ? 'rgba(110,124,247,0.15)' : '#EEF1FE' }]}
-              onPress={() => setShowPreview(p => !p)}
-            >
-              <Ionicons name={showPreview ? 'eye' : 'eye-off-outline'} size={16} color={showPreview ? '#2B3EE8' : colors.textSecondary} />
-            </Ripple>
-          </View>
-
-          {/* Markdown preview */}
-          {showPreview && text.trim() ? (
-            <View style={[s.previewCard, { backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#f9fafb', borderColor: colors.border }]}>
-              <Text style={[s.previewLabel, { color: colors.textSecondary }]}>Preview</Text>
-              <SafeHTML text={text} style={{ fontSize: 14, lineHeight: 20, color: colors.textPrimary }} />
-            </View>
-          ) : null}
-
-          {/* Actions toolbar */}
-          <View style={s.toolbar}>
-            <Ripple
-              style={[s.toolbarItem, media.length > 0 && { backgroundColor: isDark ? 'rgba(43,62,232,0.12)' : '#EEF1FE' }]}
-              onPress={pickMedia}
-              disabled={showPollBuilder}
-            >
-              <Ionicons name="image-outline" size={20} color={showPollBuilder ? colors.border : media.length > 0 ? '#2B3EE8' : colors.textSecondary} />
-              <Text style={[s.toolbarLabel, { color: showPollBuilder ? colors.border : media.length > 0 ? '#2B3EE8' : colors.textSecondary }]}>Media</Text>
-            </Ripple>
-            <Ripple
-              style={[s.toolbarItem, selectedMood && { backgroundColor: isDark ? 'rgba(43,62,232,0.12)' : '#EEF1FE' }]}
-              onPress={() => setShowMoodPicker(true)}
-            >
-              {selectedMood ? (
-                <Text style={{ fontSize: 18 }}>{selectedMood.emoji}</Text>
-              ) : (
-                <Ionicons name="happy-outline" size={20} color={colors.textSecondary} />
-              )}
-              <Text style={[s.toolbarLabel, { color: selectedMood ? '#2B3EE8' : colors.textSecondary }]}>{selectedMood ? selectedMood.label : 'Feeling'}</Text>
-            </Ripple>
-            <Ripple
-              style={[s.toolbarItem, showPollBuilder && { backgroundColor: isDark ? 'rgba(43,62,232,0.12)' : '#EEF1FE' }]}
-              onPress={() => setShowPollBuilder(!showPollBuilder)}
-              disabled={media.length > 0}
-            >
-              <Ionicons name="bar-chart-outline" size={20} color={media.length > 0 ? colors.border : showPollBuilder ? '#2B3EE8' : colors.textSecondary} />
-              <Text style={[s.toolbarLabel, { color: media.length > 0 ? colors.border : showPollBuilder ? '#2B3EE8' : colors.textSecondary }]}>Poll</Text>
-            </Ripple>
-            <Ripple
-              style={s.toolbarItem}
-              onPress={() => {}}
-            >
-              <Ionicons name="globe-outline" size={20} color={colors.textSecondary} />
-              <Text style={[s.toolbarLabel, { color: colors.textSecondary }]}>Public</Text>
-            </Ripple>
-          </View>
+          </>}
         </ScrollView>
       </KeyboardAvoidingView>
 
       {/* Mood picker modal */}
       <Modal visible={showMoodPicker} transparent animationType="slide" onRequestClose={() => setShowMoodPicker(false)}>
-        <Ripple style={s.moodOverlay} activeOpacity={1} onPress={() => setShowMoodPicker(false)}>
+        <View style={s.moodOverlay}>
+          <Ripple style={StyleSheet.absoluteFill} accessibilityLabel="Dismiss" onPress={() => setShowMoodPicker(false)} />
           <View style={[s.moodSheet, { backgroundColor: colors.card }]}>
             <View style={s.moodHandle} />
             <Text style={[s.moodSheetTitle, { color: colors.textSecondary }]}>How are you feeling?</Text>
@@ -514,7 +561,7 @@ export default function CreatePostScreen({ route }: { route: any }) {
               ))}
             </View>
           </View>
-        </Ripple>
+        </View>
       </Modal>
     </SafeAreaView>
   );
@@ -561,7 +608,7 @@ const makeStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   sectionLabel: { fontSize: 10, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 1 },
   catChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16 },
   catChipText: { fontSize: 12, fontWeight: '600' },
-  mdToolbar: { flexDirection: 'row', gap: 4, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8, marginTop: 8 },
+  mdToolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8, marginTop: 8 },
   mdBtn: { width: 34, height: 34, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   mdBtnText: { fontSize: 13, fontWeight: '700' },
   previewCard: { borderRadius: 12, borderWidth: 1, padding: 12, marginTop: 8, marginBottom: 8 },

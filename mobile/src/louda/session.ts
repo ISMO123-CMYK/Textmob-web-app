@@ -2,6 +2,7 @@
 // storage keys mirror web: localStorage 'currentUser' (Textmob) + 'userId' (Louda).
 import { getSecure, setSecure, removeSecure, getStore, setStore, removeStore } from '../utils/storage';
 import { textmobVerify, textmobConnect, loudaFetch } from './api';
+import { disconnectLoudaSocket } from './socket';
 import { mapTextmobProfile, normalizePhone } from './utils';
 
 export const LOUDA_USER_ID_KEY = 'loudaUserId';
@@ -68,12 +69,18 @@ function emitSessionEvent(loudaUserId: string | null) {
 }
 
 // ─── ensureLoudaSession (connector.js:113) ───
+let identityVersion = 0;
 let sessionPromise: Promise<{ loudaUserId: string; profile: any; isNew: boolean }> | null = null;
 
 export function ensureLoudaSession(): Promise<{ loudaUserId: string; profile: any; isNew: boolean }> {
   if (sessionPromise) return sessionPromise;
+  const version = identityVersion;
+  const assertCurrent = () => {
+    if (version !== identityVersion) throw new Error('Your account changed. Please reopen Messages.');
+  };
   sessionPromise = (async () => {
     const username = await getTextmobUser();
+    assertCurrent();
     if (!username) throw new Error('Not logged in to Textmob');
     const existing = await getLoudaUserId();
 
@@ -82,13 +89,12 @@ export function ensureLoudaSession(): Promise<{ loudaUserId: string; profile: an
     if (!verifyRes.ok || verify.error) {
       throw new Error(verify.error || 'Textmob account not found in Louda');
     }
+    assertCurrent();
     const profile = mapTextmobProfile(verify.textmobUser || { username });
 
     if (verify.alreadyInLouda && verify.loudaUserId) {
-      if (existing && existing !== verify.loudaUserId) {
-        await removeStore(LOUDA_USER_ID_KEY);
-      }
       await setLoudaUserId(verify.loudaUserId);
+      assertCurrent();
       return { loudaUserId: verify.loudaUserId, profile, isNew: false };
     }
 
@@ -101,20 +107,24 @@ export function ensureLoudaSession(): Promise<{ loudaUserId: string; profile: an
       email: profile.email,
       currentSessionUserId: existing || undefined,
     });
-    if (connected.error) throw new Error(connected.message || connected.error || 'Failed to connect Louda');
+    assertCurrent();
+    if (connected.error || !connected.userId) throw new Error(connected.message || connected.error || 'Failed to connect Louda');
     await setLoudaUserId(connected.userId);
+    assertCurrent();
     return { loudaUserId: connected.userId, profile, isNew: true };
   })();
 
-  sessionPromise.catch(() => { sessionPromise = null; });
+  sessionPromise.catch(() => { if (version === identityVersion) sessionPromise = null; });
   return sessionPromise;
 }
 
 export async function clearLoudaSession() {
-  const { disconnectLoudaSocket } = await import('./socket');
+  identityVersion++;
+  sessionPromise = null;
+  pendingIntents.length = 0;
+  clearTextmobUserCache();
   disconnectLoudaSocket();
   await removeStore(LOUDA_USER_ID_KEY);
-  sessionPromise = null;
   emitSessionEvent(null);
 }
 

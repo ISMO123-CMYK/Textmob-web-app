@@ -1,7 +1,8 @@
 ﻿import React from 'react';
 import {
-  View, Text, StyleSheet, Linking,
+  View, StyleSheet, Linking,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -73,7 +74,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: '#2563eb',
+    backgroundColor: '#2B3EE8',
     paddingHorizontal: 24,
     paddingVertical: 14,
     borderRadius: 16,

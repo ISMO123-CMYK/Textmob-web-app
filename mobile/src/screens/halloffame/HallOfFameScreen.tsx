@@ -1,8 +1,9 @@
 ﻿import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, FlatList, StyleSheet,
+  View, FlatList, StyleSheet,
   Image, Modal, Pressable,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -50,6 +51,7 @@ const TIPS = [
 
 export default function HallOfFameScreen({ navigation }: { navigation: any }) {
   const { colors, isDark } = useTheme();
+  const s = makeStyles(colors);
   const { username } = useAuth();
   const menuRefs = useRef<any>({});
 
@@ -83,7 +85,6 @@ export default function HallOfFameScreen({ navigation }: { navigation: any }) {
 
   useEffect(() => { loadLeaders(); }, []);
 
-  const s = makeStyles();
 
   const renderLeader = ({ item, index }: { item: any; index: number }) => {
     const medal = index < 3 ? MEDALS[index] : null;
@@ -129,7 +130,7 @@ export default function HallOfFameScreen({ navigation }: { navigation: any }) {
                 <Text style={s.username} numberOfLines={1}>@{item.username}</Text>
               </View>
               <Ripple style={s.menuTrigger} onPress={() => setOpenMenuIdx(isMenuOpen ? null : index)}>
-                <Ionicons name="ellipsis-vertical" size={14} color="#64748b" />
+                <Ionicons name="ellipsis-vertical" size={14} color={colors.textSecondary} />
               </Ripple>
             </View>
           </View>
@@ -181,10 +182,10 @@ export default function HallOfFameScreen({ navigation }: { navigation: any }) {
         </View>
         <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
           <Ripple onPress={() => loadLeaders(true)} style={s.headerBtn}>
-            <Ionicons name="refresh-outline" size={16} color="#94a3b8" />
+            <Ionicons name="refresh-outline" size={16} color={colors.textSecondary} />
           </Ripple>
           <Ripple onPress={() => setShowRankTips(true)} style={s.tipsBtn}>
-            <Ionicons name="information-circle-outline" size={14} color="#94a3b8" />
+            <Ionicons name="information-circle-outline" size={14} color={colors.textSecondary} />
             <Text style={s.tipsBtnText}>How to rank</Text>
           </Ripple>
         </View>
@@ -192,7 +193,7 @@ export default function HallOfFameScreen({ navigation }: { navigation: any }) {
 
       {loading ? (
         <View style={{ padding: 12, gap: 10 }}>
-          {[0, 1, 2, 3, 4].map(i => <View key={i} style={{ height: 72, borderRadius: 16, backgroundColor: '#0f1a2e' }} />)}
+          {[0, 1, 2, 3, 4].map(i => <View key={i} style={{ height: 72, borderRadius: 16, backgroundColor: colors.card }} />)}
         </View>
       ) : error ? (
         <Text style={{ padding: 20, textAlign: 'center', color: '#f87171', fontSize: 12, fontWeight: '600' }}>{error}</Text>
@@ -204,11 +205,11 @@ export default function HallOfFameScreen({ navigation }: { navigation: any }) {
           renderItem={renderLeader}
           ListEmptyComponent={
             <View style={{ alignItems: 'center', paddingTop: 60, paddingHorizontal: 24 }}>
-              <View style={{ width: 44, height: 44, borderRadius: 16, backgroundColor: '#0f1a2e', alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
-                <Ionicons name="trophy-outline" size={22} color="#64748b" />
+              <View style={{ width: 44, height: 44, borderRadius: 16, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
+                <Ionicons name="trophy-outline" size={22} color={colors.textSecondary} />
               </View>
-              <Text style={{ fontSize: 13, fontWeight: '700', color: '#94a3b8' }}>No entries yet</Text>
-              <Text style={{ fontSize: 11, color: '#64748b', marginTop: 4 }}>Be the first to claim a spot.</Text>
+              <Text style={{ fontSize: 13, fontWeight: '700', color: colors.textSecondary }}>No entries yet</Text>
+              <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 4 }}>Be the first to claim a spot.</Text>
             </View>
           }
           ListFooterComponent={
@@ -224,10 +225,10 @@ export default function HallOfFameScreen({ navigation }: { navigation: any }) {
             <View style={s.modalHeader}>
               <View>
                 <Text style={s.modalTitle}>How to rank</Text>
-                <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>Likes + followers</Text>
+                <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>Likes + followers</Text>
               </View>
               <Ripple onPress={() => setShowRankTips(false)} style={s.modalClose}>
-                <Ionicons name="close" size={16} color="#94a3b8" />
+                <Ionicons name="close" size={16} color={colors.textSecondary} />
               </Ripple>
             </View>
             <View style={{ gap: 8, marginVertical: 14 }}>
@@ -238,7 +239,7 @@ export default function HallOfFameScreen({ navigation }: { navigation: any }) {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={s.tipTitle}>{tip.title}</Text>
-                    <Text style={{ fontSize: 11, color: '#64748b', marginTop: 2, lineHeight: 14 }}>{tip.desc}</Text>
+                    <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2, lineHeight: 14 }}>{tip.desc}</Text>
                   </View>
                 </View>
               ))}
@@ -261,18 +262,18 @@ export default function HallOfFameScreen({ navigation }: { navigation: any }) {
   );
 }
 
-const makeStyles = () => StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#0a1121' },
-  header: { flexDirection: 'row', alignItems: 'center', height: 56, paddingHorizontal: 12, gap: 8, backgroundColor: '#0a1121' },
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.background },
+  header: { flexDirection: 'row', alignItems: 'center', height: 56, paddingHorizontal: 12, gap: 8, backgroundColor: colors.background },
   backBtn: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   headerIcon: { width: 32, height: 32, borderRadius: 10, backgroundColor: '#2B3EE8', alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { fontSize: 15, fontWeight: '800', color: '#fff', lineHeight: 18 },
-  headerSub: { fontSize: 10, fontWeight: '500', color: '#64748b', lineHeight: 12, marginTop: 1 },
+  headerTitle: { fontSize: 15, fontWeight: '800', color: colors.textPrimary, lineHeight: 18 },
+  headerSub: { fontSize: 10, fontWeight: '500', color: colors.textSecondary, lineHeight: 12, marginTop: 1 },
   headerBtn: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  tipsBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: '#334155' },
-  tipsBtnText: { color: '#94a3b8', fontSize: 11, fontWeight: '700' },
+  tipsBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20, borderWidth: 1, borderColor: '#404040' },
+  tipsBtnText: { color: colors.textSecondary, fontSize: 11, fontWeight: '700' },
 
-  card: { backgroundColor: '#0f1a2e', borderWidth: 1, borderColor: '#1a2740', borderRadius: 14, padding: 10 },
+  card: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 14, padding: 10 },
   cardGold: { borderColor: 'rgba(245,158,11,0.3)' },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
 
@@ -280,41 +281,41 @@ const makeStyles = () => StyleSheet.create({
   rankGold: { fontSize: 9, fontWeight: '900', color: '#fff', textAlign: 'center' },
   rankCircle: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   rankCircleText: { fontSize: 10, fontWeight: '800', color: '#fff' },
-  rankPlain: { fontSize: 13, fontWeight: '800', color: '#475569', textAlign: 'center' },
+  rankPlain: { fontSize: 13, fontWeight: '800', color: colors.textSecondary, textAlign: 'center' },
 
   avatarWrap: { width: 38, height: 38, borderRadius: 19, overflow: 'hidden' },
   avatar: { width: '100%', height: '100%', borderRadius: 19 },
 
-  fullname: { fontSize: 13, fontWeight: '700', color: '#fff' },
+  fullname: { fontSize: 13, fontWeight: '700', color: colors.textPrimary },
   medalBadge: { paddingHorizontal: 5, paddingVertical: 1.5, borderRadius: 6, borderWidth: 1 },
   medalText: { fontSize: 8, fontWeight: '800', letterSpacing: 0.5 },
-  username: { fontSize: 11, color: '#64748b', marginTop: 2 },
+  username: { fontSize: 11, color: colors.textSecondary, marginTop: 2 },
 
   statsRow: { flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 8, marginLeft: 36 },
   stat: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  statValue: { fontSize: 11, fontWeight: '700', color: '#fff' },
-  statLabel: { fontSize: 9, fontWeight: '500', color: '#475569' },
+  statValue: { fontSize: 11, fontWeight: '700', color: colors.textPrimary },
+  statLabel: { fontSize: 9, fontWeight: '500', color: colors.textSecondary },
 
   menuTrigger: { padding: 4 },
   rowMenu: { flexDirection: 'row', gap: 6, justifyContent: 'flex-end', marginTop: 8, padding: 8, borderRadius: 12, borderWidth: 1 },
   menuItem: { paddingHorizontal: 12, paddingVertical: 6 },
 
-  infoBanner: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#0f1a2e', borderWidth: 1, borderColor: '#1a2740', borderRadius: 16, padding: 12, marginTop: 14, gap: 10 },
+  infoBanner: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 16, padding: 12, marginTop: 14, gap: 10 },
   infoBannerIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(37,99,235,0.2)', alignItems: 'center', justifyContent: 'center' },
   infoBannerTitle: { fontSize: 11, fontWeight: '700', color: '#60a5fa' },
-  infoBannerSub: { fontSize: 10, color: '#475569', marginTop: 2 },
+  infoBannerSub: { fontSize: 10, color: colors.textSecondary, marginTop: 2 },
   infoBannerRight: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  infoBannerRightText: { fontSize: 9, fontWeight: '600', color: '#64748b' },
+  infoBannerRightText: { fontSize: 9, fontWeight: '600', color: colors.textSecondary },
 
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 20 },
-  modalContent: { backgroundColor: '#0f1a2e', borderRadius: 20, padding: 20, borderWidth: 1, borderColor: '#1a2740' },
+  modalContent: { backgroundColor: colors.card, borderRadius: 20, padding: 20, borderWidth: 1, borderColor: colors.border },
   modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   modalClose: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.05)' },
-  modalTitle: { fontSize: 14, fontWeight: '800', color: '#fff' },
+  modalTitle: { fontSize: 14, fontWeight: '800', color: colors.textPrimary },
 
   tipRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
   tipIconWrap: { width: 32, height: 32, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.05)', alignItems: 'center', justifyContent: 'center' },
-  tipTitle: { fontSize: 12, fontWeight: '700', color: '#fff' },
+  tipTitle: { fontSize: 12, fontWeight: '700', color: colors.textPrimary },
 
   acknowledgeBtn: { backgroundColor: '#2B3EE8', height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
   acknowledgeText: { color: '#fff', fontSize: 13, fontWeight: '700' },

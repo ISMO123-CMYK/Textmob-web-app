@@ -1,7 +1,8 @@
 ﻿import React, { useMemo } from 'react';
 import {
-  View, Text, Image, StyleSheet,
+  View, Image, StyleSheet,
 } from 'react-native';
+import { Text } from './Text';
 import { Ripple } from './Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { useTheme } from '../context/ThemeContext';

@@ -1,5 +1,6 @@
 ﻿import React, { memo, useState } from 'react';
-import { View, Text, Image, StyleSheet } from 'react-native';
+import { View, Image, StyleSheet } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useLoudaTheme, ContextMenu } from './primitives';
 import { Icons } from '../icons';
@@ -70,8 +71,8 @@ export const ChatHeader = memo(function ChatHeader({
       ]}
     >
       {!!onBack && (
-        <Ripple onPress={onBack} style={s.backBtn} hitSlop={8}>
-          <Icons.arrowLeft size={22} color="#6b7280" />
+        <Ripple accessibilityLabel="Back to messages" onPress={onBack} style={s.backBtn} hitSlop={8}>
+          <Icons.arrowLeft size={22} color={p.textSecondary} />
         </Ripple>
       )}
 
@@ -80,15 +81,17 @@ export const ChatHeader = memo(function ChatHeader({
         style={s.avatarWrap}
         onPress={() => onViewProfile?.(chat)}
       >
-        <Image
-          source={{ uri: chat.avatar_url || DEFAULT_AVATAR }}
+        {chat.avatar_url ? <Image
+          source={{ uri: chat.avatar_url }}
           style={[
             s.avatar,
             hasUnviewedStatus
               ? { borderWidth: 3, borderColor: p.accent }
               : { borderWidth: 2, borderColor: 'rgba(34,197,94,0.25)' },
           ]}
-        />
+        /> : <View style={[s.avatar, { backgroundColor: p.accentSoft, alignItems: 'center', justifyContent: 'center' }]}>
+          <Text style={{ color: p.accent, fontSize: 16, fontWeight: '800' }}>{chat.name?.[0]?.toUpperCase()}</Text>
+        </View>}
       </Ripple>
 
       <Ripple
@@ -129,8 +132,8 @@ export const ChatHeader = memo(function ChatHeader({
       </Ripple>
 
       {!!onSearchClick && (
-        <Ripple onPress={onSearchClick} style={s.iconBtn} hitSlop={8}>
-          <Icons.search size={20} color="#6b7280" />
+        <Ripple accessibilityLabel="Search this chat" onPress={onSearchClick} style={s.iconBtn} hitSlop={8}>
+          <Icons.search size={20} color={p.textSecondary} />
         </Ripple>
       )}
 
@@ -139,7 +142,7 @@ export const ChatHeader = memo(function ChatHeader({
         style={[s.iconBtn, menuPos ? { backgroundColor: p.cardMuted } : null]}
         hitSlop={8}
       >
-        <Icons.more size={20} color="#6b7280" />
+        <Icons.more size={20} color={p.textSecondary} />
       </Ripple>
 
       <ContextMenu

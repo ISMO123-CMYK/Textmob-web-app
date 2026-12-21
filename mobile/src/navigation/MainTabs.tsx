@@ -1,6 +1,11 @@
 ﻿import React, { useState, useMemo, lazy, Suspense } from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { View, StyleSheet, Text, Modal, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, Modal, ActivityIndicator, ScrollView, Image, useWindowDimensions } from 'react-native';
+import { Text } from '../components/Text';
+import { useAuth } from '../context/AuthContext';
+import { FeedContext, FeedModes, type FeedMode } from '../components/FeedChrome';
+import { useIsFocused } from '@react-navigation/native';
+import Svg, { Defs, LinearGradient, Stop, Circle } from 'react-native-svg';
 import { Ripple } from '../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,7 +17,6 @@ import useNavBadges from '../hooks/useNavBadges';
 // whole app (Hall of Fame, Snaps, Menu + their data layer) in the entry bundle.
 // Only Home is on the critical path at launch.
 const HomeScreen = lazy(() => import('../screens/home/HomeScreen'));
-const HallOfFameScreen = lazy(() => import('../screens/halloffame/HallOfFameScreen'));
 const SnapsScreen = lazy(() => import('../screens/snaps/SnapsScreen'));
 const MenuScreen = lazy(() => import('../screens/menu/MenuScreen'));
 
@@ -33,362 +37,209 @@ function LazyTab({ Component, ...rest }: { Component: React.LazyExoticComponent<
 }
 
 const LazyHome = (props: any) => <LazyTab Component={HomeScreen} {...props} />;
-const LazyHallOfFame = (props: any) => <LazyTab Component={HallOfFameScreen} {...props} />;
 const LazySnaps = (props: any) => <LazyTab Component={SnapsScreen} {...props} />;
 const LazyMenu = (props: any) => <LazyTab Component={MenuScreen} {...props} />;
 
 const Tab = createBottomTabNavigator();
 
-const TAB_ITEMS = [
-  { label: 'Feed', icon: 'home-outline' as const, route: 'Home' },
-  { label: 'Fame', icon: 'trophy-outline' as const, route: 'Fame' },
-  { label: 'Snaps', icon: 'videocam-outline' as const, route: 'Snaps' },
-  { label: 'Messages', icon: 'chatbubbles-outline' as const, route: 'Chats', badge: 'messages' as const },
+type Icon = React.ComponentProps<typeof Ionicons>['name'];
+const explore: [string, Icon, string][] = [
+  ['Gists', 'chatbubbles-outline', 'Discussions'],
+  ['Fame', 'trophy-outline', 'HallOfFame'],
+  ['Wallet', 'wallet-outline', 'Wallet'],
+  ['Saved', 'bookmark-outline', 'SavedPosts'],
+  ['Discover', 'search-outline', 'Search'],
+  ['More', 'ellipsis-horizontal', 'Menu'],
+  ['About', 'information-circle-outline', 'About'],
 ];
-const LEFT_TABS = TAB_ITEMS.slice(0, 2);
-const RIGHT_TABS = TAB_ITEMS.slice(2);
+const actions: [string, Icon, string, string][] = [
+  ['Post', 'create-outline', 'CreatePost', "Share what's on your mind"],
+  ['Snap', 'play-circle-outline', 'Snaps', 'Capture a moment'],
+  LIVE_STREAMING_ENABLED
+    ? ['Go Live', 'radio-outline', 'CreateLive', 'Broadcast to your people']
+    : ['Gist', 'chatbubbles-outline', 'Discussions', 'Join a conversation'],
+];
 
-function FloatingTabBar({ state, navigation, colors, isDark, insets, onCreate, badges }: any) {
-  const activeColor = colors.primary || '#2B3EE8';
-  const inactiveColor = isDark ? 'rgba(255,255,255,0.55)' : 'rgba(0,0,0,0.45)';
-  const currentRoute = state.routes[state.index]?.name;
-  if (currentRoute === 'Snaps') return null;
+function Badge({ count }: { count: number }) {
+  return count > 0 ? (
+    <View style={s.badge}><Text style={{ color: 'white', fontSize: 10, fontWeight: '800' }}>{count > 99 ? '99+' : count}</Text></View>
+  ) : null;
+}
 
-  const renderTab = (item: typeof TAB_ITEMS[number]) => {
-    const isActive = currentRoute === item.route;
-    const count = item.badge === 'messages'
-      ? badges?.loudaUnread || 0
-      : item.badge === 'notifications'
-        ? badges?.unreadNotifications || 0
-        : 0;
+const BadgeContext = React.createContext<ReturnType<typeof useNavBadges> | null>(null);
+export function NavigationProvider({ children }: React.PropsWithChildren) {
+  const [mode, change] = useState<FeedMode>('foryou');
+  const badges = useNavBadges();
+  return <BadgeContext.Provider value={badges}>
+    <FeedContext.Provider value={{ mode, change }}>{children}</FeedContext.Provider>
+  </BadgeContext.Provider>;
+}
+
+export function Dock({ route, navigation, stacked = false }: { route: string; navigation: any; stacked?: boolean }) {
+  const { colors: c, isDark } = useTheme();
+  const { user } = useAuth();
+  const { bottom } = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const feed = React.useContext(FeedContext);
+  const badges = React.useContext(BadgeContext)!;
+  const focused = useIsFocused();
+  const [panel, setPanel] = useState<'menu' | 'create' | null>(null);
+  if (!focused) return null;
+  const expanded = panel === 'menu';
+  const close = () => setPanel(null);
+  const go = (name: string, params?: object) => {
+    close();
+    if (stacked && ['Home', 'Menu', 'Snaps'].includes(name)) {
+      navigation.popTo('MainTabs', { screen: name, params });
+    } else navigation.navigate(name, params);
+  };
+  const create = (name: string) => go(name, name === 'Snaps' ? { create: Date.now() } : undefined);
+  const tab = (label: string, icon: Icon, active: boolean, press: () => void, count = 0) => {
+    const color = active ? c.primary : c.textSecondary;
     return (
-      <Ripple
-        key={item.label}
-        style={[floatingStyles.tabItem, isActive && floatingStyles.tabItemActive]}
-        onPress={() => navigation.navigate(item.route)}
-        activeOpacity={0.7}
-      >
-        <View style={floatingStyles.tabIcon}>
-          <Ionicons
-            name={item.icon}
-            size={22}
-            color={isActive ? activeColor : inactiveColor}
-          />
-          {count > 0 && (
-            <View style={floatingStyles.badge}>
-              <Text style={floatingStyles.badgeText}>{count > 99 ? '99+' : count}</Text>
-            </View>
-          )}
+      <Ripple accessibilityLabel={label} accessibilityState={{ selected: active }} style={s.tab} onPress={press}>
+        <View style={[s.halo, active && { backgroundColor: isDark ? '#4555F242' : '#2B3EE815' }]}>
+          <Ionicons name={icon} size={22} color={color} />
+          <Badge count={count} />
         </View>
-        <Text style={[
-          floatingStyles.tabLabel,
-          { color: isActive ? activeColor : inactiveColor },
-        ]}>
-          {item.label}
-        </Text>
+        <Text style={{ fontSize: 10, fontWeight: '700', color }}>{label}</Text>
       </Ripple>
     );
   };
-
-  return (
-    <View
-      style={[
-        floatingStyles.container,
-        {
-          paddingBottom: insets.bottom,
-          backgroundColor: colors.card,
-          borderTopColor: colors.border,
-        },
-      ]}
-    >
-      <View style={floatingStyles.pill}>
-        {LEFT_TABS.map(renderTab)}
-
-        <View style={floatingStyles.createSlot}>
-          <Ripple
-            style={[floatingStyles.createBtn, { backgroundColor: activeColor }]}
-            onPress={onCreate}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="add" size={24} color="#fff" />
-          </Ripple>
-        </View>
-
-        {RIGHT_TABS.map(renderTab)}
+  const soft = { backgroundColor: c.track };
+  const caption = [s.caption, { color: c.textSecondary }];
+  const surface = { backgroundColor: isDark ? 'rgba(22,26,36,0.97)' : 'rgba(255,255,255,0.96)', borderColor: c.border };
+  const dock = (
+    <View style={[s.bar, surface]}>
+      {tab('Feed', 'home-outline', route === 'Home', () => go('Home', { refresh: Date.now() }))}
+      {tab('Snaps', 'play-circle-outline', route === 'Snaps', () => go('Snaps', { refresh: Date.now() }))}
+      <View style={s.tab}>
+        <Ripple accessibilityLabel="Create" style={[s.plus, { borderColor: isDark ? '#161A24' : '#fff', marginTop: expanded ? 0 : -24 }]}
+          onPress={() => setPanel('create')}>
+          <Svg width={56} height={56} style={StyleSheet.absoluteFill}>
+            <Defs><LinearGradient id="create" x2="1" y2="1"><Stop stopColor="#4555F2" /><Stop offset="1" stopColor="#2130CB" /></LinearGradient></Defs>
+            <Circle cx={28} cy={28} r={28} fill="url(#create)" />
+          </Svg>
+          <Ionicons name="add" size={28} color="white" />
+        </Ripple>
       </View>
+      {tab('Messages', 'chatbubble-ellipses-outline', false, () => go('Chats'), badges.loudaUnread)}
+      {tab('Menu', expanded ? 'close' : 'grid-outline', expanded || route === 'Menu',
+        () => setPanel(expanded ? null : 'menu'), expanded ? 0 : badges.unreadNotifications)}
     </View>
   );
-}
-
-export default function MainTabs({ navigation }: { navigation: any }) {
-  const { colors, isDark } = useTheme();
-  const insets = useSafeAreaInsets();
-  const [showCreate, setShowCreate] = useState(false);
-  const badges = useNavBadges();
-
+  const floating = [s.floating, { bottom: Math.max(bottom, 10) }];
   return (
     <>
-      <Tab.Navigator
-        screenOptions={{
-          headerShown: false,
-          tabBarShowLabel: false,
-          tabBarStyle: { display: 'none' },
-        }}
-        tabBar={(props) => (
-          <FloatingTabBar
-            {...props}
-            colors={colors}
-            isDark={isDark}
-            insets={insets}
-            badges={badges}
-            onCreate={() => setShowCreate(true)}
-          />
-        )}
-      >
-        <Tab.Screen
-          name="Home"
-          component={LazyHome}
-          options={{ tabBarIcon: () => null }}
-        />
-        <Tab.Screen
-          name="Fame"
-          component={LazyHallOfFame}
-          options={{ tabBarIcon: () => null }}
-        />
-        <Tab.Screen
-          name="Snaps"
-          component={LazySnaps}
-          options={{ tabBarIcon: () => null }}
-        />
-        <Tab.Screen
-          name="Menu"
-          component={LazyMenu}
-          options={{ tabBarIcon: () => null }}
-        />
-      </Tab.Navigator>
-
-      <Modal
-        visible={showCreate}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowCreate(false)}
-      >
-        <Ripple
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setShowCreate(false)}
-        >
-          <View style={[styles.sheetContent, { backgroundColor: colors.card }]}>
-            <View style={styles.sheetHandle} />
-            <Text style={[styles.sheetTitle, { color: colors.textSecondary }]}>CREATE</Text>
-
-            <View style={styles.optionsWrap}>
-              <Ripple
-                style={[styles.optionBtn, { backgroundColor: isDark ? '#1e293b' : '#f8fafc' }]}
-                onPress={() => {
-                  setShowCreate(false);
-                  navigation.navigate('CreatePost');
-                }}
-              >
-                <View style={[styles.optionIconWrap, { backgroundColor: '#eff6ff' }]}>
-                  <Ionicons name="create-outline" size={20} color="#2563eb" />
-                </View>
-                <View style={styles.optionTextWrap}>
-                  <Text style={[styles.optionLabel, { color: colors.textPrimary }]}>Post</Text>
-                  <Text style={[styles.optionSub, { color: colors.textSecondary }]}>Share what's on your mind</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
-              </Ripple>
-
-              <Ripple
-                style={[styles.optionBtn, { backgroundColor: isDark ? '#1e293b' : '#f8fafc' }]}
-                onPress={() => {
-                  setShowCreate(false);
-                  navigation.navigate('Snaps');
-                }}
-              >
-                <View style={[styles.optionIconWrap, { backgroundColor: '#eff6ff' }]}>
-                  <Ionicons name="videocam-outline" size={20} color="#2563eb" />
-                </View>
-                <View style={styles.optionTextWrap}>
-                  <Text style={[styles.optionLabel, { color: colors.textPrimary }]}>Snap</Text>
-                  <Text style={[styles.optionSub, { color: colors.textSecondary }]}>Capture a moment</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
-              </Ripple>
-
-              {LIVE_STREAMING_ENABLED && (
-                <Ripple
-                  style={[styles.optionBtn, { backgroundColor: isDark ? '#1e293b' : '#f8fafc' }]}
-                  onPress={() => {
-                    setShowCreate(false);
-                    navigation.navigate('CreateLive');
-                  }}
-                >
-                  <View style={[styles.optionIconWrap, { backgroundColor: '#fef2f2' }]}>
-                    <Ionicons name="radio-outline" size={20} color="#dc2626" />
-                  </View>
-                  <View style={styles.optionTextWrap}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={[styles.optionLabel, { color: colors.textPrimary }]}>Go Live</Text>
-                      <Text style={styles.liveBadge}>LIVE</Text>
+      {!expanded && <View style={floating}>{dock}</View>}
+      <Modal transparent visible={!!panel} animationType="fade" onRequestClose={close}>
+        <Ripple accessibilityLabel="Dismiss" activeOpacity={1} onPress={close}
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(2,6,23,0.38)' }]} />
+        {expanded ? (
+          <View style={floating}>
+            <View style={[s.panel, surface, { maxHeight: height * 0.68 }]}>
+              <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }} showsVerticalScrollIndicator={false}>
+                <View style={s.row}>
+                  <Ripple style={[s.row, { flex: 1 }]} onPress={() => go('Profile', { username: user?.username })}>
+                    {user?.profile_pic ? <Image style={s.round} source={{ uri: user.profile_pic }} /> :
+                      <View style={[s.round, { backgroundColor: c.brand }]}><Text style={s.initial}>{user?.username[0]?.toUpperCase()}</Text></View>}
+                    <View style={{ flex: 1 }}>
+                      <Text numberOfLines={1} style={[s.name, { color: c.textPrimary }]}>{user?.fullname || 'You'}</Text>
+                      <Text numberOfLines={1} style={{ fontSize: 12, color: c.textSecondary }}>@{user?.username}</Text>
                     </View>
-                    <Text style={[styles.optionSub, { color: colors.textSecondary }]}>Broadcast to your people</Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+                  </Ripple>
+                  <Ripple accessibilityLabel="Notifications" style={[s.round, soft]} onPress={() => go('Activity')}>
+                    <Ionicons name="notifications-outline" color={c.textPrimary} size={20} /><Badge count={badges.unreadNotifications} />
+                  </Ripple>
+                  <Ripple accessibilityLabel="Account Center" style={[s.round, soft]} onPress={() => go('AccountsCenter')}>
+                    <Ionicons name="settings-outline" color={c.textPrimary} size={20} />
+                  </Ripple>
+                </View>
+                <Ripple onPress={() => go('Search')} style={[s.row, soft, { paddingHorizontal: 14, height: 42, borderRadius: 24 }]}>
+                  <Ionicons name="search" size={16} color={c.textSecondary} />
+                  <Text style={[s.small, { color: c.textSecondary }]}>Search Textmob</Text>
                 </Ripple>
-              )}
+                <View style={[s.row, { justifyContent: 'space-between' }]}>
+                  <Text style={caption}>FEED</Text>
+                  <Ripple hitSlop={8} onPress={() => go('Home', { preferences: Date.now() })}>
+                    <Text style={[s.small, { color: c.textSecondary }]}>Preferences</Text>
+                  </Ripple>
+                </View>
+                <FeedContext.Provider value={{ mode: feed.mode, change: mode => { feed.change(mode); go('Home'); } }}>
+                  <FeedModes compact />
+                </FeedContext.Provider>
+                <Text style={caption}>EXPLORE</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                  {explore.map(([label, icon, name]) => (
+                    <Ripple key={name} onPress={() => go(name)} style={s.tile}>
+                      <Ionicons name={icon} size={21} color={c.textSecondary} />
+                      <Text style={{ color: c.textPrimary, fontWeight: '600', fontSize: 11 }}>{label}</Text>
+                      {name === 'Discussions' && <Badge count={badges.discussionsUnread} />}
+                    </Ripple>
+                  ))}
+                </View>
+                <Text style={caption}>CREATE</Text>
+                <View style={s.row}>
+                  {actions.map(([label, icon, name]) => (
+                    <Ripple key={name} onPress={() => create(name)} style={[s.row, soft, s.shortcut]}>
+                      <Ionicons name={icon} size={16} color={c.primary} />
+                      <Text style={[s.small, { color: c.textPrimary }]}>{label}</Text>
+                    </Ripple>
+                  ))}
+                </View>
+              </ScrollView>
             </View>
-
-            <Ripple style={styles.cancelBtn} onPress={() => setShowCreate(false)}>
-              <Text style={{ color: colors.textSecondary, fontSize: 14, fontWeight: '600' }}>Cancel</Text>
-            </Ripple>
+            {dock}
           </View>
-        </Ripple>
+        ) : (
+          <View style={[s.sheet, { backgroundColor: c.card, paddingBottom: Math.max(bottom, 24) }]}>
+            <View style={[s.handle, { backgroundColor: c.border }]} />
+            <Text style={[caption, { textAlign: 'center', marginVertical: 8 }]}>CREATE</Text>
+            {actions.slice(0, LIVE_STREAMING_ENABLED ? 3 : 2).map(([label, icon, name, sub]) => (
+              <Ripple key={name} onPress={() => create(name)} style={[s.row, soft, { borderRadius: 22, padding: 14 }]}>
+                <View style={[s.round, { backgroundColor: '#4555F225' }]}><Ionicons name={icon} size={20} color={c.primary} /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[s.name, { color: c.textPrimary }]}>{label}</Text>
+                  <Text style={{ fontSize: 12, color: c.textSecondary }}>{sub}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={c.textSecondary} />
+              </Ripple>
+            ))}
+            <Ripple onPress={close} style={{ padding: 12 }}><Text style={[s.name, { color: c.textSecondary, textAlign: 'center' }]}>Cancel</Text></Ripple>
+          </View>
+        )}
       </Modal>
     </>
   );
 }
 
-const floatingStyles = StyleSheet.create({
-  container: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 100,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  pill: {
-    width: '100%',
-    minHeight: 64,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 4,
-    paddingVertical: 0,
-  },
-  tabItem: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-    paddingVertical: 7,
-    minHeight: 64,
-    gap: 3,
-  },
-  tabIcon: {
-    position: 'relative',
-  },
-  createSlot: {
-    flex: 1,
-    minHeight: 64,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badge: {
-    position: 'absolute',
-    top: -5,
-    right: -9,
-    minWidth: 15,
-    height: 15,
-    borderRadius: 8,
-    paddingHorizontal: 3,
-    backgroundColor: '#ef4444',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  badgeText: {
-    color: '#fff',
-    fontSize: 8,
-    fontWeight: '900',
-  },
-  tabItemActive: {
-    backgroundColor: 'rgba(43, 62, 232, 0.08)',
-    borderRadius: 14,
-  },
-  tabLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  createBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+export default function MainTabs() {
+  return (
+      <Tab.Navigator screenOptions={{ headerShown: false }} tabBar={({state, navigation}) => <Dock route={state.routes[state.index].name} navigation={navigation} />}>
+        <Tab.Screen name="Home" component={LazyHome} />
+        <Tab.Screen name="Snaps" component={LazySnaps} />
+        <Tab.Screen name="Menu" component={LazyMenu} />
+      </Tab.Navigator>
+  );
+}
 
-const styles = StyleSheet.create({
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    justifyContent: 'flex-end',
-  },
-  sheetContent: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 34,
-  },
-  sheetHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#e2e8f0',
-    alignSelf: 'center',
-    marginBottom: 16,
-  },
-  sheetTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.5,
-    textAlign: 'center',
-    marginBottom: 16,
-  },
-  optionsWrap: {
-    gap: 8,
-  },
-  optionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 14,
-    borderRadius: 16,
-  },
-  optionIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  optionTextWrap: {
-    flex: 1,
-  },
-  optionLabel: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  optionSub: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  liveBadge: {
-    fontSize: 9,
-    fontWeight: '900',
-    color: '#dc2626',
-    borderWidth: 1,
-    borderColor: '#fca5a5',
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 8,
-  },
-  cancelBtn: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 14,
-    marginTop: 8,
-  },
+const s = StyleSheet.create({
+  floating: { position: 'absolute', width: '100%', maxWidth: 448, alignSelf: 'center', paddingHorizontal: 12 },
+  bar: { height: 64, flexDirection: 'row', borderWidth: 1, borderRadius: 26, alignItems: 'center', paddingHorizontal: 5,
+    boxShadow: '0px 10px 26px rgba(15,23,42,0.17)' },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 62, gap: 2 },
+  halo: { width: 36, height: 28, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  plus: { borderRadius: 34, borderWidth: 4, width: 64, height: 64, alignItems: 'center', justifyContent: 'center', boxShadow: '0px 6px 14px rgba(43,62,232,0.3)' },
+  badge: { position: 'absolute', top: -3, right: -6, minWidth: 17, paddingHorizontal: 4, paddingVertical: 2, backgroundColor: '#ef4444', alignItems: 'center', borderRadius: 12 },
+  panel: { borderRadius: 28, borderWidth: 1, overflow: 'hidden', marginBottom: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  round: { width: 42, height: 42, borderRadius: 24, justifyContent: 'center', alignItems: 'center' },
+  initial: { color: 'white', fontSize: 18, fontWeight: '800' },
+  name: { fontWeight: '700', fontSize: 14 },
+  small: { fontWeight: '600', fontSize: 12 },
+  caption: { fontSize: 10, fontWeight: '800', letterSpacing: 1.5 },
+  tile: { width: '25%', height: 60, alignItems: 'center', justifyContent: 'center', gap: 6 },
+  shortcut: { flex: 1, height: 42, borderRadius: 16, justifyContent: 'center', gap: 5 },
+  sheet: { position: 'absolute', bottom: 0, width: '100%', alignSelf: 'center', maxWidth: 560, padding: 16, gap: 8, borderTopLeftRadius: 28, borderTopRightRadius: 28 },
+  handle: { width: 36, height: 4, borderRadius: 2, alignSelf: 'center' },
 });

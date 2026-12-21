@@ -1,5 +1,6 @@
 import React from 'react';
-import { Platform, StyleSheet, Text } from 'react-native';
+import { Platform, StyleSheet} from 'react-native';
+import { Text } from '../../components/Text';
 
 export const GIPHY_API_KEY = '1PsuVrcwCRiOYQEfqgPOd9kVuoRmuhai';
 export const GIPHY_API_BASE = 'https://api.giphy.com/v1/gifs';
@@ -92,7 +93,7 @@ const md = StyleSheet.create({
   italic: { fontSize: 14, color: '#1f2937', lineHeight: 20, fontStyle: 'italic' },
   code: { fontSize: 13, color: '#1f2937', backgroundColor: '#f3f4f6', fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' },
   strike: { fontSize: 14, color: '#1f2937', lineHeight: 20, textDecorationLine: 'line-through' },
-  link: { fontSize: 14, color: '#2563eb', lineHeight: 20, textDecorationLine: 'underline' },
+  link: { fontSize: 14, color: '#2B3EE8', lineHeight: 20, textDecorationLine: 'underline' },
 });
 
 export function renderMarkdownText(text: string): React.ReactNode[] {

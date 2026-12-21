@@ -1,7 +1,9 @@
 ﻿import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
-import { useRoute } from '@react-navigation/native';
+import { useTheme } from '../../context/ThemeContext';
+import { useRoute, useNavigation } from '@react-navigation/native';
 import { ensureLoudaSession } from '../../louda/session';
 import LoudaHomeScreen from '../../louda/LoudaHomeScreen';
 
@@ -10,6 +12,8 @@ import LoudaHomeScreen from '../../louda/LoudaHomeScreen';
 // reuses the same memoized ensureLoudaSession() promise, so this only adds
 // an error state before the app tree mounts.
 export default function ChatsScreen() {
+  const { colors } = useTheme();
+  const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const withUsername =
     typeof route.params?.with === 'string' && route.params.with ? route.params.with : undefined;
@@ -37,11 +41,14 @@ export default function ChatsScreen() {
 
   if (error) {
     return (
-      <View style={s.center}>
-        <Text style={s.errTitle}>Messaging unavailable</Text>
-        <Text style={s.errMsg}>{error}</Text>
+      <View style={[s.center, { backgroundColor: colors.background }]}>
+        <Text style={[s.errTitle, { color: colors.textPrimary }]}>Messaging unavailable</Text>
+        <Text style={[s.errMsg, { color: colors.textSecondary }]}>{error}</Text>
         <Ripple style={s.retryBtn} onPress={retry}>
           <Text style={s.retryText}>Try again</Text>
+        </Ripple>
+        <Ripple style={{ padding: 16 }} onPress={() => navigation.canGoBack() ? navigation.goBack() : navigation.navigate('MainTabs')}>
+          <Text style={{ color: colors.primary }}>Back to Textmob</Text>
         </Ripple>
       </View>
     );
@@ -49,8 +56,8 @@ export default function ChatsScreen() {
 
   if (!ready) {
     return (
-      <View style={s.center}>
-        <ActivityIndicator size="large" color="#2563eb" />
+      <View style={[s.center, { backgroundColor: colors.background }]}>
+        <ActivityIndicator size="large" color="#2B3EE8" />
       </View>
     );
   }
@@ -69,7 +76,7 @@ const s = StyleSheet.create({
   errTitle: { color: '#fff', fontSize: 18, fontWeight: '800', marginBottom: 8 },
   errMsg: { color: '#9ca3af', fontSize: 14, textAlign: 'center', marginBottom: 24 },
   retryBtn: {
-    backgroundColor: '#2563eb',
+    backgroundColor: '#2B3EE8',
     paddingHorizontal: 28,
     paddingVertical: 12,
     borderRadius: 999,

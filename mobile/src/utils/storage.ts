@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -45,20 +46,48 @@ export async function getSecure(key: string): Promise<string | null> {
 export async function removeSecure(key: string) {
   try {
     await SecureStore.deleteItemAsync(key);
-  } catch {
-    try { await AsyncStorage.removeItem(key); } catch (e) { /* ignore */ }
-  }
+  } catch { /* web and devices without a secure store */ }
+  await AsyncStorage.removeItem(key).catch(() => {});
 }
 
+// Never persist an unconfirmed password. Migrate remembered accounts on
+// Android/iOS into the platform keystore without weakening it on failures.
+let pendingCredentials: string | null = null;
+
 export async function setStore(key: string, value: string) {
+  if (key === KEYS.PENDING_CREDENTIALS) {
+    pendingCredentials = value;
+    await AsyncStorage.removeItem(key).catch(() => {});
+    return;
+  }
+  if (key === KEYS.SAVED_ACCOUNTS && Platform.OS !== 'web') {
+    await SecureStore.setItemAsync(key, value);
+    await AsyncStorage.removeItem(key).catch(() => {});
+    return;
+  }
   try { await AsyncStorage.setItem(key, value); } catch (e) { /* ignore */ }
 }
 
 export async function getStore(key: string): Promise<string | null> {
+  if (key === KEYS.PENDING_CREDENTIALS) {
+    await AsyncStorage.removeItem(key).catch(() => {});
+    return pendingCredentials;
+  }
+  if (key === KEYS.SAVED_ACCOUNTS && Platform.OS !== 'web') {
+    try {
+      const saved = await SecureStore.getItemAsync(key);
+      if (saved !== null) return saved;
+      const legacy = await AsyncStorage.getItem(key);
+      if (legacy) await setStore(key, legacy);
+      return legacy;
+    } catch { return null; }
+  }
   try { return await withTimeout(AsyncStorage.getItem(key), 1000, null); } catch { return null; }
 }
 
 export async function removeStore(key: string) {
+  if (key === KEYS.PENDING_CREDENTIALS) pendingCredentials = null;
+  if (key === KEYS.SAVED_ACCOUNTS && Platform.OS !== 'web') return removeSecure(key);
   try { await AsyncStorage.removeItem(key); } catch (e) { /* ignore */ }
 }
 

@@ -1,12 +1,12 @@
 ﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
   KeyboardAvoidingView,
   Keyboard,
   Platform,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useLoudaStore } from '../store';
 import { useLoudaTheme } from './primitives';
@@ -298,6 +298,8 @@ export function ChatThreadPane() {
         </View>
       ) : (
         <ChatInput
+          key={(chat.isGroup ? 'group:' : 'dm:') + chat.id}
+          draftKey={(chat.isGroup ? 'group:' : 'dm:') + chat.id}
           onSend={handleSend}
           onTyping={handleTyping}
           userId={user?.id}

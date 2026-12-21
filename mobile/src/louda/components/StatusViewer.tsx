@@ -1,7 +1,7 @@
 ﻿import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
-  Text,
+
   Image,
   TextInput,
   ScrollView,
@@ -10,8 +10,10 @@ import {
   PanResponder,
   Animated,
   Platform,
-  Alert,
+
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import {
   createVideoPlayer,
@@ -638,7 +640,7 @@ const s = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#2563eb',
+    backgroundColor: '#2B3EE8',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,

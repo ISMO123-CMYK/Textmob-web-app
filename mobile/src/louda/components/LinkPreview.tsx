@@ -1,5 +1,6 @@
 ﻿import React, { memo, useEffect, useState } from 'react';
-import { View, Text, Image, Linking, StyleSheet } from 'react-native';
+import { View, Image, Linking, StyleSheet } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useLoudaTheme } from './primitives';
 import { LOUDA_API_URL as API_BASE_URL } from '../constants';
@@ -28,7 +29,7 @@ export const LinkPreview = memo(function LinkPreview({ url }: { url: string }) {
   if (!preview || !preview.title) {
     return (
       <Ripple onPress={() => Linking.openURL(url).catch(() => {})}>
-        <Text style={[s.fallback, { color: '#2563eb' }]} numberOfLines={3}>
+        <Text style={[s.fallback, { color: '#2B3EE8' }]} numberOfLines={3}>
           {url}
         </Text>
       </Ripple>

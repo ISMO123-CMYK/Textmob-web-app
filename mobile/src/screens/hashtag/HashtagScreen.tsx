@@ -1,7 +1,8 @@
 ﻿import React, { useState, useEffect } from 'react';
 import {
-  View, Text, FlatList, StyleSheet, ActivityIndicator,
+  View, FlatList, StyleSheet, ActivityIndicator,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
@@ -95,10 +96,6 @@ export default function HashtagScreen({ route, navigation }: any) {
               post={item}
               viewerCount={0}
               reactionCounts={{}}
-              onVotePoll={() => {}}
-              onComment={() => {}}
-              onLike={() => {}}
-              onReact={() => {}}
               showViewButton
               showCommentInput={!!username}
             />

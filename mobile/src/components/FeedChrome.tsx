@@ -1,0 +1,76 @@
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/build/Ionicons';
+import { useTheme } from '../context/ThemeContext';
+import { Ripple } from './Ripple';
+import { Text } from './Text';
+
+export const modes = [
+  ['foryou', 'For You', 'compass-outline'],
+  ['following', 'Following', 'person-add-outline'],
+  ['trending', 'Trending', 'flame-outline'],
+] as const;
+export type FeedMode = typeof modes[number][0];
+export const FeedContext = React.createContext({
+  mode: 'foryou' as FeedMode,
+  change: (_mode: FeedMode) => {},
+});
+
+export function FeedModes({ compact = false }: { compact?: boolean }) {
+  const { mode, change } = React.useContext(FeedContext);
+  const { colors } = useTheme();
+  return (
+    <View style={[s.track, compact ? { gap: 6 } : { backgroundColor: colors.track }]}>
+      {modes.map(([id, label, icon]) => {
+        const active = mode === id;
+        const color = active ? '#fff' : colors.textSecondary;
+        return (
+          <Ripple key={id} accessibilityLabel={label} accessibilityState={{ selected: active }}
+            onPress={() => change(id)} hitSlop={{ top: 5, bottom: 5 }}
+            style={[s.choice, { flex: 1, height: 34, backgroundColor: active ? colors.brand : compact ? colors.track : 'transparent' }]}>
+            {!compact && <Ionicons name={icon} size={14} color={color} />}
+            <Text numberOfLines={1} style={[s.label, { color }]}>{label}</Text>
+          </Ripple>
+        );
+      })}
+    </View>
+  );
+}
+
+export function FeedHeader({ navigation, refresh, snaps = false }: {
+  navigation: any; refresh: () => void; snaps?: boolean;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ paddingHorizontal: 12, paddingBottom: snaps ? 0 : 8, backgroundColor: colors.glass,
+      borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
+      <View style={s.top}>
+        <Ripple accessibilityLabel="Textmob home" onPress={snaps ? () => navigation.navigate('Home') : refresh}>
+          <Text style={{ fontSize: 22, letterSpacing: -1.2, fontWeight: '900', color: colors.primary }}>textmob</Text>
+        </Ripple>
+        <View style={[s.track, { backgroundColor: colors.track }]}>
+          {(['Posts', 'Snaps'] as const).map(label => {
+            const active = (label === 'Snaps') === snaps;
+            const color = active ? '#fff' : colors.textSecondary;
+            return (
+              <Ripple key={label} accessibilityState={{ selected: active }} accessibilityLabel={label}
+                hitSlop={{ top: 6, bottom: 6 }} style={[s.choice, { paddingHorizontal: 12, height: 31 }, active && { backgroundColor: colors.brand }]}
+                onPress={() => active ? refresh() : navigation.navigate(snaps ? 'Home' : 'Snaps')}>
+                <Ionicons name={label === 'Posts' ? 'list-outline' : 'play'} size={14} color={color} />
+                <Text style={[s.label, { color }]}>{label}</Text>
+              </Ripple>
+            );
+          })}
+        </View>
+      </View>
+      {!snaps && <FeedModes />}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  top: { height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 },
+  track: { flexDirection: 'row', padding: 2, gap: 2, borderRadius: 26 },
+  choice: { borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  label: { fontSize: 11, fontWeight: '700' },
+});

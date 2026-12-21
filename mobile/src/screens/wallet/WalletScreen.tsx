@@ -1,15 +1,18 @@
 ﻿import React, { useState, useEffect } from 'react';
 import {
-  View, Text, StyleSheet, ActivityIndicator,
+  View, StyleSheet, ActivityIndicator,
   ScrollView, TextInput, Modal,
   KeyboardAvoidingView, Platform,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
-import { getWalletAPI, sendMobcoinsAPI, getPayoutsAPI, redeemAPI } from '../../api/wallet';
+import { apiGet, clearApiCache } from '../../api/client';
+import { getProfileAPI } from '../../api/auth';
+import { sendMobcoinsAPI, getPayoutsAPI, redeemAPI } from '../../api/wallet';
 import { searchUsersAPI } from '../../api/users';
 
 export default function WalletScreen({ navigation }: { navigation: any }) {
@@ -21,7 +24,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
   const [payouts, setPayouts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [showBalance, setShowBalance] = useState(true);
-  const [walletMode, setWalletMode] = useState<'balance' | 'live'>('balance');
+  const [walletMode, setWalletMode] = useState<'balance' | 'ngn'>('balance');
   const [activeTab, setActiveTab] = useState('actions');
 
   const [showSendModal, setShowSendModal] = useState(false);
@@ -51,19 +54,20 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
   const loadWallet = async () => {
     setLoading(true);
     try {
-      const [walletRes, payoutsRes] = await Promise.all([
-        getWalletAPI(username || ''),
+      const name = encodeURIComponent(username || '');
+      const [walletRes, payoutsRes, profile, status] = await Promise.all([
+        apiGet('/api/user/stats?username=' + name),
         getPayoutsAPI(username || ''),
+        getProfileAPI(username || ''),
+        apiGet('/api/textmob-plus/status?username=' + name),
       ]);
-      if (walletRes.ok && walletRes.data) {
-        setUser({
-          fullname: walletRes.data.fullname,
-          username: walletRes.data.username,
-          isOrg: (walletRes.data.profile_type || '').toLowerCase() === 'organisation',
-        });
-        setBalance(walletRes.data.mobcoins || 0);
-      }
-      if (payoutsRes.ok) setPayouts(payoutsRes.data || []);
+      setUser({ ...profile.data, username,
+        verified: [status.data?.verified, status.data?.plus, !status.ok && profile.data?.verified].some(v => String(v) === 'true'),
+        isOrg: (status.data?.profile_type || profile.data?.profile_type || '').toLowerCase() === 'organisation',
+      });
+      if (walletRes.ok && walletRes.data) setBalance(Number(walletRes.data.mobcoins) || 0);
+      else setAlertModal({ open: true, title: 'Balance unavailable', message: 'Refresh your wallet to try again.' });
+      if (Array.isArray(payoutsRes.data)) setPayouts(payoutsRes.data);
     } catch (e) { /* ignore */ }
     setLoading(false);
   };
@@ -84,23 +88,39 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
   };
 
   const handleSend = async () => {
+    if (sending) return;
     const amountNum = Number(amount);
     if (!amountNum || amountNum <= 0) { setMessage('Enter a valid amount'); return; }
     if (amountNum > balance) { setMessage('Insufficient balance'); return; }
     if (selectedUsers.length === 0) { setMessage('Select at least one recipient'); return; }
     setSending(true);
     const res = await sendMobcoinsAPI(username || '', selectedUsers.map(u => u.username), amountNum);
-    setSending(false);
     if (res.ok) {
+      clearApiCache();
       setMessage('Sent successfully!');
       setBalance(prev => prev - amountNum);
-      setTimeout(() => { setShowSendModal(false); setSelectedUsers([]); setAmount(''); setSearchQ(''); setSearchResults([]); setMessage(''); }, 1200);
+      setTimeout(() => { setSending(false); setShowSendModal(false); setSelectedUsers([]); setAmount(''); setSearchQ(''); setSearchResults([]); setMessage(''); }, 1200);
     } else {
-      setMessage('Failed to send');
+      setSending(false); setMessage(res.error || 'Failed to send');
     }
   };
 
+  const withdraw = (type: string) => {
+    if (!user.verified) {
+      setAlertModal({ open: true, title: 'Verification required', message: 'Get verified in Account Center to unlock withdrawals.' });
+      return;
+    }
+    if (balance < 2000) {
+      setAlertModal({ open: true, title: 'Minimum balance', message: 'You need at least 2,000 Mobcoins (₦200) to withdraw.' });
+      return;
+    }
+    setRedeemType(type);
+    setMessage('');
+    setShowRedeemModal(true);
+  };
+
   const handleRedeem = async () => {
+    if (!user.verified || redeeming) return;
     const amountNum = Number(redeemAmount);
     if (!amountNum || amountNum < 2000) { setMessage('Minimum redemption is 2,000 Mobcoins'); return; }
     if (amountNum > balance) { setMessage('Insufficient Mobcoins'); return; }
@@ -112,12 +132,13 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
     setRedeeming(true);
     setMessage('');
     const res = await redeemAPI(username || '', amountNum, redeemType, details);
-    setRedeeming(false);
     if (res.ok) {
+      clearApiCache();
+      setBalance(prev => Math.max(0, prev - amountNum));
       setMessage('Redemption submitted!');
-      setTimeout(() => { setShowRedeemModal(false); setRedeemAmount(''); setPayoutDetails({ bank: '', account_no: '', name: '', network: 'MTN', phone: '' }); setMessage(''); }, 1500);
+      setTimeout(() => { setRedeeming(false); setShowRedeemModal(false); setRedeemAmount(''); setPayoutDetails({ bank: '', account_no: '', name: '', network: 'MTN', phone: '' }); setMessage(''); }, 1500);
     } else {
-      setMessage('Redemption failed. Try again.');
+      setRedeeming(false); setMessage(res.error || 'Redemption failed. Try again.');
     }
   };
 
@@ -143,11 +164,11 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
               <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
             </Ripple>
             <View>
-              <Text style={[s.headerTitle, { color: colors.textPrimary }]}>Wallet</Text>
+              <Text style={[s.headerTitle, { color: colors.textPrimary }]}>Wallet &amp; Earnings</Text>
               {user.username && <Text style={[s.headerUser, { color: colors.textSecondary }]}>@{user.username}</Text>}
             </View>
           </View>
-          <Ripple onPress={() => loadWallet()} style={{ padding: 4 }}>
+          <Ripple onPress={() => { clearApiCache(); loadWallet(); }} style={{ padding: 4 }}>
             <Ionicons name="refresh-outline" size={20} color={colors.textSecondary} />
           </Ripple>
         </View>
@@ -159,17 +180,17 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
             <View style={s.balanceRow}>
               <View style={{ flex: 1 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                  <Text style={s.balanceLabel}>{walletMode === 'live' ? 'WALLET VALUE (NGN)' : 'MOBCOINS BALANCE'}</Text>
+                  <Text style={s.balanceLabel}>{walletMode === 'ngn' ? 'WALLET VALUE (NGN)' : 'MOBCOINS BALANCE'}</Text>
                   <Ripple
-                    style={[s.modeToggle, walletMode === 'live' && { backgroundColor: '#16a34a' }]}
-                    onPress={() => setWalletMode(prev => prev === 'balance' ? 'live' : 'balance')}
+                    style={[s.modeToggle, walletMode === 'ngn' && { backgroundColor: '#16a34a' }]}
+                    onPress={() => setWalletMode(prev => prev === 'balance' ? 'ngn' : 'balance')}
                   >
-                    <Text style={s.modeToggleText}>{walletMode === 'live' ? 'Live' : 'Wallet'}</Text>
+                    <Text style={s.modeToggleText}>{walletMode === 'ngn' ? 'Show MC' : 'Show NGN'}</Text>
                   </Ripple>
                 </View>
                 <Text style={s.balanceAmount}>
                   {showBalance
-                    ? (walletMode === 'live' ? `₦${(balance * 0.1).toLocaleString()}` : balance.toLocaleString())
+                    ? (walletMode === 'ngn' ? `₦${(balance * 0.1).toLocaleString()}` : balance.toLocaleString())
                     : '·····'}
                 </Text>
                 {user.fullname && <Text style={s.balanceGreeting}>Hi, {user.fullname}</Text>}
@@ -182,7 +203,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
         </View>
 
         {/* Tabs */}
-        <View style={[s.tabBar, { backgroundColor: isDark ? '#1e293b' : '#f3f4f6' }]}>
+        <View style={[s.tabBar, { backgroundColor: isDark ? '#303030' : '#f3f4f6' }]}>
           {['actions', 'redeem', 'history'].map(tab => (
             <Ripple
               key={tab}
@@ -200,14 +221,21 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
         {activeTab === 'actions' && (
           <View style={s.actionsSection}>
             <View style={s.actionsGrid}>
-              <Ripple style={[s.actionCard, { backgroundColor: isDark ? '#1e293b' : '#f9fafb' }]} onPress={() => setShowSendModal(true)}>
+              <Ripple style={[s.actionCard, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]} onPress={() => setShowSendModal(true)}>
                 <View style={[s.actionIcon, { backgroundColor: isDark ? 'rgba(43,62,232,0.15)' : '#EEF1FE' }]}>
                   <Ionicons name="send-outline" size={20} color="#2B3EE8" />
                 </View>
                 <Text style={[s.actionLabel, { color: colors.textPrimary }]}>Send</Text>
                 <Text style={[s.actionDesc, { color: colors.textSecondary }]}>Transfer coins</Text>
               </Ripple>
-              <Ripple style={[s.actionCard, { backgroundColor: isDark ? '#1e293b' : '#f9fafb' }]} onPress={() => setShowEarnModal(true)}>
+              <Ripple style={[s.actionCard, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]} onPress={() => setShowGiftModal(true)}>
+                <View style={[s.actionIcon, { backgroundColor: isDark ? '#ec489922' : '#fdf2f8' }]}>
+                  <Ionicons name="gift-outline" size={20} color="#ec4899" />
+                </View>
+                <Text style={[s.actionLabel, { color: colors.textPrimary }]}>Gift</Text>
+                <Text style={[s.actionDesc, { color: colors.textSecondary }]}>Tip a creator</Text>
+              </Ripple>
+              <Ripple style={[s.actionCard, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]} onPress={() => setShowEarnModal(true)}>
                 <View style={[s.actionIcon, { backgroundColor: isDark ? 'rgba(245,158,11,0.15)' : '#fffbeb' }]}>
                   <Ionicons name="cash-outline" size={20} color="#d97706" />
                 </View>
@@ -215,7 +243,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
                 <Text style={[s.actionDesc, { color: colors.textSecondary }]}>Get more coins</Text>
               </Ripple>
             </View>
-            <Ripple style={[s.learnCard, { backgroundColor: isDark ? '#1e293b' : '#f9fafb' }]} onPress={() => setShowLearnModal(true)}>
+            <Ripple style={[s.learnCard, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]} onPress={() => setShowLearnModal(true)}>
               <View style={[s.learnIcon, { backgroundColor: isDark ? 'rgba(43,62,232,0.15)' : '#EEF1FE' }]}>
                 <Ionicons name="bulb-outline" size={20} color="#2B3EE8" />
               </View>
@@ -232,10 +260,13 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
         {activeTab === 'redeem' && (
           <View style={s.actionsSection}>
             {!user.isOrg ? (
-              <View style={[s.emptyCard, { backgroundColor: isDark ? '#1e293b' : '#f9fafb' }]}>
+              <View style={[s.emptyCard, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]}>
                 <Ionicons name="briefcase-outline" size={28} color={colors.textSecondary} />
-                <Text style={[s.emptyTitle, { color: colors.textPrimary }]}>Upgrade to Professional</Text>
-                <Text style={[s.emptyDesc, { color: colors.textSecondary }]}>Personal accounts cannot redeem earnings. Go to Edit Profile to switch mode.</Text>
+                <Text style={[s.emptyTitle, { color: colors.textPrimary }]}>Organisation account required</Text>
+                <Text style={[s.emptyDesc, { color: colors.textSecondary }]}>Switch to an Organisation account and get verified to withdraw earnings.</Text>
+                <Ripple onPress={() => navigation.navigate('AccountsCenter', { tab: 'profile' })} style={{ padding: 12 }}>
+                  <Text style={{ color: colors.primary, fontWeight: '700' }}>Edit Profile</Text>
+                </Ripple>
               </View>
             ) : (
               <>
@@ -258,7 +289,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
                     <Text style={[s.infoText, { color: isDark ? '#93c5fd' : '#1e40af' }]}><Text style={{ fontWeight: '700' }}>Limit:</Text> You can only make one redemption request per week.</Text>
                   </View>
                 </View>
-                <Ripple style={[s.redeemOption, { backgroundColor: isDark ? '#1e293b' : '#f9fafb' }]} onPress={() => { setRedeemType('AIRTIME'); setMessage(''); setShowRedeemModal(true); }}>
+                <Ripple style={[s.redeemOption, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]} onPress={() => withdraw('AIRTIME')}>
                   <View style={[s.redeemIcon, { backgroundColor: isDark ? 'rgba(22,163,74,0.15)' : '#f0fdf4' }]}>
                     <Ionicons name="phone-portrait-outline" size={22} color="#16a34a" />
                   </View>
@@ -268,7 +299,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
                   </View>
                   <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
                 </Ripple>
-                <Ripple style={[s.redeemOption, { backgroundColor: isDark ? '#1e293b' : '#f9fafb' }]} onPress={() => { setRedeemType('CASH'); setMessage(''); setShowRedeemModal(true); }}>
+                <Ripple style={[s.redeemOption, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]} onPress={() => withdraw('CASH')}>
                   <View style={[s.redeemIcon, { backgroundColor: isDark ? 'rgba(99,102,241,0.15)' : '#eef2ff' }]}>
                     <Ionicons name="wallet-outline" size={22} color="#6366f1" />
                   </View>
@@ -287,13 +318,13 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
         {activeTab === 'history' && (
           <View style={s.actionsSection}>
             {payouts.length === 0 ? (
-              <View style={[s.emptyCard, { backgroundColor: isDark ? '#1e293b' : '#f9fafb' }]}>
+              <View style={[s.emptyCard, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]}>
                 <Ionicons name="receipt-outline" size={32} color={colors.textSecondary} />
                 <Text style={{ color: colors.textSecondary, fontSize: 13, marginTop: 8 }}>No payout history yet.</Text>
               </View>
             ) : (
               payouts.map((p, i) => (
-                <View key={p.id || i} style={[s.payoutRow, { backgroundColor: isDark ? '#1e293b' : '#f9fafb' }]}>
+                <View key={p.id || i} style={[s.payoutRow, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]}>
                   <View style={{ flex: 1 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                       <Text style={[s.payoutType, { color: colors.textPrimary }]}>
@@ -325,7 +356,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
         )}
 
         {/* Info Card */}
-        <View style={[s.infoCard, { backgroundColor: isDark ? '#1e293b' : '#f9fafb' }]}>
+        <View style={[s.infoCard, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]}>
           <View style={[s.infoCardIcon, { backgroundColor: isDark ? 'rgba(43,62,232,0.15)' : '#EEF1FE' }]}>
             <Ionicons name="information-circle-outline" size={20} color="#2B3EE8" />
           </View>
@@ -346,13 +377,13 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
             <View style={s.sheetHandle} />
             <ScrollView>
               <Text style={[s.sheetTitle, { color: colors.textPrimary }]}>Send Mobcoins</Text>
-              <View style={[s.balanceHint, { backgroundColor: isDark ? '#1e293b' : '#f9fafb' }]}>
+              <View style={[s.balanceHint, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]}>
                 <Text style={[s.balanceHintText, { color: colors.textSecondary }]}>
                   Available balance: <Text style={{ fontWeight: '700', color: colors.textPrimary }}>{balance.toLocaleString()} Mobcoins</Text>
                 </Text>
               </View>
               <Text style={[s.fieldLabel, { color: colors.textSecondary }]}>Recipient</Text>
-              <View style={[s.searchRow, { backgroundColor: isDark ? '#1e293b' : '#f9fafb' }]}>
+              <View style={[s.searchRow, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]}>
                 <Ionicons name="search-outline" size={16} color={colors.textSecondary} />
                 <TextInput
                   style={[s.searchInput, { color: colors.textPrimary }]}
@@ -370,7 +401,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
                       style={[s.searchResultItem, { borderBottomColor: colors.border }]}
                       onPress={() => { toggleUser(u); setSearchQ(''); setSearchResults([]); }}
                     >
-                      <View style={[s.avatarSmall, { backgroundColor: colors.primary }]}>
+                      <View style={[s.avatarSmall, { backgroundColor: colors.brand }]}>
                         <Text style={s.avatarSmallText}>{(u.fullname || u.username || '?')[0].toUpperCase()}</Text>
                       </View>
                       <View style={{ flex: 1 }}>
@@ -387,7 +418,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
               {selectedUsers.length > 0 && (
                 <View style={s.selectedWrap}>
                   {selectedUsers.map(u => (
-                    <View key={u.username} style={[s.selectedChip, { backgroundColor: colors.primary }]}>
+                    <View key={u.username} style={[s.selectedChip, { backgroundColor: colors.brand }]}>
                       <Text style={s.selectedChipText}>{u.fullname || u.username}</Text>
                       <Ripple onPress={() => toggleUser(u)}>
                         <Ionicons name="close-circle" size={16} color="#fff" />
@@ -397,7 +428,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
                 </View>
               )}
               <Text style={[s.fieldLabel, { color: colors.textSecondary }]}>Amount</Text>
-              <View style={[s.amountRow, { backgroundColor: isDark ? '#1e293b' : '#f9fafb' }]}>
+              <View style={[s.amountRow, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]}>
                 <Ionicons name="cash-outline" size={16} color="#d97706" />
                 <TextInput
                   style={[s.amountInput, { color: colors.textPrimary }]}
@@ -443,24 +474,24 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
                 <Text style={[s.estMin, { color: colors.primary }]}>Min. 2,000 Mobcoins (₦200)</Text>
               </View>
               <Text style={[s.fieldLabel, { color: colors.textSecondary }]}>Amount to Redeem</Text>
-              <TextInput style={[s.input, { backgroundColor: isDark ? '#1e293b' : '#f9fafb', color: colors.textPrimary }]}
+              <TextInput style={[s.input, { backgroundColor: isDark ? '#303030' : '#f9fafb', color: colors.textPrimary }]}
                 placeholder="Enter amount (min. 2000)" placeholderTextColor={colors.textSecondary}
                 value={redeemAmount} onChangeText={setRedeemAmount} keyboardType="decimal-pad"
               />
               {redeemType === 'CASH' ? (
                 <>
                   <Text style={[s.fieldLabel, { color: colors.textSecondary }]}>Bank Name</Text>
-                  <TextInput style={[s.input, { backgroundColor: isDark ? '#1e293b' : '#f9fafb', color: colors.textPrimary }]}
+                  <TextInput style={[s.input, { backgroundColor: isDark ? '#303030' : '#f9fafb', color: colors.textPrimary }]}
                     placeholder="e.g. Opay, Kuda, Zenith..." placeholderTextColor={colors.textSecondary}
                     value={payoutDetails.bank} onChangeText={t => setPayoutDetails(p => ({ ...p, bank: t }))}
                   />
                   <Text style={[s.fieldLabel, { color: colors.textSecondary }]}>Account Number</Text>
-                  <TextInput style={[s.input, { backgroundColor: isDark ? '#1e293b' : '#f9fafb', color: colors.textPrimary }]}
+                  <TextInput style={[s.input, { backgroundColor: isDark ? '#303030' : '#f9fafb', color: colors.textPrimary }]}
                     placeholder="10-digit number" placeholderTextColor={colors.textSecondary} keyboardType="number-pad"
                     value={payoutDetails.account_no} onChangeText={t => setPayoutDetails(p => ({ ...p, account_no: t }))}
                   />
                   <Text style={[s.fieldLabel, { color: colors.textSecondary }]}>Account Name</Text>
-                  <TextInput style={[s.input, { backgroundColor: isDark ? '#1e293b' : '#f9fafb', color: colors.textPrimary }]}
+                  <TextInput style={[s.input, { backgroundColor: isDark ? '#303030' : '#f9fafb', color: colors.textPrimary }]}
                     placeholder="Your full name as on bank" placeholderTextColor={colors.textSecondary}
                     value={payoutDetails.name} onChangeText={t => setPayoutDetails(p => ({ ...p, name: t }))}
                   />
@@ -470,7 +501,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
                   <Text style={[s.fieldLabel, { color: colors.textSecondary }]}>Network</Text>
                   <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
                     {['MTN', 'Airtel', 'Glo', '9mobile'].map(net => (
-                      <Ripple key={net} style={[s.netBtn, payoutDetails.network === net.toUpperCase() && { backgroundColor: colors.primary }]}
+                      <Ripple key={net} style={[s.netBtn, payoutDetails.network === net.toUpperCase() && { backgroundColor: colors.brand }]}
                         onPress={() => setPayoutDetails(p => ({ ...p, network: net.toUpperCase() }))}
                       >
                         <Text style={[s.netBtnText, { color: payoutDetails.network === net.toUpperCase() ? '#fff' : colors.textSecondary }]}>{net}</Text>
@@ -478,7 +509,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
                     ))}
                   </View>
                   <Text style={[s.fieldLabel, { color: colors.textSecondary }]}>Phone Number</Text>
-                  <TextInput style={[s.input, { backgroundColor: isDark ? '#1e293b' : '#f9fafb', color: colors.textPrimary }]}
+                  <TextInput style={[s.input, { backgroundColor: isDark ? '#303030' : '#f9fafb', color: colors.textPrimary }]}
                     placeholder="080..." placeholderTextColor={colors.textSecondary} keyboardType="phone-pad"
                     value={payoutDetails.phone} onChangeText={t => setPayoutDetails(p => ({ ...p, phone: t }))}
                   />
@@ -505,12 +536,15 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
           <View style={[s.giftIconWrap, { backgroundColor: isDark ? 'rgba(236,72,153,0.15)' : '#fdf2f8' }]}>
             <Ionicons name="gift-outline" size={32} color="#ec4899" />
           </View>
-          <Text style={[s.sheetTitle, { color: colors.textPrimary, textAlign: 'center' }]}>Gifting coming soon</Text>
+          <Text style={[s.sheetTitle, { color: colors.textPrimary, textAlign: 'center' }]}>Coin Gifting</Text>
           <Text style={[s.giftDesc, { color: colors.textSecondary }]}>
-            Surprise your friends with gift boxes! This feature is being tuned. For now, please use the Send tab to transfer coins.
+            Choose a creator in the transfer window to send a gift in Mobcoins.
           </Text>
-          <Ripple style={[s.primaryBtn, { width: '100%' }]} onPress={() => setShowGiftModal(false)}>
-            <Text style={s.primaryBtnText}>Got it</Text>
+          <Ripple style={[s.primaryBtn, { width: '100%' }]} onPress={() => {
+            setShowGiftModal(false);
+            setTimeout(() => setShowSendModal(true), 350);
+          }}>
+            <Text style={s.primaryBtnText}>Open Transfer Window</Text>
           </Ripple>
         </View>
       </Modal>
@@ -526,7 +560,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
             </View>
             <Text style={[s.sheetTitle, { color: colors.textPrimary, textAlign: 'center' }]}>Earn Mobcoins</Text>
             <Text style={[s.giftDesc, { color: colors.textSecondary, textAlign: 'center' }]}>
-              Earn +5 Mobcoins every time any of your posts hits 10, 20, 30... likes. No limit — the more likes you get, the more you earn!
+              Every five genuine likes on a post or snap earn 499 Mobcoins for eligible creators. Each milestone counts once.
             </Text>
             <Ripple style={[s.primaryBtn, { width: '100%' }]} onPress={() => setShowEarnModal(false)}>
               <Text style={s.primaryBtnText}>Got it</Text>
@@ -548,13 +582,13 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
           </View>
           <ScrollView>
             {[
-              { icon: 'trending-up', color: '#2B3EE8', bg: '#EEF1FE', label: 'Hit milestones', sub: 'Every 10 likes on any post = +5 Mobcoins. 10, 20, 30... forever.' },
+              { icon: 'trending-up', color: '#2B3EE8', bg: '#EEF1FE', label: 'Hit milestones', sub: 'Earn 499 Mobcoins per five-like milestone on an eligible post or snap.' },
               { icon: 'heart-outline', color: '#ef4444', bg: '#fef2f2', label: 'Engage with others', sub: 'React to posts, leave comments, and grow your following.' },
               { icon: 'gift-outline', color: '#9333ea', bg: '#faf5ff', label: 'Send & receive gifts', sub: 'Gift Mobcoins to friends or receive them as support.' },
               { icon: 'people-outline', color: '#16a34a', bg: '#f0fdf4', label: 'Grow your audience', sub: 'More followers = more likes = more milestones hit.' },
               { icon: 'time-outline', color: '#d97706', bg: '#fffbeb', label: 'Stay consistent', sub: 'Post regularly. The more content, the more chances to hit milestones.' },
             ].map((item, i) => (
-              <View key={i} style={[s.learnRow, { backgroundColor: isDark ? '#1e293b' : '#f9fafb' }]}>
+              <View key={i} style={[s.learnRow, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]}>
                 <View style={[s.learnRowIcon, { backgroundColor: isDark ? `${item.color}25` : item.bg }]}>
                   <Ionicons name={item.icon as any} size={18} color={item.color} />
                 </View>
@@ -573,17 +607,18 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
 
       {/* Alert Modal */}
       <Modal visible={alertModal.open} transparent animationType="fade" onRequestClose={() => setAlertModal({ open: false, title: '', message: '' })}>
-        <Ripple style={s.alertOverlay} activeOpacity={1} onPress={() => setAlertModal({ open: false, title: '', message: '' })}>
+        <View style={s.alertOverlay}>
+          <Ripple style={StyleSheet.absoluteFill} accessibilityLabel="Dismiss" onPress={() => setAlertModal({ open: false, title: '', message: '' })} />
           <View style={[s.alertBox, { backgroundColor: colors.card }]}>
             <Text style={[s.alertTitle, { color: colors.textPrimary }]}>{alertModal.title}</Text>
             <Text style={[s.alertMsg, { color: colors.textSecondary }]}>{alertModal.message}</Text>
-            <Ripple style={[s.alertBtn, { backgroundColor: colors.primary }]}
+            <Ripple style={[s.alertBtn, { backgroundColor: colors.brand }]}
               onPress={() => setAlertModal({ open: false, title: '', message: '' })}
             >
               <Text style={s.alertBtnText}>OK</Text>
             </Ripple>
           </View>
-        </Ripple>
+        </View>
       </Modal>
     </SafeAreaView>
   );
@@ -615,7 +650,7 @@ const makeStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   tabText: { fontSize: 12, fontWeight: '700' },
   actionsSection: { paddingHorizontal: 16, paddingTop: 16, gap: 12 },
   actionsGrid: { flexDirection: 'row', gap: 10 },
-  actionCard: { flex: 1, padding: 16, borderRadius: 16 },
+  actionCard: { flex: 1, padding: 12, borderRadius: 16 },
   actionIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   actionLabel: { fontSize: 14, fontWeight: '700' },
   actionDesc: { fontSize: 11, marginTop: 2 },

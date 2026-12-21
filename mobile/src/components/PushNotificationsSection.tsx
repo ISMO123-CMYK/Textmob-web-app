@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import { Text } from './Text';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { Ripple } from './Ripple';
 import { usePushNotifications } from '../hooks/usePushNotifications';
@@ -12,7 +13,7 @@ import { usePushNotifications } from '../hooks/usePushNotifications';
 export function PushNotificationsSection({
   colors,
   isDark,
-  accent = '#2563eb',
+  accent = '#2B3EE8',
   label = 'PUSH NOTIFICATIONS',
   showLabel = true,
   title = 'Push notifications',

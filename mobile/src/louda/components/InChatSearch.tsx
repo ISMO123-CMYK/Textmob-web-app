@@ -1,12 +1,12 @@
 ﻿import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
-  Text,
   TextInput,
   ScrollView,
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useLoudaTheme } from './primitives';
 import { Icons } from '../icons';

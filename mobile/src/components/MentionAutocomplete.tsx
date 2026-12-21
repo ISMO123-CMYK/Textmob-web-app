@@ -1,7 +1,8 @@
 ﻿import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, FlatList, StyleSheet, ActivityIndicator,
+  View, FlatList, StyleSheet, ActivityIndicator,
 } from 'react-native';
+import { Text } from './Text';
 import { Ripple } from './Ripple';
 import { searchUsersAPI } from '../api/users';
 import { apiGet } from '../api/client';
@@ -181,7 +182,7 @@ export default function MentionAutocomplete({ text, cursorPosition, onChangeText
         data={suggestions}
         keyExtractor={(item) => item.id}
         keyboardShouldPersistTaps="always"
-        style={[styles.list, { backgroundColor: isDark ? '#1e293b' : '#fff', borderColor: colors.border }]}
+        style={[styles.list, { backgroundColor: isDark ? '#303030' : '#fff', borderColor: colors.border }]}
         renderItem={({ item }) => (
           <Ripple style={styles.suggestionRow} onPress={() => handleSelect(item)}>
             <View style={[styles.avatar, { backgroundColor: item.type === 'hashtag' ? (isDark ? '#374151' : '#f3f4f6') : '#e0e7ff' }]}>

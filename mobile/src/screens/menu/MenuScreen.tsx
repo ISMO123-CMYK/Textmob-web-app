@@ -1,14 +1,16 @@
 ﻿import React, { useState, useEffect } from 'react';
 import {
-  View, Text, StyleSheet,
-  ScrollView, Alert, Image, Linking, Modal,
+  View, StyleSheet,
+  ScrollView, Image, Linking, Modal,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
+import { clearApiCache } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import { apiGet, apiPost } from '../../api/client';
 import useProfileCache from '../../hooks/useProfileCache';
 import { storage, KEYS } from '../../utils/storage';
 import { PushNotificationsSection } from '../../components/PushNotificationsSection';
@@ -35,9 +37,7 @@ export default function MenuScreen({ navigation }: { navigation: any }) {
   const handleSwitchAccount = async (targetUsername: string, password: string) => {
     setShowSwitchModal(false);
     const result = await login(targetUsername, password);
-    if (result.success) {
-      navigation.reset({ index: 0, routes: [{ name: 'MainTabs' }] });
-    } else {
+    if (!result.success) {
       Alert.alert('Switch failed', result.error || 'Could not switch account');
     }
   };
@@ -45,16 +45,20 @@ export default function MenuScreen({ navigation }: { navigation: any }) {
   const removeSavedAccount = (targetUsername: string) => {
     const filtered = savedAccounts.filter((a) => a.username !== targetUsername);
     setSavedAccounts(filtered);
-    storage.setStore(KEYS.SAVED_ACCOUNTS, JSON.stringify(filtered));
+    storage.setStore(KEYS.SAVED_ACCOUNTS, JSON.stringify(filtered)).catch(() => {
+      setSavedAccounts(savedAccounts);
+      Alert.alert('Couldn’t remove saved login', 'Please try again.');
+    });
   };
 
   const handleClearCache = async () => {
     try {
-      const currentUser = await storage.getSecure(KEYS.CURRENT_USER);
-      const savedAccounts = await storage.getStore(KEYS.SAVED_ACCOUNTS);
-      await storage.clearStore();
-      if (currentUser) await storage.setSecure(KEYS.CURRENT_USER, currentUser);
-      if (savedAccounts) await storage.setStore(KEYS.SAVED_ACCOUNTS, savedAccounts);
+      // Clear disposable data only. AsyncStorage also holds preferences,
+      // saved posts and account state that a cache reset must preserve.
+      clearApiCache();
+      const keys = await storage.getAllKeys();
+      await Promise.all(keys.filter(key => key.startsWith('CACHED_USER_PROFILE_') ||
+        key.startsWith(KEYS.FEED_STATE) || key.startsWith('offline_' + KEYS.FEED_STATE) || key === KEYS.CACHED_PROFILE_PIC).map(storage.removeStore));
       Alert.alert('Cache Cleared', 'App cache has been refreshed successfully.');
     } catch {
       Alert.alert('Error', 'Failed to clear cache.');
@@ -64,7 +68,7 @@ export default function MenuScreen({ navigation }: { navigation: any }) {
   const handleLogout = () => {
     Alert.alert('Log Out', 'Are you sure you want to log out?', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Log Out', style: 'destructive', onPress: () => { logout(); navigation.reset({ index: 0, routes: [{ name: 'Login' }] }); } },
+      { text: 'Log Out', style: 'destructive', onPress: logout },
     ]);
   };
 
@@ -77,8 +81,8 @@ export default function MenuScreen({ navigation }: { navigation: any }) {
         { label: 'Connections', description: 'Your people, your reach', icon: 'people-outline' as const, action: () => navigation.navigate('Connections') },
         { label: 'Snaps', description: 'Short content. Fast attention', icon: 'videocam-outline' as const, action: () => navigation.navigate('Snaps') },
         { label: 'Discover', description: 'Find what is trending now', icon: 'search-outline' as const, action: () => navigation.navigate('Search') },
-        { label: 'Discussions', description: 'Real-time chat rooms', icon: 'chatbubbles-outline' as const, action: () => navigation.navigate('Discussions') },
-        { label: 'Saved Posts', description: 'Your bookmarked content', icon: 'bookmark-outline' as const, action: () => navigation.navigate('SavedPosts') },
+        { label: 'Discussions', description: 'Live group conversations', icon: 'chatbubbles-outline' as const, action: () => navigation.navigate('Discussions') },
+        { label: 'Saved Posts', description: 'Posts you saved for later', icon: 'bookmark-outline' as const, action: () => navigation.navigate('SavedPosts') },
       ],
     },
     {
@@ -92,6 +96,12 @@ export default function MenuScreen({ navigation }: { navigation: any }) {
       title: 'Boost & Status',
       items: [
         { label: 'Hall of Fame', description: 'Top users this week', icon: 'trophy-outline' as const, action: () => navigation.navigate('HallOfFame') },
+        { label: 'Install the App', description: 'Get Textmob on your phone', icon: 'download-outline' as const, action: () => navigation.navigate('Install') },
+        { label: 'What’s New', description: 'New features you should try', icon: 'sparkles-outline' as const,
+          action: () => Alert.alert('Install Textmob', 'Keep Textmob one tap away on your home screen.', [
+            { text: 'Maybe later', style: 'cancel' },
+            { text: 'Install App', onPress: () => navigation.navigate('Install') },
+          ]) },
         { label: 'About Textmob', description: 'How the system works', icon: 'information-circle-outline' as const, action: () => navigation.navigate('About') },
       ],
     },
@@ -184,7 +194,7 @@ export default function MenuScreen({ navigation }: { navigation: any }) {
 
         {/* Switch Account Modal */}
         <Modal visible={showSwitchModal} transparent animationType="fade" onRequestClose={() => setShowSwitchModal(false)}>
-          <Ripple style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }} activeOpacity={1} onPress={() => setShowSwitchModal(false)}>
+          <Ripple accessibilityRole={undefined} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' }} activeOpacity={1} onPress={() => setShowSwitchModal(false)}>
             <View style={{ backgroundColor: colors.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 40 }} onStartShouldSetResponder={() => true}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
                 <Text style={{ fontSize: 18, fontWeight: '700', color: colors.textPrimary }}>Switch Account</Text>

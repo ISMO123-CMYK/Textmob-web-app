@@ -1,10 +1,14 @@
-﻿import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { appendMedia } from '../../utils/media';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
-  View, Text, FlatList, StyleSheet,
+  View, FlatList, StyleSheet,
   ActivityIndicator, Dimensions, Image, Modal, Animated,
-  TextInput, Alert, Share, RefreshControl,
+  TextInput, Share, RefreshControl,
   KeyboardAvoidingView, Platform,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
+import { FeedHeader } from '../../components/FeedChrome';
 import { Ripple } from '../../components/Ripple';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -452,6 +456,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
   const { username } = useAuth();
   const insets = useSafeAreaInsets();
   const [containerHeight, setContainerHeight] = useState(SCREEN_HEIGHT);
+  const embedded = !!navigation.getState().routes.some((r: any) => r.name === 'Home');
   const sharedVideo = route?.params?.sharedVideo as { uri: string; name?: string; type?: string } | undefined;
   const sharedCaption = route?.params?.sharedCaption as string | undefined;
   const startSnapId = route?.params?.startSnapId as string | undefined;
@@ -515,7 +520,11 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
     } else {
       loadSnaps(1);
     }
-  }, []);
+  }, [startSnapId, route?.params?.refresh]);
+
+  useEffect(() => {
+    if (route?.params?.create) setShowUpload(true);
+  }, [route?.params?.create]);
 
   // Video shared into the app from another app (Share to Textmob / deep link)
   useEffect(() => {
@@ -537,8 +546,15 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
     const res = await getSnapsFeedAPI(username || undefined, limit, seen || undefined, pg);
     if (res.ok && res.data) {
       const snapList = Array.isArray(res.data) ? res.data : (res.data.snaps || []);
-      setSnaps(prev => append ? [...prev, ...snapList] : snapList);
-      setHasMoreSnaps(res.data.hasMore !== false);
+      setSnaps(prev => {
+        const seen = new Set();
+        return (append ? [...prev, ...snapList] : snapList).filter((snap: Post) => {
+          if (!snap?.id || seen.has(snap.id)) return false;
+          seen.add(snap.id);
+          return true;
+        });
+      });
+      setHasMoreSnaps(snapList.length > 0 && (res.data.hasMore ?? snapList.length >= limit));
       setSnapPage(pg);
     }
     setLoading(false);
@@ -548,7 +564,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
     setLoading(true);
     try {
       const snapRes = await getSnapAPI(snapId);
-      if (!snapRes.ok || !snapRes.data) {
+      if (!snapRes.ok || !snapRes.data?.id) {
         setLoading(false);
         return;
       }
@@ -572,8 +588,9 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
         idx = 0;
       }
 
-      setSnaps(feedList);
-      setActiveSnapIndex(idx);
+      setSnaps([...feedList.slice(idx), ...feedList.slice(0, idx)]);
+      setActiveSnapIndex(0);
+      requestAnimationFrame(() => flatListRef.current?.scrollToOffset({ offset: 0, animated: false }));
       setHasMoreSnaps(feedRes.data?.hasMore !== false);
       setSnapPage(1);
       markSeen([snapId]);
@@ -740,8 +757,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
       const fd = new FormData();
       fd.append('username', username);
       fd.append('text', caption.trim() || ' ');
-      // Use React Native native FormData (append {uri, name, type} instead of File)
-      fd.append('media', getUploadAsset(selectedVideo) as any);
+      await appendMedia(fd, 'media', getUploadAsset(selectedVideo));
       if (selectedCategories.length > 0) fd.append('categories', JSON.stringify(selectedCategories));
       const res = await uploadFile('/create-snap', fd, (p) => setUploadProgress(p));
       if (!res.ok) throw new Error(res.error || 'Upload failed');
@@ -785,7 +801,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
     return (
       <SnapItemView
         item={item}
-        isActive={isFocused && index === activeIndex}
+        isActive={isFocused && !showCreateModal && !showUpload && !showSnapsCamera && index === activeIndex}
         username={username}
         containerHeight={containerHeight}
         muted={muted}
@@ -799,9 +815,9 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
         onShare={handleShare}
       />
     );
-  }, [activeIndex, isFocused, muted, username, containerHeight, expandedText, handleLike, handleShare, toggleSnapText, openComments, openReactions, openGift, toggleMute]);
+  }, [activeIndex, isFocused, showCreateModal, showUpload, showSnapsCamera, muted, username, containerHeight, expandedText, handleLike, handleShare, toggleSnapText, openComments, openReactions, openGift, toggleMute]);
 
-  if (loading) {
+  if (loading && !showUpload && !embedded) {
     return (
       <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
         <ActivityIndicator size="large" color="#fff" />
@@ -810,15 +826,17 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#000' }}
+    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: embedded ? insets.top : 0 }}>
+      {embedded && <FeedHeader snaps navigation={navigation} refresh={() => loadSnaps()} />}
+      <View style={{ flex: 1, backgroundColor: '#000' }}
       onLayout={(e) => setContainerHeight(e.nativeEvent.layout.height)}
     >
       {/* Fixed header */}
-      <View style={[styles.header, { top: insets.top + 8 }]}>
-        <Ripple onPress={() => navigation.goBack()}>
+      <View style={[styles.header, { top: embedded ? 4 : insets.top + 8 }]}>
+        {!embedded && <Ripple onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={24} color="#fff" />
-        </Ripple>
-        <Text style={styles.headerTitle}>Snaps</Text>
+        </Ripple>}
+        {embedded ? <View /> : <Text style={styles.headerTitle}>Snaps</Text>}
         <View style={{ flexDirection: 'row', gap: 4 }}>
           <Ripple style={styles.uploadBtn} onPress={() => setShowSearch(true)}>
             <Ionicons name="search" size={22} color="#fff" />
@@ -854,7 +872,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
         refreshControl={<RefreshControl refreshing={loading} onRefresh={() => loadSnaps(1)} tintColor="#fff" />}
         onEndReached={loadMoreSnaps}
         onEndReachedThreshold={2}
-        ListEmptyComponent={
+        ListEmptyComponent={loading ? <ActivityIndicator style={{ marginTop: 60 }} color="white" /> :
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: containerHeight * 0.4 }}>
             <Text style={{ color: '#fff', fontSize: 16 }}>No snaps yet</Text>
             <Ripple style={{ marginTop: 16, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 24, borderWidth: 1, borderColor: '#fff' }}
@@ -865,6 +883,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
         }
       />
 
+      </View>
       {/* Search modal */}
       <Modal visible={showSearch} transparent animationType="slide" onRequestClose={() => { setShowSearch(false); setSearchSnapQuery(''); setSearchSnapResults([]); }}>
         <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
@@ -877,7 +896,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
           </View>
           <View style={{ padding: 12 }}>
             <TextInput
-              style={[styles.commentInput, { backgroundColor: isDark ? '#1e293b' : '#f3f4f6', color: colors.textPrimary, fontSize: 15 }]}
+              style={[styles.commentInput, { backgroundColor: isDark ? '#303030' : '#f3f4f6', color: colors.textPrimary, fontSize: 15 }]}
               placeholder="Search snaps..."
               placeholderTextColor={colors.textSecondary}
               value={searchSnapQuery}
@@ -973,7 +992,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
 
       {/* Upload modal */}
       <Modal visible={showUpload} transparent animationType="fade" onRequestClose={() => setShowUpload(false)}>
-        <Ripple style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowUpload(false)}>
+        <Ripple accessibilityRole={undefined} style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowUpload(false)}>
           <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
             <Ripple style={styles.uploadOption} onPress={recordVideo}>
               <Ionicons name="camera" size={24} color={colors.textPrimary} />
@@ -1072,7 +1091,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
                 <View style={{ position: 'relative' }}>
                   <TextInput
                     ref={commentInputRef}
-                    style={[styles.captionInput, { backgroundColor: isDark ? '#1e293b' : '#f3f4f6', color: colors.textPrimary }]}
+                    style={[styles.captionInput, { backgroundColor: isDark ? '#303030' : '#f3f4f6', color: colors.textPrimary }]}
                     placeholder="Add a caption…"
                     placeholderTextColor={colors.textSecondary}
                     value={caption}
@@ -1118,7 +1137,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
                     const isSelected = selectedCategories.includes(cat.id);
                     return (
                       <Ripple key={cat.id} onPress={() => setSelectedCategories(prev => prev.includes(cat.id) ? prev.filter(c => c !== cat.id) : [...prev, cat.id])}
-                        style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: isSelected ? cat.color + '30' : (isDark ? '#1e293b' : '#f3f4f6') }}>
+                        style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: isSelected ? cat.color + '30' : (isDark ? '#303030' : '#f3f4f6') }}>
                         <Text style={{ fontSize: 11, fontWeight: '700', color: isSelected ? cat.color : colors.textSecondary }}>{cat.name}</Text>
                       </Ripple>
                     );
@@ -1140,7 +1159,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
 
       {/* Reactions modal */}
       <Modal visible={!!showReactions} transparent animationType="slide" onRequestClose={() => setShowReactions(null)}>
-        <Ripple style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowReactions(null)}>
+        <Ripple accessibilityRole={undefined} style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowReactions(null)}>
           <View style={[styles.reactionsSheet, { backgroundColor: colors.card }]}>
             <Text style={[styles.reactionsTitle, { color: colors.textPrimary }]}>React</Text>
             <View style={styles.emojiGrid}>
@@ -1199,7 +1218,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
               </Ripple>
               <View style={{ flex: 1, position: 'relative' }}>
                 <TextInput ref={commentInputRef}
-                  style={[styles.commentInput, { backgroundColor: isDark ? '#1e293b' : '#f3f4f6', color: colors.textPrimary }]}
+                  style={[styles.commentInput, { backgroundColor: isDark ? '#303030' : '#f3f4f6', color: colors.textPrimary }]}
                   placeholder="Add a comment..." placeholderTextColor={colors.textSecondary}
                   value={commentText} onChangeText={setCommentText}
                   onSelectionChange={(e) => setCommentCursor(e.nativeEvent.selection.start)}
@@ -1247,7 +1266,7 @@ const styles = StyleSheet.create({
   rightActions: { position: 'absolute', right: 12, bottom: 180, alignItems: 'center', gap: 18, zIndex: 10 },
   actionBtn: { alignItems: 'center', gap: 2, padding: 4 },
   actionCount: { color: '#fff', fontSize: 11, fontWeight: '600' },
-  bottomInfo: { position: 'absolute', bottom: 60, left: 16, right: 60, zIndex: 10 },
+  bottomInfo: { position: 'absolute', bottom: 116, left: 16, right: 60, zIndex: 10 },
   miniAvatar: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   miniAvatarImg: { width: 26, height: 26, borderRadius: 13 },
   miniAvatarImgBorder: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: 'rgba(255,255,255,0.8)' },

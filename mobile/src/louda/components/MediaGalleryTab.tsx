@@ -1,14 +1,15 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
-  Text,
+
   Image,
   FlatList,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   Vibration,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import * as ImagePicker from 'expo-image-picker';
 import { useLoudaTheme } from './primitives';
@@ -141,7 +142,7 @@ export function MediaGalleryTab({
               style={[s.actionBtn, { backgroundColor: 'rgba(59,130,246,0.1)' }]}
               onPress={uploadMedia}
             >
-              <Icons.plus size={17} color="#2563eb" />
+              <Icons.plus size={17} color="#2B3EE8" />
             </Ripple>
             <Ripple
               style={[s.actionBtn, { backgroundColor: 'rgba(34,197,94,0.1)' }]}
@@ -255,38 +256,57 @@ export function MediaGalleryTab({
         renderItem={({ item, index }) => {
           const isSelected = selectedItems.has(index);
           return (
-            <Ripple
-              activeOpacity={0.85}
+            <View
               style={[
                 s.cell,
                 isSelected && { transform: [{ scale: 0.96 }], borderColor: '#E64A19', borderWidth: 3, borderRadius: 12 },
               ]}
-              onLongPress={() => {
-                if (selectionMode) return;
-                Vibration.vibrate(50);
-                toggleSelectItem(index);
-              }}
-              onPress={() => {
-                if (selectionMode) {
-                  toggleSelectItem(index);
-                } else {
-                  onViewMedia({ src: item.url, type: item.type, mediaList: filteredItems });
-                }
-              }}
             >
-              {item.type === 'video' ? (
-                <View style={[s.cellFill, { backgroundColor: '#1f2937' }]}>
-                  <Icons.play size={26} color="#fff" />
-                </View>
-              ) : item.type === 'audio' || item.type === 'voice' ? (
-                <View style={[s.cellFill, { backgroundColor: 'rgba(236,253,245,1)' }]}>
-                  <Icons.audio size={24} color="#22c55e" />
-                  <Text style={s.audioLabel}>Audio</Text>
-                </View>
-              ) : (
-                <Image source={{ uri: item.url }} style={s.cellFill} resizeMode="cover" />
-              )}
+              <Ripple style={StyleSheet.absoluteFill} activeOpacity={0.85}
+                onLongPress={() => {
+                  if (selectionMode) return;
+                  Vibration.vibrate(50);
+                  toggleSelectItem(index);
+                }}
+                onPress={() => {
+                  if (selectionMode) {
+                    toggleSelectItem(index);
+                  } else {
+                    onViewMedia({ src: item.url, type: item.type, mediaList: filteredItems });
+                  }
+                }}
+              >
+                {item.type === 'video' ? (
+                  <View style={[s.cellFill, { backgroundColor: '#1f2937' }]}>
+                    <Icons.play size={26} color="#fff" />
+                  </View>
+                ) : item.type === 'audio' || item.type === 'voice' ? (
+                  <View style={[s.cellFill, { backgroundColor: 'rgba(236,253,245,1)' }]}>
+                    <Icons.audio size={24} color="#22c55e" />
+                    <Text style={s.audioLabel}>Audio</Text>
+                  </View>
+                ) : (
+                  <Image source={{ uri: item.url }} style={s.cellFill} resizeMode="cover" />
+                )}
 
+
+                {/* Video badge (web 6656-6660) */}
+                {item.type === 'video' && (
+                  <View style={s.videoBadge}>
+                    <Text style={{ color: '#fff', fontSize: 9, fontWeight: '700' }}>Video</Text>
+                  </View>
+                )}
+
+                {/* Sender/date overlay (web 6663-6666) — always visible on mobile (no hover) */}
+                <View style={s.metaOverlay}>
+                  <Text style={s.metaName} numberOfLines={1}>
+                    {item.senderName || 'Contact'}
+                  </Text>
+                  <Text style={s.metaDate}>
+                    {new Date(item.timestamp || Date.now()).toLocaleDateString()}
+                  </Text>
+                </View>
+              </Ripple>
               {/* Selection circle (web 6646-6653) */}
               <Ripple
                 style={[s.checkWrap, { opacity: selectionMode || isSelected ? 1 : 0.6 }]}
@@ -304,24 +324,7 @@ export function MediaGalleryTab({
                   {isSelected && <Icons.check size={11} color="#fff" />}
                 </View>
               </Ripple>
-
-              {/* Video badge (web 6656-6660) */}
-              {item.type === 'video' && (
-                <View style={s.videoBadge}>
-                  <Text style={{ color: '#fff', fontSize: 9, fontWeight: '700' }}>Video</Text>
-                </View>
-              )}
-
-              {/* Sender/date overlay (web 6663-6666) — always visible on mobile (no hover) */}
-              <View style={s.metaOverlay}>
-                <Text style={s.metaName} numberOfLines={1}>
-                  {item.senderName || 'Contact'}
-                </Text>
-                <Text style={s.metaDate}>
-                  {new Date(item.timestamp || Date.now()).toLocaleDateString()}
-                </Text>
-              </View>
-            </Ripple>
+            </View>
           );
         }}
       />

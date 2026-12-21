@@ -1,11 +1,13 @@
 ﻿import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, FlatList, TextInput, StyleSheet, Modal, ActivityIndicator, RefreshControl } from 'react-native';
+import { View, FlatList, TextInput, StyleSheet, Modal, ActivityIndicator, RefreshControl } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { apiGet, apiPost } from '../../api/client';
 import { useSocket } from '../../context/SocketContext';
 import { playClick } from '../../utils/sound';
+import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { CATEGORIES, timeAgo, type Room } from './discussionsShared';
 import DiscussionRoomScreen from './DiscussionRoomScreen';
@@ -24,6 +26,7 @@ type Row =
   | { type: 'room'; key: string; room: Room; kind: SectionKind };
 
 function ListView({ onBack, onProfile }: { onBack: () => void; onProfile: (u: string) => void }) {
+  const styles = useStyles();
   const { username: currentUser } = useAuth();
   const { on, off } = useSocket();
   const [lists, setLists] = useState<{ active: Room[]; archives: Room[]; mine: Room[] }>({ active: [], archives: [], mine: [] });
@@ -185,7 +188,7 @@ function ListView({ onBack, onProfile }: { onBack: () => void; onProfile: (u: st
     const locked = kind === 'archives' && !room.unlocked;
     const isMine = kind === 'mine' && currentUser === room.host_username;
     return (
-      <Ripple onPress={() => { playClick(); onProfile(room.id); }} style={styles.channelRow}>
+      <Ripple accessibilityRole="link" onPress={() => { playClick(); onProfile(room.id); }} style={styles.channelRow}>
         <View style={[styles.hashBox, locked && styles.hashBoxLocked]}>
           {locked
             ? <Ionicons name="lock-closed" size={13} color="#9ca3af" />
@@ -231,7 +234,7 @@ function ListView({ onBack, onProfile }: { onBack: () => void; onProfile: (u: st
         </Ripple>
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <View style={styles.headerHash}><Text style={styles.headerHashText}>#</Text></View>
-          <Text style={styles.headerTitle}>Discussions</Text>
+          <Text style={styles.headerTitle}>Gists</Text>
           <View style={styles.pulseDot} />
         </View>
         {currentUser ? (
@@ -300,6 +303,7 @@ function ListView({ onBack, onProfile }: { onBack: () => void; onProfile: (u: st
 }
 
 function CreateRoomForm({ onClose, onCreated, initialCategory = 'general' }: { onClose: () => void; onCreated: (id: string) => void; initialCategory?: string }) {
+  const styles = useStyles();
   const { username: currentUser } = useAuth();
   const [title, setTitle] = useState('');
   const [desc, setDesc] = useState('');
@@ -337,59 +341,64 @@ function CreateRoomForm({ onClose, onCreated, initialCategory = 'general' }: { o
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f8fafc' },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+function useStyles() {
+  const { colors } = useTheme();
+  return useMemo(() => makeStyles(colors), [colors]);
+}
+
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.track },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.border },
   backBtn: { padding: 6 },
   headerHash: { width: 22, height: 22, borderRadius: 7, backgroundColor: '#2B3EE8', alignItems: 'center', justifyContent: 'center' },
   headerHashText: { color: '#fff', fontSize: 13, fontWeight: 'bold', lineHeight: 15 },
-  headerTitle: { fontSize: 16, fontWeight: 'bold', color: '#111827' },
+  headerTitle: { fontSize: 16, fontWeight: 'bold', color: colors.textPrimary },
   pulseDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#2B3EE8' },
   startBtn: { flexDirection: 'row', alignItems: 'center', gap: 2, backgroundColor: '#2B3EE8', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999, shadowColor: '#2B3EE8', shadowOpacity: 0.1, shadowRadius: 4, elevation: 2 },
   startBtnText: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
   // Search
   searchOuter: { paddingHorizontal: 16, marginTop: 12 },
-  searchWrap: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
-  searchInput: { flex: 1, fontSize: 13, color: '#111827', paddingVertical: 0, includeFontPadding: false, textAlignVertical: 'center' },
+  searchWrap: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  searchInput: { flex: 1, fontSize: 13, color: colors.textPrimary, paddingVertical: 0, includeFontPadding: false, textAlignVertical: 'center' },
   // Group headers (Discord channel categories)
   groupRow: { flexDirection: 'row', alignItems: 'center', marginTop: 16, paddingHorizontal: 8 },
   groupHeaderBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 8 },
-  groupLabel: { fontSize: 11, fontWeight: 'bold', color: '#9ca3af', letterSpacing: 0.6 },
+  groupLabel: { fontSize: 11, fontWeight: 'bold', color: colors.textSecondary, letterSpacing: 0.6 },
   groupCount: { fontSize: 11, fontWeight: '600', color: '#d1d5db' },
   groupAddBtn: { padding: 6 },
   // Channel rows
   channelRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 8, marginVertical: 2, paddingHorizontal: 10, paddingVertical: 9, borderRadius: 12 },
-  hashBox: { width: 30, height: 30, borderRadius: 9, backgroundColor: '#eef2f7', alignItems: 'center', justifyContent: 'center' },
-  hashBoxLocked: { backgroundColor: '#f3f4f6' },
-  hashText: { fontSize: 16, fontWeight: 'bold', color: '#9ca3af', lineHeight: 18 },
-  channelTitle: { fontSize: 14, fontWeight: '600', color: '#1f2937' },
-  channelSub: { fontSize: 11, color: '#9ca3af', marginTop: 1 },
+  hashBox: { width: 30, height: 30, borderRadius: 9, backgroundColor: colors.track, alignItems: 'center', justifyContent: 'center' },
+  hashBoxLocked: { backgroundColor: colors.track },
+  hashText: { fontSize: 16, fontWeight: 'bold', color: colors.textSecondary, lineHeight: 18 },
+  channelTitle: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
+  channelSub: { fontSize: 11, color: colors.textSecondary, marginTop: 1 },
   channelTime: { fontSize: 11, color: '#d1d5db' },
   livePill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#EEF1FE', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#2B3EE8' },
-  livePillText: { fontSize: 10, fontWeight: 'bold', color: '#2B3EE8' },
+  livePillText: { fontSize: 10, fontWeight: 'bold', color: colors.primary },
   unreadPill: { minWidth: 20, height: 18, paddingHorizontal: 6, borderRadius: 999, backgroundColor: '#2B3EE8', alignItems: 'center', justifyContent: 'center' },
   unreadPillText: { fontSize: 10, fontWeight: 'bold', color: '#fff' },
   payChip: { backgroundColor: '#eab308', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
   payChipText: { color: '#fff', fontSize: 11, fontWeight: 'bold' },
   rowAction: { padding: 6 },
   // Empty
-  emptyHash: { width: 56, height: 56, borderRadius: 18, backgroundColor: '#eef2f7', alignItems: 'center', justifyContent: 'center' },
+  emptyHash: { width: 56, height: 56, borderRadius: 18, backgroundColor: colors.track, alignItems: 'center', justifyContent: 'center' },
   emptyHashText: { fontSize: 28, fontWeight: 'bold', color: '#cbd5e1' },
   // Create modal
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', alignItems: 'center' },
-  createCard: { backgroundColor: '#fff', borderRadius: 16, padding: 24, width: '85%', maxWidth: 420 },
-  createTitle: { fontSize: 18, fontWeight: 'bold', color: '#111827', marginBottom: 16 },
-  createInput: { backgroundColor: '#f9fafb', borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 16, paddingHorizontal: 16, paddingVertical: 12, fontSize: 14, color: '#111827', marginBottom: 12 },
-  createTip: { fontSize: 11, color: '#6b7280', lineHeight: 15, marginTop: -4, marginBottom: 12, paddingHorizontal: 4 },
+  createCard: { backgroundColor: colors.card, borderRadius: 16, padding: 24, width: '85%', maxWidth: 420 },
+  createTitle: { fontSize: 18, fontWeight: 'bold', color: colors.textPrimary, marginBottom: 16 },
+  createInput: { backgroundColor: colors.track, borderWidth: 1, borderColor: colors.border, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 12, fontSize: 14, color: colors.textPrimary, marginBottom: 12 },
+  createTip: { fontSize: 11, color: colors.textSecondary, lineHeight: 15, marginTop: -4, marginBottom: 12, paddingHorizontal: 4 },
   catPicker: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 16 },
-  catPill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: '#f9fafb', borderWidth: 1, borderColor: '#e5e7eb' },
+  catPill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.track, borderWidth: 1, borderColor: colors.border },
   catPillActive: { backgroundColor: '#2B3EE8', borderColor: '#2B3EE8' },
-  catPillText: { fontSize: 11, fontWeight: '600', color: '#4b5563' },
+  catPillText: { fontSize: 11, fontWeight: '600', color: colors.textSecondary },
   catPillTextActive: { color: '#fff' },
   createBtns: { flexDirection: 'row', gap: 12 },
-  createCancelBtn: { flex: 1, paddingVertical: 12, backgroundColor: '#f3f4f6', borderRadius: 999, alignItems: 'center' },
-  createCancelText: { fontSize: 14, fontWeight: 'bold', color: '#4b5563' },
+  createCancelBtn: { flex: 1, paddingVertical: 12, backgroundColor: colors.track, borderRadius: 999, alignItems: 'center' },
+  createCancelText: { fontSize: 14, fontWeight: 'bold', color: colors.textSecondary },
   createGoBtn: { flex: 1, paddingVertical: 12, backgroundColor: '#2B3EE8', borderRadius: 999, alignItems: 'center' },
   createGoText: { fontSize: 14, fontWeight: 'bold', color: '#fff' },
 });

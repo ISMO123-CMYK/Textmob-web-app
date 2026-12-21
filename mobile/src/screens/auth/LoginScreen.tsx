@@ -1,8 +1,10 @@
 ﻿import React, { useState, useEffect } from 'react';
 import {
-  View, Text, TextInput, StyleSheet, Image,
-  ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform,
+  View, TextInput, StyleSheet, Image,
+  ActivityIndicator, Linking, ScrollView, KeyboardAvoidingView, Platform,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -85,7 +87,10 @@ export default function LoginScreen({ navigation, route }: { navigation: any; ro
   function removeAccount(username: string) {
     const filtered = savedAccounts.filter((a) => a.username !== username);
     setSavedAccounts(filtered);
-    storage.setStore(KEYS.SAVED_ACCOUNTS, JSON.stringify(filtered));
+    storage.setStore(KEYS.SAVED_ACCOUNTS, JSON.stringify(filtered)).catch(() => {
+      setSavedAccounts(savedAccounts);
+      Alert.alert('Couldn’t remove saved login', 'Please try again.');
+    });
   }
 
   function switchToSignup() {
@@ -111,9 +116,9 @@ export default function LoginScreen({ navigation, route }: { navigation: any; ro
           {/* Logo */}
           <View style={s.logoRow}>
             <Text style={s.logoText}>
-              t<Text style={s.logoDot}>..</Text>
+              textmob
             </Text>
-            <Text style={s.logoLabel}>Textmob</Text>
+
           </View>
 
           {/* Card */}
@@ -182,6 +187,7 @@ export default function LoginScreen({ navigation, route }: { navigation: any; ro
                 placeholderTextColor={colors.textSecondary}
                 value={identifier}
                 onChangeText={setIdentifier}
+                autoComplete="username"
                 autoCapitalize="none"
                 autoCorrect={false}
               />
@@ -191,6 +197,9 @@ export default function LoginScreen({ navigation, route }: { navigation: any; ro
                 placeholderTextColor={colors.textSecondary}
                 value={password}
                 onChangeText={setPassword}
+                autoComplete="current-password"
+                returnKeyType="go"
+                onSubmitEditing={() => !isLoading && handleLogin(identifier, password)}
                 secureTextEntry
               />
             </View>
@@ -247,8 +256,8 @@ export default function LoginScreen({ navigation, route }: { navigation: any; ro
           {/* Terms */}
           <Text style={s.terms}>
             By continuing, you agree to our{' '}
-            <Text style={s.termsLink}>Terms</Text> and{' '}
-            <Text style={s.termsLink}>Privacy Policy</Text>
+            <Text accessibilityRole="link" onPress={() => Linking.openURL('https://textmob.web.app/terms.html')} style={s.termsLink}>Terms</Text> and{' '}
+            <Text accessibilityRole="link" onPress={() => Linking.openURL('https://textmob.web.app/privacy.html')} style={s.termsLink}>Privacy Policy</Text>
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -265,7 +274,7 @@ function makeStyles(colors: any, isDark: boolean) {
       justifyContent: 'center',
       padding: 16,
     },
-    logoRow: {
+    logoRow: { width: '100%', maxWidth: 384,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
@@ -275,8 +284,8 @@ function makeStyles(colors: any, isDark: boolean) {
       fontSize: 24,
       fontWeight: '900',
       letterSpacing: -0.8,
-      color: '#2563eb',
-      lineHeight: 24,
+      color: '#1e90ff',
+      lineHeight: 30,
     },
     logoDot: { color: '#60a5fa' },
     logoLabel: { fontSize: 13, fontWeight: '700', color: '#9ca3af' },
@@ -284,15 +293,15 @@ function makeStyles(colors: any, isDark: boolean) {
       backgroundColor: colors.card,
       borderWidth: 1,
       borderColor: colors.border,
-      borderRadius: 16,
+      borderRadius: 28,
       padding: 24,
       width: '100%',
-      maxWidth: 360,
+      maxWidth: 384,
     },
     cardAccent: {
       width: 32,
       height: 4,
-      backgroundColor: '#2563eb',
+      backgroundColor: '#2B3EE8',
       borderRadius: 2,
       marginBottom: 20,
     },
@@ -302,7 +311,7 @@ function makeStyles(colors: any, isDark: boolean) {
     savedAccountsBtn: { marginBottom: 12 },
     savedAccountsBtnText: {
       fontSize: 12,
-      color: '#2563eb',
+      color: '#2B3EE8',
       fontWeight: '600',
       textAlign: 'center',
     },
@@ -344,8 +353,8 @@ function makeStyles(colors: any, isDark: boolean) {
       borderRadius: 12,
       paddingHorizontal: 16,
       paddingVertical: 14,
-      fontSize: 14,
-      backgroundColor: isDark ? '#1e293b' : '#f9fafb',
+      fontSize: 16,
+      backgroundColor: isDark ? '#303030' : '#f9fafb',
       color: colors.textPrimary,
     },
     errorText: {
@@ -371,14 +380,14 @@ function makeStyles(colors: any, isDark: boolean) {
       justifyContent: 'center',
       backgroundColor: colors.card,
     },
-    checkboxActive: { backgroundColor: '#2563eb', borderColor: '#2563eb' },
+    checkboxActive: { backgroundColor: '#2B3EE8', borderColor: '#2B3EE8' },
     checkmark: { color: '#fff', fontSize: 10, fontWeight: '800' },
     rememberLabel: { fontSize: 12, fontWeight: '500', color: colors.textSecondary },
-    forgotLink: { fontSize: 12, fontWeight: '700', color: '#2563eb' },
+    forgotLink: { fontSize: 12, fontWeight: '700', color: '#2B3EE8' },
     primaryBtn: {
       height: 44,
       borderRadius: 22,
-      backgroundColor: '#2563eb',
+      backgroundColor: '#2B3EE8',
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: 12,

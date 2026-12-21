@@ -16,7 +16,7 @@ const Stack = createNativeStackNavigator<AuthStackParamList>();
 
 export default function AuthStack() {
   return (
-    <Stack.Navigator
+    <Stack.Navigator initialRouteName="Login"
       screenOptions={{
         headerShown: false,
         animation: 'slide_from_right',

@@ -1,9 +1,10 @@
 ﻿import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  View, Text, FlatList, StyleSheet,
+  View, FlatList, StyleSheet,
   ActivityIndicator, Image, TextInput,
   Animated, Dimensions, ScrollView, useWindowDimensions,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -457,7 +458,7 @@ export default function LiveViewScreen({ navigation, route }: { navigation: any;
                   <Ionicons name="close" size={16} color="#fff" />
                 </Ripple>
               ) : (
-                <Ripple style={[styles.viewIconBtn, { backgroundColor: '#2563eb', paddingHorizontal: 10 }]} onPress={joinStream}>
+                <Ripple style={[styles.viewIconBtn, { backgroundColor: '#2B3EE8', paddingHorizontal: 10 }]} onPress={joinStream}>
                   <Text style={{ fontSize: 12, fontWeight: '700', color: '#fff' }}>Join</Text>
                 </Ripple>
               )}
@@ -531,7 +532,7 @@ export default function LiveViewScreen({ navigation, route }: { navigation: any;
                 ) : null}
               </View>
               <Ripple
-                style={[styles.viewGiftBtn, showGiftDrawer && { backgroundColor: '#2563eb' }]}
+                style={[styles.viewGiftBtn, showGiftDrawer && { backgroundColor: '#2B3EE8' }]}
                 onPress={() => setShowGiftDrawer(prev => !prev)}
               >
                 <Ionicons name="gift" size={20} color="#fbbf24" />

@@ -130,24 +130,19 @@ function registerCoreHandlers(s: Socket) {
     // log line to explain it.
     console.warn('[LoudaSocket] connect_error', err?.message || err);
     setState('reconnecting');
-    if (allowPollingFallback) return;
-    allowPollingFallback = true;
-    const uid = currentUserId;
-    console.warn('[LoudaSocket] websocket blocked — retrying via polling transport');
-    setTimeout(() => {
-      if (!uid || currentUserId !== uid) return;
-      try {
-        disconnectLoudaSocket();
-      } catch {}
-      connectLoudaSocket(uid);
-    }, 500);
+    // Keep the same Socket and its outgoing queue through a transport
+    // fallback. Replacing the Socket loses messages typed while offline.
+    if (!allowPollingFallback) {
+      allowPollingFallback = true;
+      s.io.opts.transports = ['polling', 'websocket'];
+    }
   });
   s.on('disconnect', () => {
     console.log('[LoudaSocket] disconnected');
     setState('disconnected');
   });
-  s.on('reconnecting', () => setState('reconnecting'));
-  s.on('reconnect', () => {
+  s.io.on('reconnect_attempt', () => setState('reconnecting'));
+  s.io.on('reconnect', () => {
     console.log('[LoudaSocket] reconnected');
     setState('connected');
     emitLocal('reconnect');
@@ -230,7 +225,7 @@ function registerCoreHandlers(s: Socket) {
 }
 
 export function connectLoudaSocket(userId: string): Socket {
-  if (socket && currentUserId === userId && socket.connected) return socket;
+  if (socket && currentUserId === userId && socket.active) return socket;
   if (socket) disconnectLoudaSocket();
 
   currentUserId = userId;
@@ -261,11 +256,14 @@ export function disconnectLoudaSocket() {
   }
   if (socket) {
     try {
+      socket.io.off('reconnect');
+      socket.io.off('reconnect_attempt');
       socket.disconnect();
     } catch {}
   }
   socket = null;
   currentUserId = null;
+  for (const key of Object.keys(typingTimers)) { clearTimeout(typingTimers[key]); delete typingTimers[key]; }
   typingRegistry = {};
   onlineFriends = [];
   pendingUserIds = [];

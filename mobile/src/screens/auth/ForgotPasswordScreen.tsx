@@ -1,8 +1,9 @@
 ﻿import React, { useState } from 'react';
 import {
-  View, Text, TextInput, StyleSheet,
+  View, TextInput, StyleSheet,
   ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
@@ -213,7 +214,7 @@ function makeStyles(colors: any, isDark: boolean) {
       width: '100%',
       maxWidth: 360,
     },
-    cardAccent: { width: 32, height: 4, backgroundColor: '#2563eb', borderRadius: 2, marginBottom: 20 },
+    cardAccent: { width: 32, height: 4, backgroundColor: '#2B3EE8', borderRadius: 2, marginBottom: 20 },
     title: { fontSize: 20, fontWeight: '700', color: colors.textPrimary },
     subtitle: { fontSize: 12, color: colors.textSecondary, marginTop: 2, marginBottom: 16 },
     errorText: { fontSize: 12, color: '#ef4444', marginBottom: 8, textAlign: 'center' },
@@ -224,7 +225,7 @@ function makeStyles(colors: any, isDark: boolean) {
       paddingHorizontal: 16,
       paddingVertical: 14,
       fontSize: 14,
-      backgroundColor: isDark ? '#1e293b' : '#f9fafb',
+      backgroundColor: isDark ? '#303030' : '#f9fafb',
       color: colors.textPrimary,
       marginBottom: 12,
     },
@@ -232,7 +233,7 @@ function makeStyles(colors: any, isDark: boolean) {
     primaryBtn: {
       height: 44,
       borderRadius: 22,
-      backgroundColor: '#2563eb',
+      backgroundColor: '#2B3EE8',
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: 12,
@@ -249,7 +250,7 @@ function makeStyles(colors: any, isDark: boolean) {
       fontWeight: '900',
       letterSpacing: 12,
       textAlign: 'center',
-      backgroundColor: isDark ? '#1e293b' : '#f9fafb',
+      backgroundColor: isDark ? '#303030' : '#f9fafb',
       color: colors.textPrimary,
       marginBottom: 12,
     },

@@ -1,16 +1,19 @@
 ﻿import React, { useState, useEffect } from 'react';
 import {
-  View, Text, TextInput, StyleSheet, ActivityIndicator,
+  View, TextInput, StyleSheet, ActivityIndicator,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { Alert } from '../../components/Alerts';
+import { clearApiCache } from '../../api/client';
 import { getPostAPI, editPostAPI } from '../../api/posts';
 
 export default function PostUpdateScreen({ route, navigation }: any) {
-  const { postId } = route.params || {};
+  const postId = route.params?.postId || route.params?.id;
   const { colors, isDark } = useTheme();
   const { username } = useAuth();
 
@@ -21,7 +24,7 @@ export default function PostUpdateScreen({ route, navigation }: any) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!postId) return;
+    if (!postId) { setLoading(false); return; }
     getPostAPI(postId)
       .then(res => {
         if (res.ok && res.data) {
@@ -35,14 +38,14 @@ export default function PostUpdateScreen({ route, navigation }: any) {
   }, [postId]);
 
   async function handleSave() {
-    if (!username || !postId) return;
+    if (!username || !postId || !post || saving || post.username !== username) return;
     setSaving(true);
     try {
       const res = await editPostAPI(postId, username, text, title);
-      if (res.ok) {
-        navigation.goBack();
-      }
-    } catch (e) { /* ignore */ } finally {
+      if (!res.ok) throw Error(res.error || 'Try again later.');
+      clearApiCache();
+      navigation.replace('PostDetail', { postId });
+    } catch (e: any) { Alert.alert('Changes were not saved', e.message); } finally {
       setSaving(false);
     }
   }
@@ -56,6 +59,13 @@ export default function PostUpdateScreen({ route, navigation }: any) {
       </SafeAreaView>
     );
   }
+
+  if (!post || post.username !== username) return (
+    <SafeAreaView style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: 14, backgroundColor: colors.background }}>
+      <Text style={{ color: colors.textPrimary }}>{post ? 'Only the author can edit this post.' : 'Post unavailable'}</Text>
+      <Ripple style={{ padding: 16 }} onPress={() => navigation.goBack()}><Text style={{ color: colors.primary }}>Go back</Text></Ripple>
+    </SafeAreaView>
+  );
 
   return (
     <SafeAreaView edges={['top']} style={[s.safe, { backgroundColor: colors.background }]}>
@@ -81,7 +91,7 @@ export default function PostUpdateScreen({ route, navigation }: any) {
           onChangeText={setTitle}
           placeholder="Title"
           placeholderTextColor={colors.textSecondary}
-          style={[s.titleInput, { color: colors.textPrimary, backgroundColor: isDark ? '#1e293b' : '#f9fafb', borderColor: colors.border }]}
+          style={[s.titleInput, { color: colors.textPrimary, backgroundColor: isDark ? '#303030' : '#f9fafb', borderColor: colors.border }]}
         />
         <TextInput
           value={text}
@@ -91,7 +101,7 @@ export default function PostUpdateScreen({ route, navigation }: any) {
           multiline
           numberOfLines={6}
           textAlignVertical="top"
-          style={[s.textInput, { color: colors.textPrimary, backgroundColor: isDark ? '#1e293b' : '#f9fafb', borderColor: colors.border }]}
+          style={[s.textInput, { color: colors.textPrimary, backgroundColor: isDark ? '#303030' : '#f9fafb', borderColor: colors.border }]}
         />
       </View>
     </SafeAreaView>
@@ -100,7 +110,7 @@ export default function PostUpdateScreen({ route, navigation }: any) {
 
 const makeStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   safe: { flex: 1 },
-  skeleton: { height: 160, backgroundColor: isDark ? '#1e293b' : '#f3f4f6', borderRadius: 16 },
+  skeleton: { height: 160, backgroundColor: isDark ? '#303030' : '#f3f4f6', borderRadius: 16 },
   header: {
     flexDirection: 'row', alignItems: 'center',
     paddingHorizontal: 12, height: 52,

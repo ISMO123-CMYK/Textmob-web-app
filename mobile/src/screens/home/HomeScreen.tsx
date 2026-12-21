@@ -1,9 +1,11 @@
 ﻿import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
-  View, Text, FlatList, StyleSheet,
-  ActivityIndicator, Alert, RefreshControl, Image, Modal,
+  View, FlatList, StyleSheet,
+  ActivityIndicator, RefreshControl, Image, Modal,
   Dimensions, ScrollView,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
@@ -12,7 +14,7 @@ import { useAuth } from '../../context/AuthContext';
 import { LIVE_STREAMING_ENABLED } from '../../config/live';
 import { useSocket } from '../../context/SocketContext';
 import { useNavigation, useIsFocused } from '@react-navigation/native';
-import { getFeedPostsAPI, addCommentAPI, reactPostAPI, getPostReactionsAPI, votePollAPI, Post } from '../../api/posts';
+import { getFeedPostsAPI, reactPostAPI, getPostReactionsAPI, votePollAPI, Post } from '../../api/posts';
 import { getLivePostsAPI } from '../../api/live';
 import PostCard, { PostSkeleton } from '../../components/PostCard';
 import { apiPost, apiGet, API_BASE_URL } from '../../api/client';
@@ -20,7 +22,11 @@ import { storage, KEYS } from '../../utils/storage';
 import { getSeenParam, markSeen } from '../../utils/seen';
 import { imageUrl } from '../../utils/cloudinary';
 import { toggleViewerLike } from '../../api/posts';
-import MobileHeader from '../../components/MobileHeader';
+import { FeedContext, FeedHeader } from '../../components/FeedChrome';
+import { StoryStrip } from '../../components/StoryStrip';
+import { isDataSaver, isOfflineMode } from '../../utils/cache';
+import { cachedBlocks, changeBlock, loadBlocks } from '../../api/blocks';
+import { useRoute } from '@react-navigation/native';
 import SaveCredentialsBanner from '../../components/SaveCredentialsBanner';
 
 import { CATEGORIES, CATEGORY_IDS } from '../../data/categories';
@@ -119,7 +125,7 @@ function DiscussionRecCard({ rooms }: { rooms: any[] }) {
               @{r.host_username} · {fmtSmall(r.message_count)} messages
             </Text>
           </View>
-          <View style={[recStyles.liveBadge, { backgroundColor: colors.primary }]}>
+          <View style={[recStyles.liveBadge, { backgroundColor: colors.brand }]}>
             <Text style={recStyles.liveText}>LIVE</Text>
           </View>
         </Ripple>
@@ -178,7 +184,9 @@ export default function HomeScreen() {
   const [feedTab, setFeedTab] = useState<'posts' | 'live'>('posts');
   const [liveStreams, setLiveStreams] = useState<Post[]>([]);
   const [liveLoading, setLiveLoading] = useState(false);
-  const [tab, setTab] = useState<'foryou' | 'following'>('foryou');
+  const { mode: tab } = React.useContext(FeedContext);
+  const route = useRoute<any>();
+  const list = useRef<FlatList<Post>>(null);
   const [posts, setPosts] = useState<Post[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
@@ -210,6 +218,18 @@ export default function HomeScreen() {
     if (ids.length) markSeen(ids);
   });
   const isFocused = useIsFocused();
+  const [savingData, setSavingData] = useState(false);
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    if (!isFocused) return;
+    let active = true;
+    isDataSaver().then(enabled => { if (active) setSavingData(enabled); });
+    return () => { active = false; };
+  }, [isFocused]);
+  const displayedPosts = useMemo(() => savingData ? posts.map(post => !post.media?.length ? post : {
+    ...post,
+    media: post.media.map(uri => uri.includes('/image/upload/') ? imageUrl(uri, 360) : uri),
+  }) : posts, [posts, savingData]);
 
   const hasMoreRef = useRef(hasMore);
   const loadingRef = useRef(loading);
@@ -227,11 +247,23 @@ export default function HomeScreen() {
   useEffect(() => {
     if (!username) return;
     const key = `${KEYS.FEED_STATE}_${username}_${tab}`;
+    const id = ++fetchIdRef.current;
+    setNewPosts([]);
+    setOffline(false);
+    setPosts([]);
+    setSuggestions([]);
+    setSugFetched(false);
+    setLoading(true);
+    setError('');
+    setPage(1);
+    setHasMore(true);
+    list.current?.scrollToOffset({ offset: 0, animated: false });
     storage.getStore(key).then(saved => {
+      if (id !== fetchIdRef.current) return;
       if (saved) {
         try {
           const state = JSON.parse(saved);
-          if (state.posts?.length > 0) {
+          if (state.posts?.length > 0 && Date.now() - state.savedAt < 60000) {
             setPosts(state.posts);
             setPage(state.page || 1);
             setHasMore(state.hasMore ?? true);
@@ -245,6 +277,7 @@ export default function HomeScreen() {
     return () => {
       if (postsRef.current.length > 0) {
         storage.setStore(key, JSON.stringify({
+          savedAt: Date.now(),
           posts: postsRef.current,
           page: pageRef.current,
           hasMore: hasMoreRef.current,
@@ -331,20 +364,13 @@ export default function HomeScreen() {
     }
   }
 
-  const loadBlockedUsers = useCallback(async () => {
-    try {
-      const list: string[] = JSON.parse((await storage.getStore(KEYS.BLOCKED_USERS)) || '[]');
-      setBlockedList(list.map((u) => ({ username: u })));
-    } catch {
-      setBlockedList([]);
-    }
-  }, []);
-
   useEffect(() => {
-    if (showFeedSettings) {
-      loadBlockedUsers();
+    let active = true;
+    if (showFeedSettings && username) {
+      loadBlocks(username).then(list => { if (active) setBlockedList(list); });
     }
-  }, [showFeedSettings, loadBlockedUsers]);
+    return () => { active = false; };
+  }, [showFeedSettings, username]);
 
   const fetchPosts = useCallback(async (pageNum: number, isRefresh = false) => {
     const thisFetchId = ++fetchIdRef.current;
@@ -352,9 +378,7 @@ export default function HomeScreen() {
     setError('');
     try {
       const seen = getSeenParam();
-      const blockedRaw = await storage.getStore(KEYS.BLOCKED_USERS);
-      let blockedArr: string[] = [];
-      try { blockedArr = JSON.parse(blockedRaw || '[]'); } catch (e) { /* ignore */ }
+      const blockedArr = username ? await cachedBlocks(username) : [];
       const res = await getFeedPostsAPI({
         username: username || undefined,
         tab,
@@ -364,22 +388,39 @@ export default function HomeScreen() {
         blockedUsers: blockedArr,
       });
       if (thisFetchId !== fetchIdRef.current) return;
+      const offlineKey = 'offline_' + KEYS.FEED_STATE + '_' + username + '_' + tab;
       if (res.ok && res.data) {
+        setOffline(false);
         const filtered = (Array.isArray(res.data) ? res.data : []).filter(p => p && !isGroupPost(p));
+        if (pageNum === 1 && await isOfflineMode()) {
+          await storage.setStore(offlineKey, JSON.stringify(filtered.slice(0, 10)));
+        }
+        if (thisFetchId !== fetchIdRef.current) return;
         setPosts(prev => {
           const merged = pageNum === 1 ? filtered : [...prev, ...filtered];
           const seen = new Set();
           return merged.filter(p => { if (seen.has(p.id)) return false; seen.add(p.id); return true; });
         });
+        setPage(pageNum);
         setHasMore(filtered.length >= 10);
       } else {
-        setError('Failed to load posts');
+        if (res.status === 0 && pageNum === 1 && await isOfflineMode()) {
+          const saved = JSON.parse(await storage.getStore(offlineKey) || '[]');
+          if (thisFetchId !== fetchIdRef.current) return;
+          if (Array.isArray(saved) && saved.length) {
+            setPosts(saved.filter(post => !blockedArr.includes(post.username)));
+            setOffline(true);
+            setHasMore(false);
+            return;
+          }
+        }
+        if (thisFetchId === fetchIdRef.current) setError('Failed to load posts');
       }
     } catch (e: any) {
       if (thisFetchId !== fetchIdRef.current) return;
       setError(e.message || 'Network error');
     } finally {
-      setLoading(false);
+      if (thisFetchId === fetchIdRef.current) setLoading(false);
     }
   }, [tab, username]);
 
@@ -510,16 +551,10 @@ export default function HomeScreen() {
   }, [username]);
 
   const unblock = useCallback(async (targetUsername: string) => {
-    try {
-      const list: string[] = JSON.parse((await storage.getStore(KEYS.BLOCKED_USERS)) || '[]');
-      const next = list.filter(u => String(u).toLowerCase() !== String(targetUsername).toLowerCase());
-      await storage.setStore(KEYS.BLOCKED_USERS, JSON.stringify(next));
-    } catch (e) { /* ignore */ }
+    if (!username) return;
+    const res = await changeBlock(username, targetUsername, 'unblock');
+    if (!res.ok) return Alert.alert('Couldn’t unblock this account', res.error);
     setBlockedList(prev => prev.filter(u => u.username !== targetUsername));
-    if (username) {
-      storage.removeStore(`${KEYS.FEED_STATE}_${username}_foryou`);
-      storage.removeStore(`${KEYS.FEED_STATE}_${username}_following`);
-    }
     setPage(1);
     fetchPosts(1, true);
   }, [fetchPosts, username]);
@@ -533,7 +568,7 @@ export default function HomeScreen() {
       if (typeof p.comment_count === 'number') next.comment_count = p.comment_count + 1;
       return next;
     }));
-    await addCommentAPI(String(postId), username, text.trim()).catch(() => {});
+
   }, [username]);
 
   // React
@@ -574,26 +609,10 @@ export default function HomeScreen() {
     }
   }
 
-  // Tab switch
-  function switchTab(newTab: 'foryou' | 'following') {
-    if (!username && newTab === 'following') return;
-    if (tab === newTab) return;
-    // Save current state
-    storage.setStore(`${KEYS.FEED_STATE}_${username}_${tab}`, JSON.stringify({ posts, page, hasMore }));
-    setTab(newTab);
-    setNewPosts([]);
-    setPage(1);
-    setPosts([]);
-    setLoading(true);
-    setSuggestions([]);
-    setSugFetched(false);
-  }
-
   // Load more
   const loadMore = () => {
-    if (!loading && hasMore) {
+    if (!loading && !error && hasMore && posts.length) {
       const nextPage = page + 1;
-      setPage(nextPage);
       fetchPosts(nextPage);
     }
   };
@@ -637,7 +656,7 @@ export default function HomeScreen() {
   useEffect(() => {
     if (sugFetched || posts.length < 5 || !username) return;
     let active = true;
-    setSugFetched(true);
+
     // NOTE: this used to be preceded by getFeedPostsAPI(...) "to warm the
     // cache", but that helper is apiPost('/get-posts') and apiFetch only
     // caches GETs — so it cached nothing and just cost an extra heavy POST
@@ -647,11 +666,11 @@ export default function HomeScreen() {
     const t = setTimeout(() => controller.abort(), 15000);
     fetch(`${API_BASE_URL}/get-suggestions-feed?username=${encodeURIComponent(username)}`, { signal: controller.signal })
       .then(r => r.json())
-      .then(data => { if (active) setSuggestions(Array.isArray(data) ? data : []); })
+      .then(data => { if (active) { setSuggestions(Array.isArray(data) ? data : []); setSugFetched(true); } })
       .catch(() => active && setSuggestions([]))
       .finally(() => clearTimeout(t));
-    return () => { active = false; };
-  }, [posts.length, sugFetched, username]);
+    return () => { active = false; controller.abort(); };
+  }, [posts.length, sugFetched, username, tab]);
 
   // Error retry
   function retry() {
@@ -695,114 +714,29 @@ export default function HomeScreen() {
 
   const s = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
 
-  // Error state
-  if (error && posts.length === 0) {
-    return (
-      <SafeAreaView edges={['top']} style={[s.safe, { backgroundColor: colors.background }]}>
-        <View style={[s.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
-          <Ripple style={s.profileBtn} onPress={() => navigation.navigate('Profile')}>
-            <Image source={{ uri: DEFAULT_PIC }} style={{ width: 32, height: 32, borderRadius: 16 }} />
-          </Ripple>
-          <Text style={s.headerTitle}>textmob</Text>
-          <View style={s.headerActions}>
-            <Ripple style={s.headerBtn} onPress={() => navigation.navigate('Search')}>
-              <Ionicons name="search" size={20} color={colors.textSecondary} />
-            </Ripple>
-            <Ripple style={s.headerBtn} onPress={() => navigation.navigate('Activity')}>
-              <Ionicons name="notifications-outline" size={20} color={colors.textSecondary} />
-            </Ripple>
-          </View>
-        </View>
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <Ionicons name="alert-circle-outline" size={40} color="#ef4444" />
-          <Text style={{ color: '#ef4444', fontSize: 14, marginTop: 8, marginBottom: 12 }}>{error}</Text>
-          <Ripple onPress={retry} style={{ paddingHorizontal: 20, paddingVertical: 8, borderRadius: 20, backgroundColor: colors.primary }}>
-            <Text style={{ color: '#fff', fontSize: 13, fontWeight: '600' }}>Try again</Text>
-          </Ripple>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
-  // Initial loading
-  if (loading && page === 1 && posts.length === 0) {
-    return (
-      <SafeAreaView edges={['top']} style={[s.safe, { backgroundColor: colors.background }]}>
-        <View style={[s.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
-          <Ripple style={s.profileBtn} onPress={() => navigation.navigate('Profile')}>
-            <Image source={{ uri: DEFAULT_PIC }} style={{ width: 32, height: 32, borderRadius: 16 }} />
-          </Ripple>
-          <Text style={s.headerTitle}>textmob</Text>
-          <View style={s.headerActions}>
-            <Ripple style={s.headerBtn} onPress={() => navigation.navigate('Search')}>
-              <Ionicons name="search" size={20} color={colors.textSecondary} />
-            </Ripple>
-            <Ripple style={s.headerBtn} onPress={() => navigation.navigate('Activity')}>
-              <Ionicons name="notifications-outline" size={20} color={colors.textSecondary} />
-            </Ripple>
-          </View>
-        </View>
-        <View style={[s.tabBar, { backgroundColor: colors.card }]}>
-          <Ripple style={[s.tab, tab === 'foryou' && s.tabActive]} onPress={() => switchTab('foryou')}>
-            <Text style={[s.tabText, tab === 'foryou' && s.tabTextActive]}>{username ? 'For You' : 'Trending'}</Text>
-          </Ripple>
-          {username && (
-            <Ripple style={[s.tab, tab === 'following' && s.tabActive]} onPress={() => switchTab('following')}>
-              <Text style={[s.tabText, tab === 'following' && s.tabTextActive]}>Following</Text>
-            </Ripple>
-          )}
-          <Ripple style={s.tab} onPress={() => (navigation.getParent() || navigation).navigate('Discussions')}>
-            <Text style={s.tabText}>Discussions</Text>
-          </Ripple>
-          {username && (
-            <Ripple style={s.refreshBtn} onPress={() => setShowFeedSettings(true)}>
-              <Ionicons name="settings-outline" size={18} color={colors.textSecondary} />
-            </Ripple>
-          )}
-          <Ripple style={s.refreshBtn} onPress={() => { setPage(1); fetchPosts(1, true); }}>
-            <ActivityIndicator size="small" color={colors.primary} />
-          </Ripple>
-        </View>
-        <View style={{ padding: 8 }}>
-          {[0, 1, 2, 3].map(i => <PostSkeleton key={i} />)}
-        </View>
-      </SafeAreaView>
-    );
-  }
+  const refresh = () => {
+    list.current?.scrollToOffset({ offset: 0, animated: true });
+    void onRefresh();
+  };
+  useEffect(() => {
+    if (route.params?.refresh) refresh();
+  }, [route.params?.refresh]);
+  useEffect(() => {
+    if (route.params?.view === 'snaps') {
+      const create = route.params?.createSnap === '1' ? Date.now() : undefined;
+      navigation.setParams({ view: undefined, createSnap: undefined });
+      navigation.navigate('Snaps', { create });
+    }
+  }, [route.params?.view, route.params?.createSnap]);
+  useEffect(() => {
+    if (route.params?.preferences) setShowFeedSettings(true);
+  }, [route.params?.preferences]);
 
   return (
     <SafeAreaView edges={['top']} style={[s.safe, { backgroundColor: colors.background }]}>
-      {/* Header */}
-      <MobileHeader navigation={navigation} />
-
+      <FeedHeader navigation={navigation} refresh={refresh} />
       {username && <SaveCredentialsBanner />}
 
-      {/* Tabs */}
-      <View style={[s.tabBar, { backgroundColor: colors.card }]}>
-        <Ripple style={[s.tab, tab === 'foryou' && s.tabActive]} onPress={() => switchTab('foryou')}>
-          <Text style={[s.tabText, tab === 'foryou' && s.tabTextActive]}>{username ? 'For You' : 'Trending'}</Text>
-          {tab === 'foryou' && <View style={s.tabIndicator} />}
-        </Ripple>
-        {username && (
-          <Ripple style={[s.tab, tab === 'following' && s.tabActive]} onPress={() => switchTab('following')}>
-              <Text style={[s.tabText, tab === 'following' && s.tabTextActive]}>Following</Text>
-              {tab === 'following' && <View style={s.tabIndicator} />}
-            </Ripple>
-          )}
-          <Ripple style={s.tab} onPress={() => (navigation.getParent() || navigation).navigate('Discussions')}>
-            <Text style={s.tabText}>Discussions</Text>
-          </Ripple>
-          {username && (
-            <Ripple style={s.refreshBtn} onPress={() => setShowFeedSettings(true)}>
-            <Ionicons name="settings-outline" size={18} color={colors.textSecondary} />
-          </Ripple>
-        )}
-        <Ripple style={s.refreshBtn} onPress={() => { setPage(1); fetchPosts(1, true); }}>
-          {loading ? <ActivityIndicator size="small" color={colors.primary} /> : <Ionicons name="refresh" size={18} color={colors.primary} />}
-        </Ripple>
-      </View>
-
-      {/* Scroll content */}
       {feedTab === 'live' ? (
         <FlatList
           key="live"
@@ -853,7 +787,8 @@ export default function HomeScreen() {
       ) : (
         <FlatList
           key="posts"
-          data={posts}
+          ref={list}
+          data={displayedPosts}
           renderItem={renderPost}
           keyExtractor={postKeyExtractor}
           contentContainerStyle={s.feedList}
@@ -871,18 +806,24 @@ export default function HomeScreen() {
           onViewableItemsChanged={viewabilityConfigCallbackRef.current}
           viewabilityConfig={{ itemVisiblePercentThreshold: 50 }}
           ListHeaderComponent={
-            newPosts.length > 0 ? (
+            <>{offline && <Ripple onPress={refresh} style={{ padding: 12, backgroundColor: colors.card, borderRadius: 16, marginBottom: 12 }}>
+              <Text style={{ textAlign: 'center', color: colors.primary }}>Offline · Showing saved posts. Tap to retry.</Text>
+            </Ripple>}<StoryStrip />{newPosts.length > 0 ? (
               <View style={s.newPostBannerWrap}>
                 <Ripple style={s.newPostBanner} onPress={flushNewPosts}>
                   <Ionicons name="arrow-up" size={14} color="#fff" />
                   <Text style={s.newPostText}>{newPosts.length} new post{newPosts.length > 1 ? 's' : ''}</Text>
                 </Ripple>
               </View>
-            ) : null
+            ) : null}</>
           }
           ListFooterComponent={
             <>
-              {loading && page > 1 && (
+              {!!error && <View style={s.emptyState}>
+                <Text style={{ color: colors.textSecondary }}>{error}</Text>
+                <Ripple onPress={retry} style={{ padding: 14 }}><Text style={{ color: colors.primary }}>Try again</Text></Ripple>
+              </View>}
+              {loading && !refreshing && (
                 <View>
                   <PostSkeleton />
                   <PostSkeleton />
@@ -897,7 +838,7 @@ export default function HomeScreen() {
             </>
           }
           ListEmptyComponent={
-            !loading ? (
+            !loading && !error ? (
               <View style={s.emptyState}>
                 <Ionicons name="mail-open-outline" size={40} color={colors.textSecondary} />
                 <Text style={[s.emptyText, { color: colors.textSecondary }]}>Nothing to show yet.</Text>
@@ -929,7 +870,8 @@ export default function HomeScreen() {
 
       {/* Reactions Modal */}
       <Modal visible={reactionsOpenFor !== null} transparent animationType="slide" onRequestClose={() => setReactionsOpenFor(null)}>
-        <Ripple style={s.reactionsOverlay} activeOpacity={1} onPress={() => setReactionsOpenFor(null)}>
+        <View style={s.reactionsOverlay}>
+          <Ripple style={StyleSheet.absoluteFill} accessibilityLabel="Dismiss" onPress={() => setReactionsOpenFor(null)} />
           <View style={[s.reactionsSheet, { backgroundColor: colors.card }]}>
             <View style={s.reactionsHandle} />
             <Text style={[s.reactionsTitle, { color: colors.textSecondary }]}>React to this post</Text>
@@ -959,7 +901,7 @@ export default function HomeScreen() {
               })}
             </View>
           </View>
-        </Ripple>
+        </View>
       </Modal>
 
       {/* Feed Settings Modal */}
@@ -971,8 +913,8 @@ export default function HomeScreen() {
             <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
               {(['categories', 'blocked'] as const).map(t => (
                 <Ripple key={t} onPress={() => setFeedSettingsTab(t)}
-                  style={{ paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, backgroundColor: feedSettingsTab === t ? colors.textPrimary : (isDark ? '#1e293b' : '#f3f4f6'), borderWidth: 1, borderColor: feedSettingsTab === t ? 'transparent' : (isDark ? '#334155' : '#e2e8f0') }}>
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: feedSettingsTab === t ? (isDark ? '#1e293b' : '#fff') : colors.textSecondary }}>{t === 'categories' ? 'Categories' : `Blocked (${blockedList.length})`}</Text>
+                  style={{ paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, backgroundColor: feedSettingsTab === t ? colors.textPrimary : (isDark ? '#303030' : '#f3f4f6'), borderWidth: 1, borderColor: feedSettingsTab === t ? 'transparent' : (isDark ? '#404040' : '#e2e8f0') }}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: feedSettingsTab === t ? (isDark ? '#303030' : '#fff') : colors.textSecondary }}>{t === 'categories' ? 'Categories' : `Blocked (${blockedList.length})`}</Text>
                 </Ripple>
               ))}
             </View>
@@ -992,8 +934,8 @@ export default function HomeScreen() {
                         }}
                         style={{
                           paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20,
-                          backgroundColor: isSelected ? cat.color : (isDark ? '#1e293b' : '#f3f4f6'),
-                          borderWidth: 1, borderColor: isSelected ? cat.color : (isDark ? '#334155' : '#e2e8f0'),
+                          backgroundColor: isSelected ? cat.color : (isDark ? '#303030' : '#f3f4f6'),
+                          borderWidth: 1, borderColor: isSelected ? cat.color : (isDark ? '#404040' : '#e2e8f0'),
                         }}
                       >
                         <Text style={{ fontSize: 12, fontWeight: '700', color: isSelected ? '#fff' : colors.textSecondary }}>{cat.name}</Text>
@@ -1015,8 +957,8 @@ export default function HomeScreen() {
                         }}
                         style={{
                           paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20,
-                          backgroundColor: isSelected ? '#2563eb' : (isDark ? '#1e293b' : '#f3f4f6'),
-                          borderWidth: 1, borderColor: isSelected ? '#2563eb' : (isDark ? '#334155' : '#e2e8f0'),
+                          backgroundColor: isSelected ? '#2B3EE8' : (isDark ? '#303030' : '#f3f4f6'),
+                          borderWidth: 1, borderColor: isSelected ? '#2B3EE8' : (isDark ? '#404040' : '#e2e8f0'),
                         }}
                       >
                         <Text style={{ fontSize: 12, fontWeight: '700', color: isSelected ? '#fff' : colors.textSecondary }}>{ct}</Text>
@@ -1036,22 +978,22 @@ export default function HomeScreen() {
                     </View>
                     <Ripple onPress={() => {
                       unblock(u.username);
-                    }} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: isDark ? '#1e293b' : '#f1f5f9' }}>
+                    }} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: isDark ? '#303030' : '#f1f5f9' }}>
                       <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary }}>Unblock</Text>
                     </Ripple>
                   </View>
                 ))
               )}
             </ScrollView>
-            <Ripple onPress={() => setShowFeedSettings(false)} style={[modalStyles.doneBtn, { backgroundColor: colors.primary }]}>
+            <Ripple onPress={() => setShowFeedSettings(false)} style={[modalStyles.doneBtn, { backgroundColor: colors.brand }]}>
               <Text style={{ color: '#fff', fontSize: 14, fontWeight: '700' }}>Done</Text>
             </Ripple>
           </View>
         </View>
       </Modal>
 
-      {showOnboarding && (
-        <Modal visible={showOnboarding} transparent animationType="fade" onRequestClose={() => {}}>
+      {isFocused && showOnboarding && (
+        <Modal visible={showOnboarding} transparent animationType="fade" onRequestClose={() => setShowOnboarding(false)}>
           <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.6)', padding: 24 }}>
             <View style={{ backgroundColor: colors.card, borderRadius: 24, padding: 24, width: '100%', maxWidth: 360 }}>
               <Text style={{ fontSize: 20, fontWeight: '800', color: colors.textPrimary, marginBottom: 4 }}>Personalize Your Feed</Text>
@@ -1068,8 +1010,8 @@ export default function HomeScreen() {
                         onPress={() => setOnboardSelected(prev => prev.includes(cat.id) ? prev.filter(c => c !== cat.id) : [...prev, cat.id])}
                         style={{
                           paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20,
-                          backgroundColor: isSel ? cat.color : (isDark ? '#1e293b' : '#f3f4f6'),
-                          borderWidth: 1, borderColor: isSel ? cat.color : (isDark ? '#334155' : '#e2e8f0'),
+                          backgroundColor: isSel ? cat.color : (isDark ? '#303030' : '#f3f4f6'),
+                          borderWidth: 1, borderColor: isSel ? cat.color : (isDark ? '#404040' : '#e2e8f0'),
                         }}
                       >
                         <Text style={{ fontSize: 12, fontWeight: '700', color: isSel ? '#fff' : colors.textSecondary }}>{cat.name}</Text>
@@ -1081,7 +1023,7 @@ export default function HomeScreen() {
               <View style={{ flexDirection: 'row', gap: 12 }}>
                 <Ripple
                   onPress={() => { storage.setStore('textmob_feed_onboarded', 'true'); setShowOnboarding(false); }}
-                  style={{ flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: isDark ? '#1e293b' : '#f1f5f9', alignItems: 'center' }}
+                  style={{ flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: isDark ? '#303030' : '#f1f5f9', alignItems: 'center' }}
                 >
                   <Text style={{ fontSize: 14, fontWeight: '600', color: colors.textSecondary }}>Skip</Text>
                 </Ripple>
@@ -1095,7 +1037,7 @@ export default function HomeScreen() {
                     saveFeedPrefs({ categoryWeights: weights });
                     setShowOnboarding(false);
                   }}
-                  style={{ flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: '#2563eb', alignItems: 'center' }}
+                  style={{ flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: '#2B3EE8', alignItems: 'center' }}
                 >
                   <Text style={{ fontSize: 14, fontWeight: '600', color: '#fff' }}>Continue</Text>
                 </Ripple>
@@ -1126,7 +1068,7 @@ const makeStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     paddingHorizontal: 16, height: 52, borderBottomWidth: StyleSheet.hairlineWidth,
   },
   profileBtn: { width: 32, height: 32, borderRadius: 16, overflow: 'hidden' },
-  headerTitle: { fontSize: 20, fontWeight: '900', color: '#2563eb', letterSpacing: -0.5 },
+  headerTitle: { fontSize: 20, fontWeight: '900', color: '#2B3EE8', letterSpacing: -0.5 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   headerBtn: { padding: 8 },
   tabBar: {
@@ -1138,18 +1080,18 @@ const makeStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   },
   tabActive: {},
   tabText: { fontSize: 14, fontWeight: '600', color: colors.textSecondary },
-  tabTextActive: { color: '#2563eb' },
+  tabTextActive: { color: '#2B3EE8' },
   tabIndicator: {
     position: 'absolute', bottom: 0, left: '50%',
     marginLeft: -24, width: 48, height: 2,
-    backgroundColor: '#2563eb', borderRadius: 1,
+    backgroundColor: '#2B3EE8', borderRadius: 1,
   },
   refreshBtn: { marginLeft: 'auto', padding: 12, alignSelf: 'center' },
-  feedList: { padding: 8, paddingBottom: 100 },
+  feedList: { padding: 12, paddingBottom: 130 },
   newPostBannerWrap: { alignItems: 'center', paddingVertical: 8 },
   newPostBanner: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: '#2563eb', paddingHorizontal: 16, paddingVertical: 8,
+    backgroundColor: '#2B3EE8', paddingHorizontal: 16, paddingVertical: 8,
     borderRadius: 24, elevation: 4, shadowColor: '#000', shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15, shadowRadius: 6,
   },
@@ -1161,7 +1103,7 @@ const makeStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   fab: {
     position: 'absolute', bottom: 80, right: 16,
     width: 52, height: 52, borderRadius: 26,
-    backgroundColor: '#2563eb', alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#2B3EE8', alignItems: 'center', justifyContent: 'center',
     elevation: 6, shadowColor: '#000', shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2, shadowRadius: 8,
   },
@@ -1174,6 +1116,6 @@ const makeStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   reactionsTitle: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1.2, textAlign: 'center', marginBottom: 16 },
   reactionsGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },
   reactionItem: { padding: 8, borderRadius: 12, alignItems: 'center', gap: 2, minWidth: 48 },
-  reactionItemSelected: { backgroundColor: '#2563eb' },
+  reactionItemSelected: { backgroundColor: '#2B3EE8' },
   reactionItemCount: { fontSize: 10, fontWeight: '600', color: '#64748b' },
 });

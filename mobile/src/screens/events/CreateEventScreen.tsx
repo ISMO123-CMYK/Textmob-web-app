@@ -1,8 +1,10 @@
 ﻿import React, { useState } from 'react';
 import {
-  View, Text, TextInput, StyleSheet,
-  ScrollView, Alert, Platform,
+  View, TextInput, StyleSheet,
+  ScrollView, Platform,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
@@ -53,7 +55,7 @@ export default function CreateEventScreen({ navigation }: any) {
   }
 
   const inputClass = (icon?: boolean) => ({
-    backgroundColor: isDark ? '#1e293b' : '#f9fafb',
+    backgroundColor: isDark ? '#303030' : '#f9fafb',
     borderColor: colors.border,
     color: colors.textPrimary,
     paddingLeft: icon ? 40 : 14,
@@ -170,7 +172,7 @@ export default function CreateEventScreen({ navigation }: any) {
               <Text style={[s.previewLabel, { color: colors.textSecondary }]}>Preview</Text>
               {date && time && (
                 <View style={s.previewDateBadge}>
-                  <Ionicons name="calendar-outline" size={11} color="#2563eb" />
+                  <Ionicons name="calendar-outline" size={11} color="#2B3EE8" />
                   <Text style={s.previewDateText}>
                     {new Date(`${date}T${time}`).toLocaleString(undefined, {
                       weekday: 'short', month: 'short', day: 'numeric',
@@ -197,7 +199,7 @@ export default function CreateEventScreen({ navigation }: any) {
         <Ripple
           onPress={handleSubmit}
           disabled={!isValid || posting}
-          style={[s.submitBtn, { backgroundColor: isValid && !posting ? '#2563eb' : isDark ? '#334155' : '#e5e7eb' }]}
+          style={[s.submitBtn, { backgroundColor: isValid && !posting ? '#2B3EE8' : isDark ? '#404040' : '#e5e7eb' }]}
         >
           <Text style={[s.submitText, { color: isValid && !posting ? '#fff' : colors.textSecondary }]}>
             {posting ? 'Creating…' : 'Create event'}
@@ -232,7 +234,7 @@ const makeStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   inputIcon: { position: 'absolute', left: 12, top: 14, zIndex: 1 },
   charCount: { fontSize: 10, textAlign: 'right' },
   previewCard: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
-  previewBar: { height: 3, backgroundColor: '#2563eb' },
+  previewBar: { height: 3, backgroundColor: '#2B3EE8' },
   previewContent: { padding: 14 },
   previewLabel: { fontSize: 10, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 8 },
   previewDateBadge: {
@@ -240,7 +242,7 @@ const makeStyles = (colors: any, isDark: boolean) => StyleSheet.create({
     paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10,
     backgroundColor: '#eff6ff', alignSelf: 'flex-start', marginBottom: 6,
   },
-  previewDateText: { fontSize: 10, fontWeight: '700', color: '#2563eb' },
+  previewDateText: { fontSize: 10, fontWeight: '700', color: '#2B3EE8' },
   previewTitle: { fontSize: 14, fontWeight: '700' },
   previewLocationRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6 },
   previewLocation: { fontSize: 11 },

@@ -1,18 +1,23 @@
 ﻿import React, { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react';
 import {
-  View, Text, FlatList, StyleSheet,
-  ActivityIndicator, Image, Linking, Alert,
-  RefreshControl,
+  View, FlatList, StyleSheet,
+  ActivityIndicator, Image, Linking,
+  RefreshControl, Modal, Share, TextInput,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { changeBlock } from '../../api/blocks';
 import { getProfileAPI } from '../../api/auth';
 import { getUserPostsAPI, Post, likeCount, commentCount } from '../../api/posts';
-import { followAPI, getFollowStatusAPI } from '../../api/users';
-import { clearApiCache } from '../../api/client';
+import PostCard from '../../components/PostCard';
+import { posterUrlFor } from '../../utils/cloudinary';
+import { friendAPI, followAPI, getFollowStatusAPI } from '../../api/users';
+import { apiGet, apiPost, clearApiCache } from '../../api/client';
 import { timeAgo, formatNumber } from '../../utils/format';
 
 const DEFAULT_PIC = 'https://api.dicebear.com/10.x/adventurer-neutral/png?seed=textmob&backgroundColor=18181b';
@@ -50,9 +55,9 @@ const PostGridItem = memo(function PostGridItem({ item, navigation, s, colors }:
   const mediaUrl = Array.isArray(item.media) && item.media.length ? item.media[0] : null;
   const isVideo = mediaUrl && /\.(mp4|webm|ogg)$/i.test(mediaUrl);
   return (
-    <Ripple style={s.gridItem} onPress={() => navigation.navigate('PostDetail', { postId: item.id })} activeOpacity={0.8}>
+    <Ripple style={s.gridItem} onPress={() => item.type === 'snap' ? navigation.navigate('Snaps', { startSnapId: item.id }) : navigation.navigate('PostDetail', { postId: item.id })} activeOpacity={0.8}>
       {mediaUrl ? (
-        <Image source={{ uri: mediaUrl }} style={s.gridImage} />
+        <Image source={{ uri: isVideo ? posterUrlFor(mediaUrl) || undefined : mediaUrl }} style={s.gridImage} />
       ) : (
         <View style={[s.gridTextFallback, { backgroundColor: colors.card }]}>
           <Text style={[s.gridText, { color: colors.textSecondary }]} numberOfLines={4}>
@@ -75,46 +80,6 @@ const PostGridItem = memo(function PostGridItem({ item, navigation, s, colors }:
   );
 });
 
-const PostFeedItem = memo(function PostFeedItem({ item, navigation, s, colors }: PostItemProps) {
-  const mediaUrl = Array.isArray(item.media) && item.media.length ? item.media[0] : null;
-  const isVideo = mediaUrl && /\.(mp4|webm|ogg)$/i.test(mediaUrl);
-  return (
-    <Ripple
-      style={[s.feedItem, { borderBottomColor: colors.border }]}
-      onPress={() => navigation.navigate('PostDetail', { postId: item.id })}
-      activeOpacity={0.7}
-    >
-      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
-        {mediaUrl && (
-          <View style={s.feedThumb}>
-            {isVideo && <Ionicons name="play" size={14} color="#fff" style={{ position: 'absolute', zIndex: 2, alignSelf: 'center', top: '40%' }} />}
-            <Image source={{ uri: mediaUrl }} style={s.feedThumbImg} />
-          </View>
-        )}
-        <View style={{ flex: 1 }}>
-          <Text style={[s.feedText, { color: colors.textPrimary }]} numberOfLines={2}>{item.text || '\u2014'}</Text>
-          <View style={{ flexDirection: 'row', gap: 12, marginTop: 6 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-              <Ionicons name="heart-outline" size={11} color={colors.textSecondary} />
-              <Text style={[s.feedMeta, { color: colors.textSecondary }]}>{likeCount(item)}</Text>
-            </View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-              <Ionicons name="chatbubble-outline" size={10} color={colors.textSecondary} />
-              <Text style={[s.feedMeta, { color: colors.textSecondary }]}>{commentCount(item)}</Text>
-            </View>
-            {item.created_at && (
-              <Text style={[s.feedMeta, { color: colors.textSecondary, marginLeft: 'auto' }]}>
-                {timeAgo(item.created_at)}
-              </Text>
-            )}
-          </View>
-        </View>
-      </View>
-    </Ripple>
-  );
-});
-
-
 export default function ProfileScreen({ route, navigation }: { route: any; navigation: any }) {
   const { colors, isDark } = useTheme();
   const { username: currentUser } = useAuth();
@@ -128,17 +93,49 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
   const [followStatus, setFollowStatus] = useState<string>('loading');
   const [followLoading, setFollowLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<string>('posts');
+  const [options, setOptions] = useState<'menu' | 'report' | null>(null);
+  const [details, setDetails] = useState('');
+  const [busy, setBusy] = useState(false);
+  const share = async () => {
+    setOptions(null);
+    const url = 'https://textmob.web.app/@' + encodeURIComponent(targetUsername);
+    try { await Share.share({ message: url, url }); }
+    catch { Alert.alert('Profile link', url); }
+  };
+  const moderate = async (block: boolean) => {
+    if (!currentUser || busy) return;
+    setBusy(true);
+    const result = block
+      ? await changeBlock(currentUser, targetUsername, 'block')
+      : await apiPost('/report-content', { reporter: currentUser, target: targetUsername, type: 'profile', reason: 'user_report', details: details.trim() });
+    setBusy(false);
+    if (!result.ok) { Alert.alert('Couldn’t finish', result.error || 'Try again later.'); return; }
+    setOptions(null);
+    setDetails('');
+    if (block) {
+      clearApiCache();
+      navigation.popTo('MainTabs', { screen: 'Home', params: { refresh: Date.now() } });
+    } else Alert.alert('Report sent', 'Thanks for helping keep Textmob safe.');
+  };
   const [bioExpanded, setBioExpanded] = useState(false);
   const [postPage, setPostPage] = useState(1);
   const [hasMorePosts, setHasMorePosts] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [connections, setConnections] = useState<string[]>([]);
   const [followingList, setFollowingList] = useState<string[]>([]);
-  const [viewMode, setViewMode] = useState<'grid' | 'feed'>('grid');
+  const [viewMode, setViewMode] = useState<'grid' | 'feed'>('feed');
+  const [gists, setGists] = useState<any[]>([]);
+  useEffect(() => {
+    let active = true;
+    setGists([]);
+    apiGet<any[]>('/api/discussions/my-rooms?username=' + encodeURIComponent(targetUsername))
+      .then(res => { if (active && Array.isArray(res.data)) setGists(res.data); });
+    return () => { active = false; };
+  }, [targetUsername, refreshing]);
   const isLoadingRef = useRef(false);
 
   const isOwn = currentUser === targetUsername;
-  const isOrg = (profile?.profile_type || '').toLowerCase() === 'organisation';
+  const isOrg = (profile?.profile_type || '').toLowerCase() !== 'individual';
   const bio = profile?.biography || profile?.bio || '';
   const bioLong = bio.length > 120 || (bio.match(/\n/g) || []).length > 3;
 
@@ -156,14 +153,14 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
     setHasMorePosts(true);
     try {
       const [profileRes, postsRes] = await Promise.all([
-        getProfileAPI(targetUsername),
-        getUserPostsAPI(targetUsername, 1, POST_PAGE_LIMIT),
+        getProfileAPI(targetUsername, currentUser || undefined),
+        getUserPostsAPI(targetUsername, 1, POST_PAGE_LIMIT, currentUser || undefined),
       ]);
       if (!profileRes.ok || !profileRes.data) throw new Error('Profile not found');
       const p = profileRes.data;
       setProfile(p);
-      const fetchedIsOrg = (p.profile_type || '').toLowerCase() === 'organisation';
-      setConnections(dedupeStrings(fetchedIsOrg ? (p.followers || []) : (p.followers || [])));
+      const fetchedIsOrg = (p.profile_type || '').toLowerCase() !== 'individual';
+      setConnections(dedupeStrings(fetchedIsOrg ? (p.followers || []) : (p.friends || [])));
       setFollowingList(dedupeStrings(p.following || []));
       if (postsRes.ok && postsRes.data) {
         const list = dedupeById(normalizePosts(postsRes.data));
@@ -194,14 +191,13 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
     if (followLoading) return;
     setFollowLoading(true);
     try {
-      const action = followStatus === 'following' ? 'unfollow' : 'follow';
-      const res = await followAPI(targetUsername, currentUser, action);
-      if (res.ok) {
-        setFollowStatus(res.data?.status || '');
-        clearApiCache();
-      }
-      profile && setProfile({ ...profile, followers: action === 'follow' ? [...(profile.followers || []), currentUser] : (profile.followers || []).filter((u: string) => u !== currentUser) });
-    } catch (e) { /* ignore */ }
+      const remove = ['following', 'friended'].includes(followStatus);
+      const res = await (isOrg ? followAPI : friendAPI)(targetUsername, currentUser, remove ? 'unfollow' : 'follow');
+      if (!res.ok) throw Error();
+      setFollowStatus(res.data?.status || (remove ? 'none' : isOrg ? 'following' : 'friended'));
+      clearApiCache();
+      setConnections(prev => remove ? prev.filter(u => u !== currentUser) : dedupeStrings([...prev, currentUser]));
+    } catch { Alert.alert('Couldn’t update this connection', 'Please try again.'); }
     setFollowLoading(false);
   };
 
@@ -211,7 +207,7 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
     setLoadingMore(true);
     try {
       const nextPage = postPage + 1;
-      const res = await getUserPostsAPI(targetUsername, nextPage, POST_PAGE_LIMIT);
+      const res = await getUserPostsAPI(targetUsername, nextPage, POST_PAGE_LIMIT, currentUser || undefined);
       if (res.ok && res.data) {
         const batch = normalizePosts(res.data);
         if (batch.length === 0) {
@@ -233,6 +229,7 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
   };
 
   const onRefresh = async () => {
+    clearApiCache();
     setRefreshing(true);
     isLoadingRef.current = true;
     setPosts([]);
@@ -240,14 +237,14 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
     setHasMorePosts(true);
     try {
       const [profileRes, postsRes] = await Promise.all([
-        getProfileAPI(targetUsername),
-        getUserPostsAPI(targetUsername, 1, POST_PAGE_LIMIT),
+        getProfileAPI(targetUsername, currentUser || undefined),
+        getUserPostsAPI(targetUsername, 1, POST_PAGE_LIMIT, currentUser || undefined),
       ]);
       if (profileRes.ok && profileRes.data) {
         const p = profileRes.data;
         setProfile(p);
-        const fetchedIsOrg = (p.profile_type || '').toLowerCase() === 'organisation';
-        setConnections(dedupeStrings(p.followers || []));
+        const fetchedIsOrg = (p.profile_type || '').toLowerCase() !== 'individual';
+        setConnections(dedupeStrings((fetchedIsOrg ? p.followers : p.friends) || []));
         setFollowingList(dedupeStrings(p.following || []));
       }
       if (postsRes.ok && postsRes.data) {
@@ -263,37 +260,40 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
     setRefreshing(false);
   };
 
+  const pinned = profile?.pinned_post;
+  const timeline = pinned?.id ? [pinned, ...posts.filter(p => String(p.id) !== String(pinned.id))] : posts;
+  const media = timeline.filter(p => p.media?.length);
+  const about = [['Bio', bio], ['Location', profile?.location], ['Email', profile?.contact_email],
+    ['Phone', profile?.contact_phone], ['Website', profile?.website], ['Organisation', profile?.org_description],
+    ['Joined', profile?.created_at && new Date(profile.created_at).toLocaleDateString()],
+    ['Interests', Array.isArray(profile?.interests) && profile.interests.join(' · ')], ['Account', isOrg ? 'Organisation' : 'Individual']]
+    .filter(([, value]) => !!value).map(([id, value]) => ({ id, value }));
   const tabs = [
     { id: 'posts', label: 'Posts', count: profile?.post_count ?? posts.length },
-    { id: 'connections', label: isOrg ? 'Followers' : 'Friends', count: connections.length },
-    { id: 'following', label: 'Following', count: followingList.length },
+    { id: 'gists', label: 'Gists', count: gists.length },
+    { id: 'media', label: 'Media', count: media.length },
+    { id: 'about', label: 'About', count: 0 },
   ];
-
+  const grid = activeTab === 'media' || (activeTab === 'posts' && viewMode === 'grid');
   const s = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
 
-  const renderItem = useCallback(
-    ({ item, index }: { item: any; index: number }) => {
-      if (activeTab !== 'posts') {
-        const uname = item;
-        return (
-          <Ripple style={[s.userRow, { borderBottomColor: colors.border }]} onPress={() => navigation.push('Profile', { username: uname })}>
-            <View style={s.userAvatar}>
-              <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' }}>{(uname || '?')[0].toUpperCase()}</Text>
-            </View>
-            <Text style={[s.userName, { color: colors.textPrimary }]}>@{uname}</Text>
-            {uname !== currentUser && (
-              <Ripple style={{ paddingHorizontal: 12, paddingVertical: 4, borderRadius: 14, backgroundColor: colors.primary }}>
-                <Text style={{ color: '#fff', fontSize: 11, fontWeight: '600' }}>Follow</Text>
-              </Ripple>
-            )}
-          </Ripple>
-        );
-      }
-      if (viewMode === 'grid') return <PostGridItem item={item} navigation={navigation} s={s} colors={colors} />;
-      return <PostFeedItem item={item} navigation={navigation} s={s} colors={colors} />;
-    },
-    [activeTab, viewMode, navigation, s, colors, currentUser],
-  );
+  const renderItem = ({ item }: { item: any }) => {
+    if (activeTab === 'about') return <View style={{ padding: 16, gap: 6, backgroundColor: colors.card }}>
+      <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{item.id}</Text>
+      <Text selectable style={{ color: colors.textPrimary, fontWeight: '600' }}>{item.value}</Text>
+    </View>;
+    if (activeTab === 'gists') return <Ripple style={[s.userRow, { backgroundColor: colors.card }]}
+      onPress={() => navigation.push('Discussions', { roomId: item.id })}>
+      <Ionicons name="chatbubbles-outline" color={colors.primary} size={22} />
+      <Text style={{ flex: 1, color: colors.textPrimary, fontWeight: '700' }}>{item.title || item.name}</Text>
+      <Ionicons name="chevron-forward" color={colors.textSecondary} size={16} />
+    </Ripple>;
+    if (!grid && pinned?.id === item.id) return <View>
+      <Text style={{ color: colors.textSecondary, fontWeight: '700', padding: 14 }}>Pinned post</Text>
+      <PostCard post={item} />
+    </View>;
+    return grid ? <PostGridItem item={item} navigation={navigation} s={s} colors={colors} /> : <PostCard post={item} />;
+  };
 
   if (loading) {
     return (
@@ -301,12 +301,12 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
         <View style={s.skeletonCover} />
         <View style={s.skeletonBody}>
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12, marginBottom: 16 }}>
-            <View style={[s.skeletonAvatar, { backgroundColor: isDark ? '#334155' : '#e5e7eb' }]} />
-            <View style={[s.skeletonBtn, { backgroundColor: isDark ? '#334155' : '#e5e7eb' }]} />
+            <View style={[s.skeletonAvatar, { backgroundColor: isDark ? '#404040' : '#e5e7eb' }]} />
+            <View style={[s.skeletonBtn, { backgroundColor: isDark ? '#404040' : '#e5e7eb' }]} />
           </View>
           <View style={{ gap: 6 }}>
             {[0, 1, 2].map(i => (
-              <View key={i} style={{ height: 12, borderRadius: 6, backgroundColor: isDark ? '#334155' : '#e5e7eb', width: `${[40, 60, 30][i]}%` }} />
+              <View key={i} style={{ height: 12, borderRadius: 6, backgroundColor: isDark ? '#404040' : '#e5e7eb', width: `${[40, 60, 30][i]}%` }} />
             ))}
           </View>
         </View>
@@ -320,7 +320,7 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
           <Ionicons name="alert-circle-outline" size={48} color="#ef4444" />
           <Text style={{ color: '#ef4444', fontSize: 15, marginTop: 8, marginBottom: 16 }}>{error}</Text>
-          <Ripple onPress={() => navigation.goBack()} style={{ paddingHorizontal: 20, paddingVertical: 8, borderRadius: 20, backgroundColor: colors.primary }}>
+          <Ripple onPress={() => navigation.goBack()} style={{ paddingHorizontal: 20, paddingVertical: 8, borderRadius: 20, backgroundColor: colors.brand }}>
             <Text style={{ color: '#fff', fontWeight: '600', fontSize: 13 }}>Go back</Text>
           </Ripple>
         </View>
@@ -338,6 +338,9 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
         ) : (
           <Image source={{ uri: DEFAULT_PIC }} style={s.coverFallback} />
         )}
+        <Ripple accessibilityLabel="Profile options" style={[s.backBtn, { left: 'auto', right: 16 }]} onPress={() => setOptions('menu')}>
+          <Ionicons name="ellipsis-horizontal" size={20} color="#fff" />
+        </Ripple>
         <Ripple style={s.backBtn} onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={18} color="#fff" />
         </Ripple>
@@ -348,7 +351,7 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
           <Image source={{ uri: profile?.profile_pic || DEFAULT_PIC }} style={s.avatar} />
           <View style={s.actionBtns}>
             {isOwn ? (
-              <Ripple style={s.editBtn} onPress={() => navigation.navigate('AccountsCenter')}>
+              <Ripple style={s.editBtn} onPress={() => navigation.navigate('AccountsCenter', { tab: 'profile' })}>
                 <Text style={[s.editBtnText, { color: colors.textPrimary }]}>Edit profile</Text>
               </Ripple>
             ) : currentUser ? (
@@ -359,7 +362,7 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
                   disabled={followLoading}
                 >
                   <Text style={[s.followBtnText, followStatus === 'following' ? s.followingBtnText : null]}>
-                    {followLoading ? 'Wait...' : followStatus === 'friended' ? 'Friends' : followStatus === 'following' ? 'Following' : followStatus === 'not_following' ? 'Follow' : 'Add Friend'}
+                    {followLoading ? 'Wait...' : followStatus === 'friended' ? 'Friends' : followStatus === 'following' ? 'Following' : isOrg ? 'Follow' : 'Add Friend'}
                   </Text>
                 </Ripple>
                 <Ripple style={s.msgBtn} onPress={() => navigation.navigate('Chats', { with: targetUsername })}>
@@ -383,7 +386,7 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
           <Text style={[s.fullname, { color: colors.textPrimary }]}>
             {profile?.fullname || targetUsername}
           </Text>
-          {profile?.verified && (
+          {String(profile?.verified) === 'true' && (
             <View style={s.verifiedBadge}>
               <Ionicons name="checkmark" size={10} color="#fff" />
               <Text style={s.verifiedText}>Verified</Text>
@@ -416,7 +419,7 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
             </View>
           )}
           {profile?.website && (
-            <Ripple style={s.metaItem} onPress={() => Linking.openURL(profile.website)}>
+            <Ripple style={s.metaItem} onPress={() => Linking.openURL(/^https?:\/\//i.test(profile.website) ? profile.website : 'https://' + profile.website).catch(() => Alert.alert('Link unavailable'))}>
               <Ionicons name="link-outline" size={12} color={colors.primary} />
               <Text style={[s.metaText, { color: colors.primary }]}>{profile.website.replace(/^https?:\/\//, '')}</Text>
             </Ripple>
@@ -432,11 +435,11 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
         </View>
 
         <View style={[s.statsRow, { borderBottomColor: colors.border }]}>
-          <Ripple style={s.statItem} onPress={() => setActiveTab('connections')}>
+          <Ripple style={s.statItem} onPress={() => navigation.push('Connections', { username: targetUsername })}>
             <Text style={[s.statNumber, { color: colors.textPrimary }]}>{formatNumber(connections.length)}</Text>
             <Text style={[s.statLabel, { color: colors.textSecondary }]}>{isOrg ? 'Followers' : 'Friends'}</Text>
           </Ripple>
-          <Ripple style={s.statItem} onPress={() => setActiveTab('following')}>
+          <Ripple style={s.statItem} onPress={() => navigation.push('Connections', { username: targetUsername, tab: 'following' })}>
             <Text style={[s.statNumber, { color: colors.textPrimary }]}>{formatNumber(followingList.length)}</Text>
             <Text style={[s.statLabel, { color: colors.textSecondary }]}>Following</Text>
           </Ripple>
@@ -462,7 +465,7 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
                 {formatNumber(tab.count)}
               </Text>
             )}
-            {activeTab === tab.id && <View style={[s.tabIndicator, { backgroundColor: colors.primary }]} />}
+            {activeTab === tab.id && <View style={[s.tabIndicator, { backgroundColor: colors.brand }]} />}
           </Ripple>
         ))}
         {activeTab === 'posts' && (
@@ -479,10 +482,33 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
 
   return (
     <SafeAreaView style={[s.safe, { backgroundColor: colors.background }]}>
+      <Modal visible={!!options} transparent animationType="fade" onRequestClose={() => setOptions(null)}>
+        <View style={{ flex: 1, padding: 24, justifyContent: 'center', backgroundColor: '#02061788' }}>
+          <View style={{ padding: 20, borderRadius: 24, gap: 10, backgroundColor: colors.card }}>
+            <Text style={{ color: colors.textPrimary, fontSize: 18, fontWeight: '800' }}>@{targetUsername}</Text>
+            {options === 'report' ? <>
+              <TextInput multiline maxLength={1000} placeholder="What happened?" placeholderTextColor={colors.textSecondary}
+                value={details} onChangeText={setDetails} style={{ color: colors.textPrimary, backgroundColor: colors.track, borderRadius: 14, padding: 12, fontSize: 16, minHeight: 96 }} />
+              <Ripple disabled={busy || !details.trim()} onPress={() => moderate(false)} style={{ paddingVertical: 12 }}>
+                <Text style={{ color: colors.primary, opacity: details.trim() ? 1 : 0.5 }}>Send report</Text>
+              </Ripple>
+            </> : <>
+              <Ripple onPress={share} style={{ paddingVertical: 12 }}><Text style={{ color: colors.primary }}>Share profile</Text></Ripple>
+              {!isOwn && <>
+                <Ripple onPress={() => setOptions('report')} style={{ paddingVertical: 12 }}><Text style={{ color: colors.textPrimary }}>Report profile</Text></Ripple>
+                <Ripple disabled={busy} onPress={() => Alert.alert('Block @' + targetUsername + '?', 'You can unblock this person in feed preferences.', [
+                  { text: 'Cancel', style: 'cancel' }, { text: 'Block', style: 'destructive', onPress: () => moderate(true) },
+                ])} style={{ paddingVertical: 12 }}><Text style={{ color: '#dc2626' }}>Block profile</Text></Ripple>
+              </>}
+            </>}
+            <Ripple onPress={() => setOptions(null)} style={{ paddingVertical: 12 }}><Text style={{ color: colors.textSecondary }}>Cancel</Text></Ripple>
+          </View>
+        </View>
+      </Modal>
       <FlatList
         key={`${activeTab}_${viewMode}`}
-        data={(activeTab === 'posts' ? posts : (activeTab === 'connections' ? connections : followingList)) as any}
-        numColumns={activeTab === 'posts' && viewMode === 'grid' ? 3 : 1}
+        data={(activeTab === 'posts' ? timeline : activeTab === 'gists' ? gists : activeTab === 'media' ? media : about) as any}
+        numColumns={grid ? 3 : 1}
         keyExtractor={itemKey}
         renderItem={renderItem}
         initialNumToRender={12}
@@ -491,10 +517,10 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
         updateCellsBatchingPeriod={50}
         removeClippedSubviews
         ListHeaderComponent={ListHeader}
-        columnWrapperStyle={activeTab === 'posts' && viewMode === 'grid' ? s.gridRow : undefined}
+        columnWrapperStyle={grid ? s.gridRow : undefined}
         contentContainerStyle={s.gridContent}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
-        ListFooterComponent={activeTab === 'posts' ? (
+        ListFooterComponent={activeTab === 'posts' || activeTab === 'media' ? (
           loadingMore ? (
             <View style={{ padding: 16, alignItems: 'center' }}>
               <ActivityIndicator color={colors.primary} />
@@ -502,7 +528,7 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
           ) : hasMorePosts ? (
             <Ripple
               onPress={loadMorePosts}
-              style={{ marginVertical: 20, alignSelf: 'center', paddingHorizontal: 28, paddingVertical: 10, borderRadius: 24, backgroundColor: isDark ? '#334155' : '#f3f4f6' }}
+              style={{ marginVertical: 20, alignSelf: 'center', paddingHorizontal: 28, paddingVertical: 10, borderRadius: 24, backgroundColor: isDark ? '#404040' : '#f3f4f6' }}
             >
               <Text style={{ fontSize: 13, fontWeight: '700', color: colors.textSecondary }}>Load more</Text>
             </Ripple>
@@ -520,14 +546,14 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
 
 const makeStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   safe: { flex: 1 },
-  skeletonCover: { height: 144, backgroundColor: isDark ? '#1e293b' : '#f3f4f6' },
+  skeletonCover: { height: 144, backgroundColor: isDark ? '#303030' : '#f3f4f6' },
   skeletonBody: { padding: 16 },
   skeletonAvatar: { width: 80, height: 80, borderRadius: 40 },
   skeletonBtn: { width: 96, height: 32, borderRadius: 16, marginBottom: 16 },
   coverWrap: { height: 144, position: 'relative', backgroundColor: '#e5e7eb' },
   coverImage: { width: '100%', height: '100%', resizeMode: 'cover' as const },
   coverFallback: { width: '100%', height: '100%', opacity: 0.3 },
-  backBtn: { position: 'absolute', top: 8, left: 12, width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.3)', alignItems: 'center', justifyContent: 'center' },
+  backBtn: { position: 'absolute', top: 8, left: 12, width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.4)', alignItems: 'center', justifyContent: 'center' },
   profileSection: { paddingHorizontal: 16, marginTop: -40 },
   avatarRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginBottom: 8 },
   avatar: { width: 80, height: 80, borderRadius: 40, borderWidth: 4, borderColor: isDark ? colors.card : '#fff', backgroundColor: colors.border },

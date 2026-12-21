@@ -1,8 +1,9 @@
 ﻿import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, StyleSheet, Modal,
+  View, StyleSheet, Modal,
   TextInput, ActivityIndicator, Image, ScrollView,
 } from 'react-native';
+import { Text } from './Text';
 import { Ripple } from './Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { useTheme } from '../context/ThemeContext';
@@ -93,7 +94,8 @@ export default function GiftCoinsModal({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Ripple style={s.overlay} activeOpacity={1} onPress={onClose}>
+      <View style={s.overlay}>
+        <Ripple style={StyleSheet.absoluteFill} accessibilityLabel="Dismiss" onPress={onClose} />
         <View style={[s.sheet, { backgroundColor: colors.card }]}>
           <View style={s.handle} />
           {/* Header */}
@@ -109,7 +111,7 @@ export default function GiftCoinsModal({
               {recipientAvatar ? (
                 <Image source={{ uri: recipientAvatar }} style={s.avatar} />
               ) : (
-                <View style={[s.avatarFallback, { backgroundColor: colors.primary }]}>
+                <View style={[s.avatarFallback, { backgroundColor: colors.brand }]}>
                   <Text style={s.avatarInitials}>{initials}</Text>
                 </View>
               )}
@@ -185,7 +187,7 @@ export default function GiftCoinsModal({
             </Ripple>
           </View>
         </View>
-      </Ripple>
+      </View>
     </Modal>
   );
 }
@@ -223,6 +225,6 @@ const makeStyles = (colors: any, isDark: boolean) => StyleSheet.create({
   actionBtn: { flex: 1, height: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   cancelBtn: { borderWidth: 1 },
   cancelText: { fontSize: 13, fontWeight: '700' },
-  sendBtn: { backgroundColor: colors.primary },
+  sendBtn: { backgroundColor: colors.brand },
   sendText: { fontSize: 13, fontWeight: '700', color: '#fff' },
 });

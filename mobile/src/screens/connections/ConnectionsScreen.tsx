@@ -1,82 +1,120 @@
 ﻿import React, { useState, useEffect } from 'react';
 import {
-  View, Text, FlatList, StyleSheet,
-  ActivityIndicator, Image, Alert,
+  View, FlatList, StyleSheet,
+  ActivityIndicator, Image,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
-import { getFollowersAPI, getFollowingAPI, followAPI, friendAPI, getFollowStatusAPI, getSuggestionsFeedAPI } from '../../api/users';
+import { followAPI, friendAPI, getFollowStatusAPI, getSuggestionsFeedAPI } from '../../api/users';
+import { apiGet, clearApiCache } from '../../api/client';
+import { getProfileAPI } from '../../api/auth';
 import { imageUrl } from '../../utils/cloudinary';
 
-const DEFAULT_PIC = 'https://api.dicebear.com/10.x/adventurer-neutral/png?seed=textmob&backgroundColor=18181b';
+function people(list: any) {
+  if (!Array.isArray(list)) return [];
+  const entries = list.map(u => typeof u === 'string' ? { username: u } : u).filter(u => u?.username);
+  return Array.from(new Map(entries.map(u => [u.username, u])).values());
+}
 
 export default function ConnectionsScreen({ route, navigation }: { route: any; navigation: any }) {
   const { colors, isDark } = useTheme();
   const { username } = useAuth();
   const targetUser = route?.params?.username || username;
 
-  const [activeTab, setActiveTab] = useState<'followers' | 'following' | 'discover'>('discover');
+  const [activeTab, setActiveTab] = useState<'followers' | 'following' | 'discover'>('followers');
   const [followers, setFollowers] = useState<any[]>([]);
   const [following, setFollowing] = useState<any[]>([]);
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => { loadConnections(); }, [targetUser]);
-
-  const loadConnections = async () => {
+  const [individual, setIndividual] = useState(false);
+  const [connected, setConnected] = useState<string[]>([]);
+  const [busy, setBusy] = useState('');
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setActiveTab(route.params?.tab === 'following' ? 'following' : route.params?.tab === 'discover' ? 'discover' : 'followers');
     setLoading(true);
-    const [fRes, folRes, sugRes] = await Promise.all([
-      getFollowersAPI(targetUser || ''),
-      getFollowingAPI(targetUser || ''),
-      username ? getSuggestionsFeedAPI(username) : Promise.resolve({ ok: false } as any),
-    ]);
-    if (fRes.ok && fRes.data) setFollowers(fRes.data);
-    if (folRes.ok && folRes.data) setFollowing(folRes.data);
-    if (sugRes.ok && sugRes.data) setSuggestions(Array.isArray(sugRes.data) ? sugRes.data : []);
-    setLoading(false);
-  };
-
-  const toggleFollow = async (user: string) => {
-    if (!username) { Alert.alert('Sign in', 'Log in to follow users'); return; }
-    try {
-      const statusRes = await getFollowStatusAPI(username, user);
-      if (!statusRes.ok) return;
-      const isOrg = statusRes.data?.profileType !== 'individual';
-      const isConnected = statusRes.data?.status === 'following' || statusRes.data?.status === 'friended';
-
-      if (isConnected) {
-        const api = isOrg ? followAPI : friendAPI;
-        await api(user, username, isOrg ? 'unfollow' : 'unfriend');
-        setFollowing(prev => prev.filter((f: any) => (typeof f === 'string' ? f : f.username) !== user));
-      } else {
-        const api = isOrg ? followAPI : friendAPI;
-        await api(user, username, isOrg ? 'follow' : 'friend');
-        setFollowing(prev => [...prev, { username: user }]);
-      }
-    } catch (err) {
-      console.error('toggleFollow error:', err);
+    setFailed(false);
+    async function load() {
+      const [profile, suggested, mine] = await Promise.all([
+        getProfileAPI(targetUser, username || undefined),
+        getSuggestionsFeedAPI(username || ''),
+        username && targetUser !== username ? getProfileAPI(username) : null,
+      ]);
+      if (!active) return;
+      const p = profile.data;
+      if (!p) { setFailed(true); setLoading(false); return; }
+      const personal = p.profile_type?.toLowerCase() === 'individual';
+      const audience = people(personal ? p.friends : p.followers);
+      const followed = people(p.following);
+      const discover = people(suggested.data);
+      const names = [...new Set([...audience, ...followed, ...discover].map(u => u.username))].slice(0, 100);
+      const result = names.length ? await apiGet<any[]>('/get-profiles?usernames=' + encodeURIComponent(names.join(','))) : null;
+      if (!active) return;
+      const profiles = new Map(people(result?.data).map(u => [u.username, u]));
+      const resolve = (u: any) => ({ ...u, ...profiles.get(u.username) });
+      setIndividual(personal);
+      setFollowers(audience.map(resolve));
+      setFollowing(followed.map(resolve));
+      setSuggestions(discover.map(resolve));
+      const viewer = mine ? mine.data : p;
+      setConnected([...people(viewer?.following), ...people(viewer?.friends)].map(u => u.username));
+      setLoading(false);
     }
-  };
+    load().catch(() => { if (active) { setLoading(false); setFailed(true); } });
+    return () => { active = false; };
+  }, [targetUser, username, retry, route.params?.tab]);
+
+  async function toggleFollow(person: any) {
+    if (!username || busy) return;
+    const name = person.username;
+    setBusy(name);
+    try {
+      const status = await getFollowStatusAPI(username, name);
+      if (!status.ok || !status.data) throw Error();
+      const friend = (status.data.profileType || person.profile_type) === 'individual';
+      const remove = ['following', 'friended'].includes(status.data.status);
+      const result = await (friend ? friendAPI : followAPI)(name, username, remove ? 'unfollow' : 'follow');
+      if (!result.ok) throw Error();
+      clearApiCache();
+      setConnected(prev => remove ? prev.filter(u => u !== name) : [...prev, name]);
+      if (targetUser === username) {
+        const update = (list: any[]) => remove ? list.filter(u => u.username !== name) : people([...list, person]);
+        if (friend && individual) setFollowers(update);
+        if (!friend) setFollowing(update);
+      }
+    } catch {
+      Alert.alert('Couldn’t update this connection', 'Try again in a moment.');
+    } finally { setBusy(''); }
+  }
 
   const renderUser = (user: any, showFollow = true) => {
-    const isFollowing = following.some((f: any) => f.username === user.username);
+    const isFollowing = connected.includes(user.username);
+    const friend = user.profile_type === 'individual';
     return (
-      <Ripple style={s.userRow} onPress={() => navigation.navigate('Profile', { username: user.username })}>
-        <Image source={{ uri: imageUrl(user.profile_pic, 128) || DEFAULT_PIC }} style={s.avatar} />
+      <Ripple accessibilityRole="link" style={s.userRow} onPress={() => navigation.navigate('Profile', { username: user.username })}>
+        {!!user.profile_pic ? <Image source={{ uri: imageUrl(user.profile_pic, 128) || user.profile_pic }} style={s.avatar} /> :
+          <View style={[s.avatar, { backgroundColor: colors.track, alignItems: 'center', justifyContent: 'center' }]}>
+            <Text style={{ color: colors.primary, fontWeight: '800' }}>{user.username[0].toUpperCase()}</Text>
+          </View>}
         <View style={{ flex: 1 }}>
-          <Text style={[s.userName, { color: colors.textPrimary }]}>{user.fullname || user.username}</Text>
+          <Text style={[s.userName, { color: colors.textPrimary }]}>{user.fullname || user.username} {String(user.verified) === 'true' && <Ionicons color={colors.primary} name="checkmark-circle" size={14} />}</Text>
           <Text style={[s.userHandle, { color: colors.textSecondary }]}>@{user.username}</Text>
         </View>
         {showFollow && username !== user.username && (
           <Ripple
-            style={[s.followBtn, { backgroundColor: isFollowing ? (isDark ? '#334155' : '#f3f4f6') : '#2B3EE8' }]}
-            onPress={() => toggleFollow(user.username!)}
+            style={[s.followBtn, { backgroundColor: isFollowing ? (isDark ? '#404040' : '#f3f4f6') : '#2B3EE8' }]}
+            disabled={!!busy} onPress={() => toggleFollow(user)}
           >
             <Text style={[s.followText, { color: isFollowing ? colors.textSecondary : '#fff' }]}>
-              {isFollowing ? 'Following' : 'Follow'}
+              {busy === user.username ? '…' : friend ? (isFollowing ? 'Friends' : 'Add Friend') : isFollowing ? 'Following' : 'Follow'}
             </Text>
           </Ripple>
         )}
@@ -86,7 +124,7 @@ export default function ConnectionsScreen({ route, navigation }: { route: any; n
 
   const s = makeStyles(colors, isDark);
   const tabs = [
-    { key: 'followers' as const, label: 'Followers', count: followers.length },
+    { key: 'followers' as const, label: individual ? 'Friends' : 'Followers', count: followers.length },
     { key: 'following' as const, label: 'Following', count: following.length },
     { key: 'discover' as const, label: 'Discover', count: suggestions.length },
   ];
@@ -105,7 +143,7 @@ export default function ConnectionsScreen({ route, navigation }: { route: any; n
       {/* Tabs matching web centered underline design */}
       <View style={[s.tabBar, { borderBottomColor: colors.border }]}>
         {tabs.map(t => (
-          <Ripple key={t.key} style={s.tab} onPress={() => setActiveTab(t.key)}>
+          <Ripple key={t.key} accessibilityLabel={t.label} accessibilityState={{ selected: activeTab === t.key }} style={s.tab} onPress={() => setActiveTab(t.key)}>
             <Text style={[s.tabText, { color: activeTab === t.key ? '#2B3EE8' : colors.textSecondary }]}>
               {t.label} <Text style={{ fontSize: 10, opacity: 0.6 }}>{t.count}</Text>
             </Text>
@@ -116,16 +154,20 @@ export default function ConnectionsScreen({ route, navigation }: { route: any; n
 
       {loading ? (
         <View style={s.loadingWrap}><ActivityIndicator size="large" color={colors.primary} /></View>
+      ) : failed ? (
+        <Ripple style={s.emptyState} onPress={() => setRetry(n => n + 1)}>
+          <Text style={{ color: colors.primary }}>Couldn’t load connections. Tap to retry.</Text>
+        </Ripple>
       ) : (
         <FlatList
           data={list}
           keyExtractor={(item, i) => item.username || String(i)}
-          renderItem={({ item }) => renderUser(item, activeTab !== 'following')}
+          renderItem={({ item }) => renderUser(item)}
           contentContainerStyle={s.listContent}
           ListEmptyComponent={
             <View style={s.emptyState}>
               <Ionicons name="people-outline" size={36} color={colors.textSecondary} />
-              <Text style={[s.emptyLabel, { color: colors.textSecondary }]}>No {activeTab} yet</Text>
+              <Text style={[s.emptyLabel, { color: colors.textSecondary }]}>{activeTab === 'discover' ? 'No suggestions yet' : activeTab === 'following' ? 'Not following anyone yet' : individual ? 'No friends yet' : 'No followers yet'}</Text>
             </View>
           }
         />

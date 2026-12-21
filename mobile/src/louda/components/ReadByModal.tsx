@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
-import { View, Text, Image, StyleSheet } from 'react-native';
+import { View, Image, StyleSheet } from 'react-native';
+import { Text } from '../../components/Text';
 import { useLoudaTheme, LoudaModal } from './primitives';
 import { DEFAULT_AVATAR } from '../constants';
 

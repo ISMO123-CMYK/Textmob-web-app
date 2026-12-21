@@ -1,7 +1,7 @@
 ﻿import React, { useEffect, useRef } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { LoudaStoreProvider, useLoudaStore } from './store';
 import { useLoudaTheme, ContextMenu } from './components/primitives';
 import { ChatListPane } from './components/ChatListPane';
@@ -34,7 +34,16 @@ function LoudaHome({ initialWithUsername }: { initialWithUsername?: string }) {
 
   const onExit = () => {
     if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('MainTabs');
   };
+
+  const route = useRoute<any>();
+  useEffect(() => {
+    if (route.params?.createStory && st.user?.id) {
+      st.setShowStatusCreator(true);
+      navigation.setParams({ createStory: undefined });
+    }
+  }, [route.params?.createStory, st.user?.id]);
 
   // Quoted-status tap (ChatThreadPane sets viewerStatusId) → resolve the
   // owner and open the viewer anchored on that exact status (mobile-only;
@@ -303,6 +312,7 @@ export default function LoudaHomeScreen({
   const navigation = useNavigation<any>();
   const onExit = () => {
     if (navigation.canGoBack()) navigation.goBack();
+    else navigation.navigate('MainTabs');
   };
   return (
     <LoudaStoreProvider onExit={onExit}>

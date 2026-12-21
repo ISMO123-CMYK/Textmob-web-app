@@ -1,5 +1,6 @@
 ﻿import React from 'react';
-import { View, Text, ScrollView } from 'react-native';
+import { View, ScrollView } from 'react-native';
+import { Text } from './Text';
 import { Ripple } from './Ripple';
 
 type Props = { children: React.ReactNode; onClose?: () => void };
@@ -28,7 +29,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
             <Text style={{ color: '#fff', fontWeight: '800', fontSize: 16, marginBottom: 8 }}>Something went wrong</Text>
             <Text style={{ color: '#9ca3af', fontSize: 12, textAlign: 'center', marginBottom: 16 }}>{this.state.error?.message || 'Unexpected error'}</Text>
             <View style={{ flexDirection: 'row', gap: 12 }}>
-              <Ripple onPress={this.reset} style={{ backgroundColor: '#2563eb', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 }}>
+              <Ripple onPress={this.reset} style={{ backgroundColor: '#2B3EE8', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 }}>
                 <Text style={{ color: '#fff', fontWeight: '700' }}>Try again</Text>
               </Ripple>
               <Ripple onPress={this.props.onClose || this.reset} style={{ backgroundColor: 'rgba(255,255,255,0.1)', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' }}>

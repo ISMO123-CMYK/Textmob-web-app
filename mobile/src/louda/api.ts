@@ -1,3 +1,4 @@
+import { appendMedia } from '../utils/media';
 // Louda REST API — exact endpoints used by web LoudaApp.jsx + bridge/connector.js.
 import { LOUDA_API_URL, LOUDA_PROD_URL } from './constants';
 import { API_BASE_URL as TEXMOB_API_URL } from '../api/client';
@@ -188,11 +189,11 @@ async function loudaUpload(path: string, form: FormData, timeoutMs: number) {
 
 export const uploadFile = async (file: { uri: string; name?: string; type?: string; kind?: string }): Promise<any> => {
   const form = new FormData();
-  form.append('file', {
+  await appendMedia(form, 'file', {
     uri: file.uri,
     name: file.name || 'upload.jpg',
     type: file.type || 'image/jpeg',
-  } as any);
+  });
   // Web sends an explicit `type` form field (image|video|file|voice) — LoudaApp.jsx:3389
   if (file.kind) form.append('type', file.kind);
   const res = await loudaUpload('/api/upload', form, 120000);

@@ -1,14 +1,17 @@
 ﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, FlatList, StyleSheet,
-  ActivityIndicator, RefreshControl, Image, Alert,
+  View, FlatList, StyleSheet,
+  ActivityIndicator, RefreshControl, Image,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
-import { useNavigation, useIsFocused } from '@react-navigation/native';
+import { clearApiCache } from '../../api/client';
+import { useNavigation, useIsFocused, useLinkTo } from '@react-navigation/native';
 import {
   getNotificationsAPI, markNotificationReadAPI, deleteNotificationAPI,
   deleteAllNotificationsAPI, AppNotification,
@@ -96,6 +99,7 @@ export default function ActivityScreen() {
   const { colors, isDark } = useTheme();
   const { username } = useAuth();
   const navigation = useNavigation<any>();
+  const linkTo = useLinkTo();
 
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [loading, setLoading] = useState(true);
@@ -142,7 +146,8 @@ export default function ActivityScreen() {
     if (!username) return;
     setNotifications(prev => prev.filter(n => n.id !== id));
     setOpenMenuId(null);
-    await deleteNotificationAPI(username, id).catch(() => fetchNotifications());
+    const result = await deleteNotificationAPI(username, id);
+    if (result.ok) clearApiCache(); else await fetchNotifications();
   };
 
   const handleClearAll = async () => {
@@ -150,33 +155,25 @@ export default function ActivityScreen() {
     setClearing(true);
     setNotifications([]);
     setShowConfirm(false);
-    await deleteAllNotificationsAPI(username).catch(() => fetchNotifications());
+    const result = await deleteAllNotificationsAPI(username);
+    if (result.ok) clearApiCache(); else await fetchNotifications();
     setClearing(false);
   };
 
   const markRead = (notif: AppNotification) => {
     if (!username || notif.read) return;
-    markNotificationReadAPI(username, notif.id).catch(() => {});
+    markNotificationReadAPI(username, notif.id).then(res => res.ok ? clearApiCache() : fetchNotifications());
     setNotifications(prev => prev.map(n => n.id === notif.id ? { ...n, read: true } : n));
   };
 
   const handleNavigate = (notif: AppNotification) => {
     if (!username || !notif.link) return;
     markRead(notif);
-    const path = notif.link;
-    if (path.startsWith('/post/')) navigation.navigate('PostDetail', { postId: path.replace('/post/', '') });
-    else if (path.startsWith('/@')) navigation.navigate('Profile', { username: path.replace('/@', '') });
-    else if (path.startsWith('/snaps')) navigation.navigate('Snaps');
-    else if (path.startsWith('/chats')) navigation.navigate('Chats');
-    else if (path.startsWith('/discussions/')) navigation.navigate('Discussions', { roomId: path.replace('/discussions/', '') });
-    else if (path.startsWith('/halloffame')) navigation.navigate('HallOfFame');
-    else if (path.startsWith('/wallet')) navigation.navigate('Wallet');
-    else if (path.startsWith('/accountscenter')) navigation.navigate('AccountsCenter');
-    else if (path.startsWith('/search')) navigation.navigate('Search');
-    else if (path.startsWith('/make-post')) {
-      const quoteId = path.split('=')[1];
-      navigation.navigate('CreatePost', quoteId ? { quotePostId: quoteId } : undefined);
-    }
+    // Use the same aliases and parameter parsing as incoming app links.
+    const path = notif.link.replace(/^https:\/\/textmob\.web\.app/, '').replace(/^\/search\b/, '/topsearch');
+    if (!path.startsWith('/')) return;
+    try { linkTo(path); }
+    catch { Alert.alert('This notification link is no longer available.'); }
   };
 
   // Open the post with the comment composer focused and (when the notification
@@ -207,7 +204,7 @@ export default function ActivityScreen() {
     const showsAvatar = ['follow', 'followers', 'friend', 'connection'].includes(kind);
 
     return (
-      <Ripple
+      <Ripple accessibilityRole="link"
         style={[s.notifRow, isUnread && s.notifUnread, { borderBottomColor: colors.border }]}
         onPress={() => handleNavigate(item)}
         onLongPress={() => setOpenMenuId(openMenuId === item.id ? null : item.id)}
@@ -336,7 +333,7 @@ export default function ActivityScreen() {
 
       {loading ? (
         <View style={{ padding: 8 }}>
-          {[0, 1, 2, 3].map(i => <View key={i} style={{ height: 60, marginVertical: 4, borderRadius: 12, backgroundColor: isDark ? '#1e293b' : '#f3f4f6' }} />)}
+          {[0, 1, 2, 3].map(i => <View key={i} style={{ height: 60, marginVertical: 4, borderRadius: 12, backgroundColor: isDark ? '#303030' : '#f3f4f6' }} />)}
         </View>
       ) : (
         <FlatList
@@ -351,7 +348,7 @@ export default function ActivityScreen() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} tintColor={colors.primary} />}
           ListEmptyComponent={
             <View style={s.emptyState}>
-              <View style={[s.emptyIconContainer, { backgroundColor: isDark ? '#1e293b' : '#f9fafb' }]}>
+              <View style={[s.emptyIconContainer, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]}>
                 <Ionicons name="notifications-off-outline" size={32} color={colors.textSecondary} />
               </View>
               <Text style={[s.emptyLabel, { color: colors.textSecondary }]}>

@@ -1,8 +1,9 @@
 ﻿import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  View, Text, StyleSheet,
+  View, StyleSheet,
   ScrollView, Dimensions, Image,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';

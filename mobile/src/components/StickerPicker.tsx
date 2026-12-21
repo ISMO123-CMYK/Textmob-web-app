@@ -1,5 +1,6 @@
 ﻿import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { View, Text, TextInput, FlatList, Image, ActivityIndicator, Modal, Pressable, StyleSheet, Platform, KeyboardAvoidingView } from 'react-native';
+import { View, TextInput, FlatList, Image, ActivityIndicator, Modal, Pressable, StyleSheet, Platform, KeyboardAvoidingView } from 'react-native';
+import { Text } from './Text';
 import { Ripple } from './Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { searchGiphStickers, StickerResult } from '../utils/stickerUtils';

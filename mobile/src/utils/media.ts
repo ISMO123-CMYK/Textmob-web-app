@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+
 // Multipart uploads need a real extension on the filename: the backends infer
 // the Cloudinary resource type from it, and React Native's pickers leave
 // `fileName` null on iOS (and often on Android), which produced names like
@@ -78,4 +80,16 @@ export function withExtension(
   if (/\.[a-z0-9]{1,5}$/i.test(base)) return base;
   const ext = extFor(mimeType, uri) || extFor(undefined, uri) || '.bin';
   return `${base}${ext}`;
+}
+
+/** RN's native bridge understands a URI descriptor. Browser FormData needs bytes. */
+export async function appendMedia(form: FormData, key: string, file: { uri: string; name: string; type: string }) {
+  const name = withExtension(file.name, file.type, file.uri);
+  if (Platform.OS === 'web') {
+    const response = await fetch(file.uri);
+    if (!response.ok) throw new Error('Failed to read selected media');
+    form.append(key, await response.blob(), name);
+  } else {
+    form.append(key, { ...file, name } as any);
+  }
 }

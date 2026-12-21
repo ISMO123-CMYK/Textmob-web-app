@@ -73,14 +73,6 @@ export async function migrateFriendsAPI(username: string) {
   return apiPost<{ ok: boolean }>('/api/migrate-friends', { username });
 }
 
-export async function getFollowersAPI(username: string) {
-  return apiGet<UserProfile[]>(`/followers?username=${encodeURIComponent(username)}`);
-}
-
-export async function getFollowingAPI(username: string) {
-  return apiGet<UserProfile[]>(`/following?username=${encodeURIComponent(username)}`);
-}
-
 export async function searchGeneralAPI(query: string, currentUsername?: string) {
   return apiGet<any[]>(`/general/search?query=${encodeURIComponent(query)}${currentUsername ? `&currentUsername=${encodeURIComponent(currentUsername)}` : ''}`);
 }

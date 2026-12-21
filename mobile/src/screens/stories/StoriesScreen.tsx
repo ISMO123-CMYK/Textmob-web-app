@@ -1,8 +1,11 @@
-﻿import React, { useState, useEffect } from 'react';
+import { appendMedia } from '../../utils/media';
+import React, { useState, useEffect } from 'react';
 import {
-  View, Text, FlatList, StyleSheet,
-  ActivityIndicator, Image, Modal, Alert,
+  View, FlatList, StyleSheet,
+  ActivityIndicator, Image, Modal,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -61,11 +64,11 @@ export default function StoriesScreen({ navigation }: { navigation: any }) {
       const formData = new FormData();
       formData.append('username', username || '');
       formData.append('caption', '');
-      formData.append('media', {
+      await appendMedia(formData, 'media', {
         uri: asset.uri,
         type: asset.mimeType || 'image/jpeg',
         name: withExtension(asset.fileName, asset.mimeType, asset.uri),
-      } as any);
+      });
 
       const res = await uploadFile('/create-spark', formData);
       if (!res.ok) throw new Error(res.error || 'Upload failed');
@@ -129,14 +132,15 @@ export default function StoriesScreen({ navigation }: { navigation: any }) {
       )}
 
       <Modal visible={showCreate} transparent animationType="slide">
-        <Ripple style={s.modalOverlay} activeOpacity={1} onPress={() => setShowCreate(false)}>
+        <View style={s.modalOverlay}>
+          <Ripple style={StyleSheet.absoluteFill} accessibilityLabel="Dismiss" onPress={() => setShowCreate(false)} />
           <View style={[s.modalContent, { backgroundColor: colors.card }]}>
             <Ripple style={s.createOption} onPress={pickMedia}>
               <Ionicons name="images" size={24} color={colors.textPrimary} />
               <Text style={[s.createOptionText, { color: colors.textPrimary }]}>Upload Photo/Video</Text>
             </Ripple>
           </View>
-        </Ripple>
+        </View>
       </Modal>
 
       <Modal visible={!!viewingStory} transparent animationType="fade">

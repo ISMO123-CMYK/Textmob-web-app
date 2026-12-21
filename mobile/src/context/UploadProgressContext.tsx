@@ -56,7 +56,7 @@ export function UploadProgressProvider({ children }: { children: React.ReactNode
         }}>
           <View style={{
             height: '100%', width: `${upload.progress}%`,
-            backgroundColor: '#2563eb',
+            backgroundColor: '#2B3EE8',
           }} />
         </View>
       ))}

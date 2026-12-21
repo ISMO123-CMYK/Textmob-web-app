@@ -1,12 +1,14 @@
 import 'react-native-gesture-handler';
 import React, { useEffect, useState } from 'react';
+import { Typography } from './src/components/Text';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer } from '@react-navigation/native';
-import { BackHandler, Alert } from 'react-native';
+import { BackHandler, Alert, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as SplashScreen from 'expo-splash-screen';
 import { useShareIntent } from 'expo-share-intent';
+import { AlertHost } from './src/components/Alerts';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { SocketProvider } from './src/context/SocketContext';
@@ -34,7 +36,7 @@ setLoudaAlertImpl(({ title, message } = {}) => {
 // everything else (unhandled async, timers, socket callbacks). In dev we keep
 // RN's default handler so the red box still appears while debugging.
 const errorUtils: any = (globalThis as any).ErrorUtils;
-if (errorUtils && typeof errorUtils.setGlobalHandler === 'function') {
+if (Platform.OS !== 'web' && errorUtils && typeof errorUtils.setGlobalHandler === 'function') {
   const previous = typeof errorUtils.getGlobalHandler === 'function' ? errorUtils.getGlobalHandler() : null;
   errorUtils.setGlobalHandler((error: any, isFatal?: boolean) => {
     console.error('[Textmob] Uncaught error', isFatal ? '(fatal)' : '', error);
@@ -93,7 +95,7 @@ function AppNavigator({ shareIntentState }: { shareIntentState: any }) {
     <ErrorBoundary>
       <NavigationContainer ref={navigationRef} linking={linking}>
         <StatusBar style={isDark ? 'light' : 'dark'} />
-        {isDisabled ? <DisabledScreen /> : user ? <RootNavigator /> : <AuthStack />}
+        {isDisabled ? <DisabledScreen /> : user ? <RootNavigator key={user.username} /> : <AuthStack />}
         {!isDisabled && hasShareIntent && (
           <ShareToTextmobScreen intent={shareIntent} onDone={resetShareIntent} />
         )}
@@ -109,7 +111,7 @@ export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <ThemeProvider>
+        <Typography><ThemeProvider>
           <AuthProvider>
             <SocketProvider>
               <UploadProgressProvider>
@@ -119,7 +121,8 @@ export default function App() {
               </UploadProgressProvider>
             </SocketProvider>
           </AuthProvider>
-        </ThemeProvider>
+          <AlertHost />
+        </ThemeProvider></Typography>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

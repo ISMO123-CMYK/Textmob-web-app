@@ -1,16 +1,18 @@
 ﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, FlatList, StyleSheet,
-  TextInput, Image, ActivityIndicator, Alert,
+  View, FlatList, StyleSheet,
+  TextInput, Image, ActivityIndicator,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
-import { searchUsersAPI, searchAPI, followAPI, friendAPI, UserProfile } from '../../api/users';
+import { searchSuggestAPI, followAPI, friendAPI, UserProfile } from '../../api/users';
 import { Post } from '../../api/posts';
-import { apiGet } from '../../api/client';
+import { apiGet, clearApiCache } from '../../api/client';
 import { storage, KEYS } from '../../utils/storage';
 import { useNavigation } from '@react-navigation/native';
 import PostCard from '../../components/PostCard';
@@ -41,7 +43,7 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
   );
 }
 
-export default function SearchScreen({ route }: { route?: { params?: { initialQuery?: string } } }) {
+export default function SearchScreen({ route }: { route?: { params?: { initialQuery?: string; q?: string; query?: string } } }) {
   const { colors, isDark } = useTheme();
   const { username } = useAuth();
   const navigation = useNavigation<any>();
@@ -93,10 +95,12 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
     storage.setStore(SUGGESTIONS_STORAGE_KEY, '[]');
   }, []);
 
+  const requestNumber = useRef(0);
   // Execute search
   const doSearch = useCallback(async (q: string) => {
     const trimmed = q.trim();
     if (!trimmed) return;
+    const request = ++requestNumber.current;
     saveHistory(trimmed);
     setSearched(true);
     setShowDropdown(false);
@@ -104,6 +108,7 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
     setActiveTab('people');
     try {
       const res = await apiGet(`/general/search?query=${encodeURIComponent(trimmed)}&currentUsername=${encodeURIComponent(username || '')}`);
+      if (request !== requestNumber.current) return;
       if (res.ok && res.data) {
         const data = Array.isArray(res.data) ? res.data : [];
         const users = data.filter((r: any) => r.type === 'user');
@@ -119,7 +124,7 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
   }, [username, saveHistory]);
 
   // Hashtag / mention taps deep-link here with an initial query
-  const initialQuery = route?.params?.initialQuery;
+  const initialQuery = route?.params?.initialQuery || route?.params?.q || route?.params?.query;
   useEffect(() => {
     if (!initialQuery) return;
     setQuery(initialQuery);
@@ -149,29 +154,34 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
 
   // Fetch suggestions (dropdown) on debounced query change
   useEffect(() => {
-    if (!debouncedQuery.trim()) {
+    let active = true;
+    if (searched || query !== debouncedQuery || !debouncedQuery.trim()) {
       setSuggestions([]);
       setShowDropdown(false);
       setLoadingSuggestions(false);
       return;
     }
     setLoadingSuggestions(true);
-    searchAPI(debouncedQuery, username || undefined).then(r => {
+    searchSuggestAPI(debouncedQuery, username || undefined).then(r => {
+      if (!active) return;
       if (r.ok && r.data) {
         const arr = Array.isArray(r.data) ? r.data : [];
         setSuggestions(arr);
         setShowDropdown(arr.length > 0);
       }
       setLoadingSuggestions(false);
-    }).catch(() => setLoadingSuggestions(false));
-  }, [debouncedQuery, username]);
+    }).catch(() => { if (active) setLoadingSuggestions(false); });
+    return () => { active = false; };
+  }, [debouncedQuery, username, query, searched]);
 
   const handleRelationChange = async (targetUsername: string, action: string, profileType?: string) => {
     if (!username) { Alert.alert('Sign in', 'Log in to follow users'); return; }
     try {
       const isOrg = (profileType || '').toLowerCase() === 'organisation';
       const endpoint = isOrg ? followAPI : friendAPI;
-      await endpoint(targetUsername, username, action);
+      const result = await endpoint(targetUsername, username, action);
+      if (!result.ok) { Alert.alert('Connection was not updated', result.error || 'Try again later.'); return; }
+      clearApiCache();
       setSearchResults(prev => prev.map(item => {
         if (item.type === 'user' && item.username === targetUsername) {
           let nextRelation = 'not_friended';
@@ -202,7 +212,7 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
     const iconName = isUser ? 'person-outline' : type === 'hashtag' ? 'pricetag-outline' : type === 'mention' ? 'at-outline' : 'search-outline';
     const iconColor = isUser ? '#2B3EE8' : type === 'hashtag' ? '#7c3aed' : type === 'mention' ? '#059669' : '#d97706';
     return (
-      <Ripple
+      <Ripple accessibilityRole="link"
         style={[s.suggestRow, index === selectedIndex && { backgroundColor: isDark ? 'rgba(59,130,246,0.15)' : '#eff6ff' }]}
         onPress={() => {
           if (isUser) {
@@ -247,7 +257,7 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
     const buttonText = isOrg ? (isConnected ? 'Following' : 'Follow') : (isConnected ? 'Friends' : 'Add Friend');
     const actionName = isOrg ? (isConnected ? 'unfollow' : 'follow') : (isConnected ? 'unfriend' : 'friend');
     return (
-      <Ripple style={s.userRow} onPress={() => navigation.navigate('Profile', { username: item.username })}>
+      <Ripple accessibilityRole="link" style={s.userRow} onPress={() => navigation.navigate('Profile', { username: item.username })}>
         <Image source={{ uri: imageUrl(item.profile_pic, 128) || DEFAULT_PIC }} style={s.userAvatar} />
         <View style={{ flex: 1 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -265,7 +275,7 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
         </View>
         {!isOwn && (
           <Ripple
-            style={[s.followBtn, { backgroundColor: isConnected ? (isDark ? '#334155' : '#e5e7eb') : '#2B3EE8' }]}
+            style={[s.followBtn, { backgroundColor: isConnected ? (isDark ? '#404040' : '#e5e7eb') : '#2B3EE8' }]}
             onPress={() => handleRelationChange(item.username, actionName, item.profile_type)}
           >
             <Text style={[s.followText, { color: isConnected ? colors.textSecondary : '#fff' }]}>
@@ -278,7 +288,7 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
   };
 
   const renderDiscussion = ({ item }: { item: any }) => (
-    <Ripple style={s.userRow} onPress={() => navigation.navigate('Discussions', { roomId: item.id })}>
+    <Ripple accessibilityRole="link" style={s.userRow} onPress={() => navigation.navigate('Discussions', { roomId: item.id })}>
       <View style={s.discussionHash}>
         <Text style={s.discussionHashText}>#</Text>
       </View>
@@ -316,15 +326,15 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
 
       {/* Search bar wrapper matching web design */}
       <View style={s.searchContainer}>
-        <View style={[s.searchBar, { backgroundColor: isDark ? '#1e293b' : '#f3f4f6', borderColor: colors.border }]}>
+        <View style={[s.searchBar, { backgroundColor: isDark ? '#303030' : '#f3f4f6', borderColor: colors.border }]}>
           <Ionicons name="search" size={18} color={colors.textSecondary} />
           <TextInput
             ref={inputRef}
             style={[s.searchInput, { color: colors.textPrimary }]}
-            placeholder="Search people, topics, hashtags..."
+            placeholder="Search people, posts, topics…"
             placeholderTextColor={colors.textSecondary}
             value={query}
-            onChangeText={setQuery}
+            onChangeText={value => { requestNumber.current++; setLoadingResults(false); setSearched(false); setQuery(value); }}
             onFocus={() => setFocused(true)}
             onBlur={() => setTimeout(() => setFocused(false), 200)}
             onSubmitEditing={() => doSearch(query)}
@@ -334,7 +344,7 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
             onKeyPress={({ nativeEvent }) => handleKeyDown(nativeEvent.key)}
           />
           {query.length > 0 && (
-            <Ripple onPress={() => { setQuery(''); setSearchResults([]); setPostsResults([]); setDiscussionsResults([]); setSearched(false); setShowDropdown(false); }}>
+            <Ripple onPress={() => { requestNumber.current++; setLoadingResults(false); setQuery(''); setSearchResults([]); setPostsResults([]); setDiscussionsResults([]); setSearched(false); setShowDropdown(false); }}>
               <Ionicons name="close" size={18} color={colors.textSecondary} />
             </Ripple>
           )}
@@ -348,8 +358,8 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
             <View style={{ padding: 12, gap: 8 }}>
               {[1, 2, 3].map(i => (
                 <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: isDark ? '#334155' : '#e5e7eb' }} />
-                  <View style={{ flex: 1, height: 12, borderRadius: 6, backgroundColor: isDark ? '#334155' : '#e5e7eb' }} />
+                  <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: isDark ? '#404040' : '#e5e7eb' }} />
+                  <View style={{ flex: 1, height: 12, borderRadius: 6, backgroundColor: isDark ? '#404040' : '#e5e7eb' }} />
                 </View>
               ))}
             </View>
@@ -451,7 +461,7 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
           </View>
           <View style={s.historyPills}>
             {history.map((h, i) => (
-              <View key={i} style={[s.pillRow, { backgroundColor: isDark ? '#1e293b' : '#f3f4f6' }]}>
+              <View key={i} style={[s.pillRow, { backgroundColor: isDark ? '#303030' : '#f3f4f6' }]}>
                 <Ripple style={s.pillTouch} onPress={() => { setQuery(h); doSearch(h); }}>
                   <Text style={[s.pillText, { color: colors.textPrimary }]} numberOfLines={1}>{h}</Text>
                   <Ionicons name="arrow-forward" size={12} color={colors.textSecondary} />

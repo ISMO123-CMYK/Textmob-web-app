@@ -1,9 +1,11 @@
 ﻿import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
-  View, Text, FlatList, StyleSheet,
-  ActivityIndicator, TextInput, Image, Alert,
+  View, FlatList, StyleSheet,
+  ActivityIndicator, TextInput, Image,
   KeyboardAvoidingView, Platform,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
@@ -23,9 +25,18 @@ import StickerPicker from '../../components/StickerPicker';
 import { makeStickerText, parseStickerText, withSticker } from '../../utils/stickerUtils';
 import { timeAgo } from '../../utils/format';
 import { imageUrl } from '../../utils/cloudinary';
-import { apiGet } from '../../api/client';
+import { apiGet, clearApiCache } from '../../api/client';
 
 const DEFAULT_PIC = 'https://api.dicebear.com/10.x/adventurer-neutral/png?seed=textmob&backgroundColor=18181b';
+
+function flattenComments(comments: any[], parentId?: string): Comment[] {
+  if (!Array.isArray(comments)) return [];
+  return comments.flatMap(c => {
+    const id = String(c.id);
+    return [{ ...c, id, created_at: c.created_at || c.timestamp, parentId: parentId || c.parentId, replies: undefined },
+      ...flattenComments(c.replies, id)];
+  });
+}
 
 function CommentRow({ item, colors, borderColor, onPress, onReply, onDelete, replyToId, setReplyToId, replyText, setReplyText, handleSubmitReply, username, postUsername }: {
   item: Comment; colors: any; borderColor: string; onPress: (u: string) => void;
@@ -39,7 +50,7 @@ function CommentRow({ item, colors, borderColor, onPress, onReply, onDelete, rep
   const isReplying = replyToId === item.id;
   return (
     <View>
-      <Ripple style={[styles.commentRow, { borderBottomColor: borderColor }]} onPress={() => onPress(item.username)}>
+      <Ripple accessibilityRole="link" style={[styles.commentRow, { borderBottomColor: borderColor }]} onPress={() => onPress(item.username)}>
         <Image source={{ uri: imageUrl(profile?.profile_pic, 128) || DEFAULT_PIC }} style={[styles.commentAvatar, { backgroundColor: colors.border }]} />
         <View style={{ flex: 1 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -88,11 +99,20 @@ export default function PostDetailScreen({ route, navigation }: { route: any; na
   const { username } = useAuth();
   const { socket, on, off } = useSocket();
   const insets = useSafeAreaInsets();
-  const { postId } = route.params || {};
+  const postId = route.params?.postId || route.params?.id;
 
   const [post, setPost] = useState<Post | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [following, setFollowing] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const submitting = useRef(false);
+  useEffect(() => {
+    let alive = true;
+    if (username) apiGet<string[]>('/get-user-following?username=' + encodeURIComponent(username))
+      .then(res => { if (alive && Array.isArray(res.data)) setFollowing(res.data); });
+    return () => { alive = false; };
+  }, [username]);
   const [comments, setComments] = useState<Comment[]>([]);
   const [commentText, setCommentText] = useState('');
   const [showStickerPicker, setShowStickerPicker] = useState(false);
@@ -121,22 +141,13 @@ export default function PostDetailScreen({ route, navigation }: { route: any; na
   }, [route.params?.focusReply]);
 
   useEffect(() => {
-    if (!postId) return;
+    if (!postId) { setLoading(false); return; }
     setLoading(true);
     setError('');
     getPostAPI(postId).then(r => {
       if (r.ok && r.data) {
         const p = r.data;
         setPost(p);
-        function flattenComments(comments: any[], parentId: string | null = null): any[] {
-          if (!comments) return [];
-          const result = [];
-          for (const c of comments) {
-            result.push({ ...c, parentId: parentId || c.parentId || null, replies: undefined });
-            if (c.replies) result.push(...flattenComments(c.replies, c.id));
-          }
-          return result;
-        }
         setComments(flattenComments(p.comments || []));
         if (p.type?.startsWith('group-post-')) {
           const groupId = p.type.replace('group-post-', '');
@@ -190,35 +201,45 @@ export default function PostDetailScreen({ route, navigation }: { route: any; na
     inputRef.current?.focus();
   }, [commentText]);
 
-  const handleComment = useCallback(async (parentId?: string) => {
-    const payload = withSticker(commentText, stickerUrl);
-    if (!username || !payload || !post) return;
-    const newC: Comment = { id: Date.now().toString(), username, text: payload, created_at: new Date().toISOString(), parentId };
-    setComments(prev => [...prev, newC]);
-    setCommentText('');
-    setStickerUrl(null);
-    setShowMentions(false);
-    setReplyToId(null);
-    setReplyToName(null);
-    setCommentModalOpen(false);
-    await addCommentAPI(postId, username, payload, parentId).catch(() => {});
-  }, [username, commentText, stickerUrl, post, postId]);
+  // The API only acknowledges writes. Reload its generated IDs so replies
+  // and deletes target the persisted comment, including nested replies.
+  const syncComments = useCallback(async () => {
+    clearApiCache();
+    const fresh = await getPostAPI(postId);
+    if (fresh.ok && fresh.data) {
+      setPost(fresh.data);
+      setComments(flattenComments(fresh.data.comments || []));
+    }
+  }, [postId]);
 
+  const submitComment = useCallback(async (payload: string, parentId?: string) => {
+    if (!username || !payload || !post || submitting.current) return;
+    submitting.current = true;
+    try {
+      const res = await addCommentAPI(postId, username, payload, parentId);
+      if (!res.ok) { Alert.alert('Couldn’t send your reply', res.error || 'Please try again.'); return; }
+      if (parentId) setExpanded(prev => ({ ...prev, [parentId]: true }));
+      setReplyToId(null);
+      setReplyToName(null);
+      setCommentModalOpen(false);
+      setShowMentions(false);
+      setStickerUrl(null);
+      setReplyText(prev => prev.trim() === payload ? '' : prev);
+      setCommentText(prev => withSticker(prev, stickerUrl) === payload ? '' : prev);
+      await syncComments();
+    } finally { submitting.current = false; }
+  }, [username, post, postId, stickerUrl, syncComments]);
+
+  const handleComment = useCallback((parentId?: string) =>
+    submitComment(withSticker(commentText, stickerUrl), parentId), [submitComment, commentText, stickerUrl]);
+  const handleReplySubmit = useCallback((parentId: string) =>
+    submitComment(replyText.trim(), parentId), [submitComment, replyText]);
   const handleDeleteComment = useCallback(async (commentId: string) => {
     if (!username || !post) return;
-    setComments(prev => prev.filter(c => c.id !== commentId && c.parentId !== commentId));
-    await deleteCommentAPI(postId, commentId, username).catch(() => {});
-  }, [username, post, postId]);
-
-  const handleReplySubmit = useCallback((parentId: string) => {
-    if (!username || !replyText.trim() || !post) return;
-    const newC: Comment = { id: Date.now().toString(), username, text: replyText.trim(), created_at: new Date().toISOString(), parentId };
-    setComments(prev => [...prev, newC]);
-    setReplyText('');
-    setReplyToId(null);
-    setReplyToName(null);
-    addCommentAPI(postId, username, replyText.trim(), parentId).catch(() => {});
-  }, [username, replyText, post, postId]);
+    const result = await deleteCommentAPI(postId, commentId, username);
+    if (result.ok) await syncComments();
+    else Alert.alert('Couldn’t delete comment', result.error);
+  }, [username, post, postId, syncComments]);
 
   // PostCard fires likePostAPI itself — calling it here too sent /like-post
   // twice per tap and the toggle endpoint undid the first request.
@@ -259,14 +280,7 @@ export default function PostDetailScreen({ route, navigation }: { route: any; na
     navigation.navigate('Profile', { username: u });
   }, [navigation]);
 
-  // PostCard's comment modal posts through `addCommentAPI` itself; this only
-  // mirrors the new comment into this screen's list. Without it, comments made
-  // from the modal never showed up until the screen was reopened.
-  const handleModalComment = useCallback((_postId: string | number, payload: string) => {
-    if (!username) return;
-    const newC: Comment = { id: Date.now().toString(), username, text: payload, created_at: new Date().toISOString() };
-    setComments(prev => [...prev, newC]);
-  }, [username]);
+  const handleModalComment = useCallback(() => { void syncComments(); }, [syncComments]);
 
   const renderHeader = useCallback(() => (
     <PostCard
@@ -284,58 +298,51 @@ export default function PostDetailScreen({ route, navigation }: { route: any; na
     />
   ), [post, reactionCounts, handleReact, handlePollVote, handleLike, commentModalOpen, handleModalComment]);
 
-  const topLevelComments = useMemo(() => comments.filter(c => !c.parentId), [comments]);
-
-  const getReplies = useCallback((parentId: string) => comments.filter(c => c.parentId === parentId), [comments]);
+  const visibleComments = useMemo(() => {
+    const replies = new Map<string, Comment[]>();
+    const ids = new Set(comments.map(c => c.id));
+    for (const c of comments) {
+      const key = c.parentId && ids.has(c.parentId) ? c.parentId : '';
+      if (!replies.has(key)) replies.set(key, []);
+      replies.get(key)!.push(c);
+    }
+    const rows: { item: Comment; depth: number; count: number; open: boolean }[] = [];
+    const seen = new Set<string>();
+    const add = (id: string, depth: number) => {
+      for (const item of replies.get(id) || []) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        const children = replies.get(item.id) || [];
+        const open = expanded[item.id] ?? children.some(r => following.includes(r.username) || r.id === replyToId);
+        rows.push({ item, depth, count: children.length, open });
+        if (open) add(item.id, depth + 1);
+      }
+    };
+    add('', 0);
+    return rows;
+  }, [comments, expanded, following, replyToId]);
 
   const handleReplyPress = useCallback((id: string, name: string) => {
     setReplyToId(id);
     setReplyToName(name);
   }, []);
 
-  const renderComment = useCallback(({ item }: { item: Comment }) => {
-    const replies = getReplies(item.id);
-    return (
-      <View>
-        <MemoCommentRow
-          item={item}
-          colors={colors}
-          borderColor={colors.border}
-          onPress={navigateToProfile}
-          onReply={handleReplyPress}
-          onDelete={handleDeleteComment}
-          replyToId={replyToId}
-          setReplyToId={setReplyToId}
-          replyText={replyText}
-          setReplyText={setReplyText}
-          handleSubmitReply={handleReplySubmit}
-          username={username}
-          postUsername={post?.username}
-        />
-        {replies.map(reply => (
-          <View key={reply.id} style={{ paddingLeft: 40 }}>
-            <MemoCommentRow
-              item={reply}
-              colors={colors}
-              borderColor={colors.border}
-              onPress={navigateToProfile}
-              onReply={handleReplyPress}
-              onDelete={handleDeleteComment}
-              replyToId={replyToId}
-              setReplyToId={setReplyToId}
-              replyText={replyText}
-              setReplyText={setReplyText}
-              handleSubmitReply={handleReplySubmit}
-              username={username}
-              postUsername={post?.username}
-            />
-          </View>
-        ))}
-      </View>
-    );
-  }, [colors, navigateToProfile, handleDeleteComment, handleReplyPress, replyToId, replyText, handleReplySubmit, username, post?.username, getReplies]);
+  const renderComment = ({ item: row }: { item: typeof visibleComments[number] }) => (
+    <View style={{ paddingLeft: Math.min(3, row.depth) * 22 }}>
+      <MemoCommentRow item={row.item} colors={colors} borderColor={colors.border} onPress={navigateToProfile}
+        onReply={handleReplyPress} onDelete={handleDeleteComment} replyToId={replyToId}
+        setReplyToId={setReplyToId} replyText={replyText} setReplyText={setReplyText}
+        handleSubmitReply={handleReplySubmit} username={username} postUsername={post?.username} />
+      {row.count > 0 && <Ripple style={{ paddingLeft: 54, paddingVertical: 10 }}
+        onPress={() => setExpanded(p => ({ ...p, [row.item.id]: !row.open }))}>
+        <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 12 }}>
+          {row.open ? 'Hide replies' : row.count === 1 ? 'View 1 reply' : 'View ' + row.count + ' replies'}
+        </Text>
+      </Ripple>}
+    </View>
+  );
 
-  const keyExtractor = useCallback((item: Comment, idx: number) => item.id || String(idx), []);
+  const keyExtractor = useCallback((row: typeof visibleComments[number]) => row.item.id, []);
 
   const isEmpty = useCallback(() => (
     <Text style={[styles.noComments, { color: colors.textSecondary }]}>No comments yet. Be the first!</Text>
@@ -419,7 +426,7 @@ export default function PostDetailScreen({ route, navigation }: { route: any; na
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <FlatList
-          data={topLevelComments}
+          data={visibleComments}
           keyExtractor={keyExtractor}
           ListHeaderComponent={renderHeader}
           renderItem={renderComment}
@@ -452,7 +459,7 @@ export default function PostDetailScreen({ route, navigation }: { route: any; na
               </Ripple>
               <TextInput
                 ref={inputRef}
-                style={[styles.input, { backgroundColor: isDark ? '#1e293b' : '#f3f4f6', color: colors.textPrimary, flex: 1 }]}
+                style={[styles.input, { backgroundColor: isDark ? '#303030' : '#f3f4f6', color: colors.textPrimary, flex: 1 }]}
                 placeholder="Write a reply..."
                 placeholderTextColor={colors.textSecondary}
                 value={commentText}
@@ -486,13 +493,13 @@ export default function PostDetailScreen({ route, navigation }: { route: any; na
             )}
           </View>
           ) : (
-          <Ripple style={[styles.fakeInput, { backgroundColor: isDark ? '#1e293b' : '#f3f4f6' }]} onPress={() => setCommentModalOpen(true)}>
+          <Ripple style={[styles.fakeInput, { backgroundColor: isDark ? '#303030' : '#f3f4f6' }]} onPress={() => setCommentModalOpen(true)}>
             <Ionicons name="chatbubble-ellipses-outline" size={18} color={colors.textSecondary} />
             <Text style={{ color: colors.textSecondary, fontSize: 14 }}>Write a comment...</Text>
           </Ripple>
           )
         ) : (
-          <Ripple style={[styles.guestInput, { backgroundColor: isDark ? '#1e293b' : '#f3f4f6' }]} onPress={() => Alert.alert('Sign in', 'Log in to comment')}>
+          <Ripple style={[styles.guestInput, { backgroundColor: isDark ? '#303030' : '#f3f4f6' }]} onPress={() => Alert.alert('Sign in', 'Log in to comment')}>
             <Text style={{ color: colors.textSecondary, fontSize: 13 }}><Text style={{ fontWeight: '700', color: colors.primary }}>Log in</Text> to leave a comment</Text>
           </Ripple>
         )}

@@ -1,21 +1,22 @@
 ﻿import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
-  Text,
+
   ScrollView,
   Image,
   StyleSheet,
   useWindowDimensions,
   Modal,
-  Alert,
   Share,
   LayoutChangeEvent,
   Animated,
-  PanResponder,
+  PanResponder, Platform,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as MediaLibrary from 'expo-media-library';
+
 import { useLoudaTheme } from './primitives';
 import { Icons } from '../icons';
 import { AudioPlayer } from './AudioPlayer';
@@ -125,6 +126,15 @@ export const MediaViewer = memo(function MediaViewer({
 
   const handleSave = async () => {
     try {
+      if (Platform.OS === 'web') {
+        const link = document.createElement('a');
+        link.href = current.url;
+        link.download = 'textmob-media';
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.click();
+        return;
+      }
       if (current.type === 'audio' || current.type === 'voice' || current.type === 'file' || current.type === 'document') {
         const dl = await FileSystem.downloadAsync(
           current.url,
@@ -133,12 +143,25 @@ export const MediaViewer = memo(function MediaViewer({
         Alert.alert('Saved', `Saved to ${dl.uri}`);
         return;
       }
-      const perm = await MediaLibrary.requestPermissionsAsync();
+      const MediaLibrary: typeof import('expo-media-library') = require('expo-media-library');
+      const perm = await MediaLibrary.requestPermissionsAsync(true);
       if (!perm.granted) {
         Alert.alert('Error', 'Permission to save media was denied.');
         return;
       }
-      await MediaLibrary.saveToLibraryAsync(current.url);
+      const extension = current.url.split('?')[0].match(/\.(jpg|jpeg|png|gif|webp|mov|mp4)$/i)?.[1]
+        || (current.type === 'video' ? 'mp4' : 'jpg');
+      const local = current.url.startsWith('file://');
+      const uri = local ? current.url : FileSystem.cacheDirectory + 'textmob_' + Date.now() + '.' + extension;
+      try {
+        if (!local) {
+          const result = await FileSystem.downloadAsync(current.url, uri);
+          if (result.status !== 200) throw new Error('Download failed');
+        }
+        await MediaLibrary.Asset.create(uri);
+      } finally {
+        if (!local) await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+      }
       Alert.alert('Saved', 'Media saved to your gallery.');
     } catch (e) {
       Alert.alert('Error', 'Failed to save media.');

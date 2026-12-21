@@ -1,7 +1,9 @@
 ﻿import React, { useState, useEffect } from 'react';
 import {
-  View, Text, StyleSheet,
+  View, StyleSheet,
 } from 'react-native';
+import { Alert } from './Alerts';
+import { Text } from './Text';
 import { Ripple } from './Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { useIsFocused } from '@react-navigation/native';
@@ -56,7 +58,8 @@ export default function SaveCredentialsBanner({ onDismiss }: SaveCredentialsBann
     } else {
       current[idx] = { ...current[idx], ...pending };
     }
-    await storage.setStore(KEYS.SAVED_ACCOUNTS, JSON.stringify(current));
+    try { await storage.setStore(KEYS.SAVED_ACCOUNTS, JSON.stringify(current)); }
+    catch { Alert.alert('Couldn’t save login', 'Please try again.'); return; }
     await storage.removeStore(KEYS.PENDING_CREDENTIALS);
     await storage.setStore(KEYS.CREDENTIALS_BANNER_DISMISSED, 'true');
     setPending(null);

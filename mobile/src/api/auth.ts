@@ -10,6 +10,7 @@ export interface User {
   biography?: string;
   followers?: string[];
   following?: string[];
+  friends?: string[];
   notification_prefs?: any;
   profile_type?: string;
   mobcoins?: number;
@@ -61,8 +62,8 @@ export async function resetPasswordAPI(identifier: string, code: string, newPass
   return apiPost<{ message: string }>('/reset-password', { identifier, code, newPassword });
 }
 
-export async function getProfileAPI(username: string) {
-  return apiGet<User>(`/profile/${encodeURIComponent(username)}`);
+export async function getProfileAPI(username: string, viewer?: string) {
+  return apiGet<User>(`/profile/${encodeURIComponent(username)}${viewer ? '?viewer=' + encodeURIComponent(viewer) : ''}`);
 }
 
 export async function updateProfileAPI(username: string, formData: FormData) {

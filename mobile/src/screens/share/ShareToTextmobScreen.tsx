@@ -1,8 +1,9 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
 import {
-  View, Text, StyleSheet, Image, ScrollView,
+  View, StyleSheet, Image, ScrollView,
   Platform,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
@@ -228,7 +229,7 @@ export default function ShareToTextmobScreen({ intent, onDone }: { intent: Share
 
         <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
           {!username && (
-            <View style={[styles.loginPrompt, { backgroundColor: isDark ? '#1e293b' : '#EEF1FE' }]}>
+            <View style={[styles.loginPrompt, { backgroundColor: isDark ? '#303030' : '#EEF1FE' }]}>
               <Ionicons name="log-in-outline" size={18} color="#2B3EE8" />
               <Text style={[styles.loginPromptText, { color: colors.textSecondary }]} numberOfLines={2}>
                 Log in to post this to your feed.
@@ -262,7 +263,7 @@ export default function ShareToTextmobScreen({ intent, onDone }: { intent: Share
                 )}
                 {videos.map((v, i) => (
                   <View key={`v${i}`} style={styles.fileRow}>
-                    <View style={[styles.fileIcon, { backgroundColor: '#1e293b' }]}>
+                    <View style={[styles.fileIcon, { backgroundColor: '#303030' }]}>
                       <Ionicons name="videocam" size={16} color="#fff" />
                     </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
@@ -284,7 +285,7 @@ export default function ShareToTextmobScreen({ intent, onDone }: { intent: Share
                 ))}
                 {hasOtherFiles && (
                   <View style={[styles.fileRow, { marginTop: 8 }]}>
-                    <View style={[styles.fileIcon, { backgroundColor: isDark ? '#334155' : '#e2e8f0' }]}>
+                    <View style={[styles.fileIcon, { backgroundColor: isDark ? '#404040' : '#e2e8f0' }]}>
                       <Ionicons name="alert-circle-outline" size={16} color={colors.textSecondary} />
                     </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
@@ -401,7 +402,7 @@ const styles = StyleSheet.create({
   previewText: { fontSize: 14, lineHeight: 20 },
   divider: { height: StyleSheet.hairlineWidth, marginVertical: 2 },
   thumbRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  thumb: { width: 72, height: 72, borderRadius: 10, backgroundColor: '#1e293b' },
+  thumb: { width: 72, height: 72, borderRadius: 10, backgroundColor: '#303030' },
   fileRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   fileIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   fileName: { fontSize: 13, fontWeight: '600' },

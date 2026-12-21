@@ -1,5 +1,6 @@
 ﻿import React, { useRef, useState } from 'react';
-import { View, Text, StyleSheet, PanResponder, useWindowDimensions } from 'react-native';
+import { View, StyleSheet, PanResponder, useWindowDimensions } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLoudaTheme } from './primitives';

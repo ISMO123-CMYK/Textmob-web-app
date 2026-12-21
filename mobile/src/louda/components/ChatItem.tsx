@@ -1,5 +1,6 @@
 ﻿import React, { memo, useState } from 'react';
-import { View, Text, Image, StyleSheet } from 'react-native';
+import { View, Image, StyleSheet } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useLoudaTheme, StatusRing } from './primitives';
 import { Icons } from '../icons';
@@ -79,6 +80,8 @@ export const ChatItem = memo(function ChatItem({
   return (
     <Ripple
       activeOpacity={0.7}
+      accessibilityRole="link"
+      accessibilityLabel={chat.name}
       onPress={handlePress}
       onLongPress={() => onSelect?.(chat.id, true)}
       style={[s.row, { backgroundColor: bg, borderLeftColor: border }]}
@@ -113,11 +116,13 @@ export const ChatItem = memo(function ChatItem({
         style={s.avatarWrap}
       >
         <StatusRing statuses={userStatuses} currentUserId={currentUserId} size={56} />
-        <Image
-          source={{ uri: avatarUri }}
-          style={s.avatar}
-          onError={() => setAvatarUri(DEFAULT_AVATAR)}
-        />
+        {avatarUri !== DEFAULT_AVATAR ? (
+          <Image source={{ uri: avatarUri }} style={s.avatar} onError={() => setAvatarUri(DEFAULT_AVATAR)} />
+        ) : (
+          <View style={[s.avatar, { backgroundColor: p.accentSoft, alignItems: 'center', justifyContent: 'center' }]}>
+            <Text style={{ color: p.accent, fontSize: 20, fontWeight: '800' }}>{chat.name?.[0]?.toUpperCase()}</Text>
+          </View>
+        )}
         {showOnline && (
           <View
             style={[s.onlineDot, { backgroundColor: p.accent, borderColor: p.card }]}

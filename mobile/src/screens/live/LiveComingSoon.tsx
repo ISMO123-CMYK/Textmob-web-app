@@ -1,5 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
+import { Text } from '../../components/Text';
+import { Ripple } from '../../components/Ripple';
+import { useNavigation } from '@react-navigation/native';
 import { useTheme } from '../../context/ThemeContext';
 import { LIVE_SOON_BADGE, LIVE_SOON_TITLE, LIVE_SOON_BODY } from '../../config/live';
 
@@ -9,6 +12,7 @@ import { LIVE_SOON_BADGE, LIVE_SOON_TITLE, LIVE_SOON_BODY } from '../../config/l
  * intact — they're only gated by LIVE_STREAMING_ENABLED.
  */
 export default function LiveComingSoon() {
+  const navigation = useNavigation();
   const { colors, isDark } = useTheme();
   return (
     <View style={[s.wrap, { backgroundColor: colors.background }]}>
@@ -19,6 +23,9 @@ export default function LiveComingSoon() {
         <Text style={[s.title, { color: colors.textPrimary }]}>{LIVE_SOON_TITLE}</Text>
         <Text style={[s.body, { color: colors.textSecondary }]}>{LIVE_SOON_BODY}</Text>
         <Text style={[s.badge, { color: isDark ? '#64748b' : '#94a3b8' }]}>{LIVE_SOON_BADGE}</Text>
+        <Ripple onPress={() => navigation.goBack()} style={{ padding: 16 }}>
+          <Text style={{ fontWeight: '700', color: colors.primary }}>Go back</Text>
+        </Ripple>
       </View>
     </View>
   );

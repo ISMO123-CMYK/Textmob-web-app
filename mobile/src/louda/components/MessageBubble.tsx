@@ -1,12 +1,12 @@
 ﻿import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
-  Text,
   Image,
   StyleSheet,
   Animated,
   PanResponder,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useLoudaTheme } from './primitives';
 import { Icons } from '../icons';
@@ -210,6 +210,7 @@ export const MessageBubble = memo(function MessageBubble({
           // fontSize, so without this every bubble rendered at 15px while web
           // is 13/13.5/14 — the main reason chat felt less compact than web.
           style={{
+            color: isSentByMe ? p.bubbleSentText : p.bubbleReceivedText,
             fontSize: bubblePad.fontSize,
             lineHeight: Math.round(bubblePad.fontSize * 1.4),
           }}
@@ -266,6 +267,7 @@ export const MessageBubble = memo(function MessageBubble({
       )}
 
       <Ripple
+        accessibilityRole="text"
         activeOpacity={0.9}
         onPress={() => (selectionMode ? onSelect?.(id) : undefined)}
         onLongPress={() => onSelect?.(id, true)}
@@ -280,9 +282,9 @@ export const MessageBubble = memo(function MessageBubble({
             s.bubble,
             bubblePad,
             {
-              backgroundColor: isSentByMe ? p.accent : p.card,
-              borderTopRightRadius: isSentByMe ? 4 : 12,
-              borderTopLeftRadius: isSentByMe ? 12 : 4,
+              backgroundColor: isSentByMe ? p.bubbleSent : p.bubbleReceived,
+              borderTopRightRadius: isSentByMe ? 5 : 18,
+              borderTopLeftRadius: isSentByMe ? 18 : 5,
               shadowColor: '#000',
               shadowOpacity: isSentByMe ? 0.06 : 0.04,
               shadowRadius: 1,
@@ -363,7 +365,7 @@ export const MessageBubble = memo(function MessageBubble({
                       <VideoPlayer src={m.url} previewMode onPress={() => onViewMedia?.({ src: m.url, type: m.type })} />
                     ) : m.type === 'file' || m.type === 'document' ? (
                       <View style={s.fileItem}>
-                        <Icons.file size={28} color="#2563eb" />
+                        <Icons.file size={28} color="#2B3EE8" />
                         <Text numberOfLines={1} style={s.fileName}>
                           {m.name || 'Document'}
                         </Text>
@@ -436,7 +438,7 @@ export const MessageBubble = memo(function MessageBubble({
 
           <View style={s.footer}>
             {is_edited && <Text style={[s.edited, { color: p.textMuted }]}>Edited</Text>}
-            <Text style={[s.time, { color: isSentByMe ? p.textMuted : p.textMuted }]}>
+            <Text style={[s.time, { color: isSentByMe ? '#DDE4FE' : p.textMuted }]}>
               {new Date(timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
             </Text>
             {isSentByMe && (
@@ -447,9 +449,9 @@ export const MessageBubble = memo(function MessageBubble({
                 hitSlop={6}
               >
                 {status === 'read' ? (
-                  <Icons.checkDouble size={14} color="#3b82f6" />
+                  <Icons.checkDouble size={14} color="#fff" />
                 ) : (
-                  <Icons.check size={14} color="#9ca3af" />
+                  <Icons.check size={14} color="#DDE4FE" />
                 )}
               </Ripple>
             )}
@@ -601,7 +603,7 @@ const s = StyleSheet.create({
     backgroundColor: '#eff6ff',
     padding: 12,
   },
-  fileName: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase', color: '#2563eb', paddingHorizontal: 8 },
+  fileName: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase', color: '#2B3EE8', paddingHorizontal: 8 },
   reveal: {
     alignItems: 'center',
     justifyContent: 'center',

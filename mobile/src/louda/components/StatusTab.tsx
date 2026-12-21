@@ -1,13 +1,15 @@
 ﻿import React, { memo, useState } from 'react';
 import {
   View,
-  Text,
+
   Image,
   ScrollView,
   Modal,
   StyleSheet,
-  Alert,
+
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useLoudaTheme, StatusRing } from './primitives';
 import { Icons } from '../icons';
@@ -176,63 +178,64 @@ export const StatusTab = memo(function StatusTab({
 
           <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
             {myStatuses.map((st) => (
-              <Ripple
-                key={st.id}
-                activeOpacity={0.8}
-                style={[s.myRow, { backgroundColor: p.cardMuted, borderColor: p.borderLight }]}
-                onPress={() => {
-                  setShowMyList(false);
-                  onOpenViewer(user.id);
-                }}
-              >
-                <View style={s.thumb}>
-                  {st.type === 'text' ? (
-                    <Text
-                      style={[
-                        s.thumbText,
-                        { backgroundColor: st.settings?.bg || '#000', fontFamily: undefined },
-                      ]}
-                      numberOfLines={3}
-                    >
-                      {st.content}
-                    </Text>
-                  ) : st.type === 'image' ? (
-                    <Image source={{ uri: st.media_url }} style={s.thumbImg} />
-                  ) : (
-                    <View style={[s.thumbImg, { alignItems: 'center', justifyContent: 'center' }]}>
-                      <Icons.play size={18} color="#fff" />
-                    </View>
-                  )}
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
-                    <Text style={[s.myTitle, { color: p.text }]} numberOfLines={1}>
-                      {st.type === 'text'
-                        ? st.content
-                        : `${st.type.charAt(0).toUpperCase() + st.type.slice(1)} update`}
-                    </Text>
-                    <Text style={{ fontSize: 11, color: p.textMuted, fontWeight: '500' }}>
-                      {formatTime(st.timestamp)}
-                    </Text>
-                  </View>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                    <View style={[s.viewsChip, { backgroundColor: p.card }]}>
-                      <Icons.eye size={13} color={p.textSecondary} />
-                      <Text style={{ fontSize: 11, fontWeight: '700', color: p.textSecondary }}>
-                        {st.views?.length || 0} views
+              <View key={st.id} style={[s.myRow, { backgroundColor: p.cardMuted, borderColor: p.borderLight }]}>
+                <Ripple
+                  activeOpacity={0.8}
+                  style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14 }}
+                  onPress={() => {
+                    setShowMyList(false);
+                    onOpenViewer(user.id);
+                  }}
+                >
+                  <View style={s.thumb}>
+                    {st.type === 'text' ? (
+                      <Text
+                        style={[
+                          s.thumbText,
+                          { backgroundColor: st.settings?.bg || '#000', fontFamily: undefined },
+                        ]}
+                        numberOfLines={3}
+                      >
+                        {st.content}
                       </Text>
-                    </View>
-                    {!!st.music?.name && (
-                      <Text style={{ fontSize: 11, color: p.textMuted, fontWeight: '700' }} numberOfLines={1}>
-                        🎵 {st.music.name}
-                      </Text>
+                    ) : st.type === 'image' ? (
+                      <Image source={{ uri: st.media_url }} style={s.thumbImg} />
+                    ) : (
+                      <View style={[s.thumbImg, { alignItems: 'center', justifyContent: 'center' }]}>
+                        <Icons.play size={18} color="#fff" />
+                      </View>
                     )}
                   </View>
-                </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <Text style={[s.myTitle, { color: p.text }]} numberOfLines={1}>
+                        {st.type === 'text'
+                          ? st.content
+                          : `${st.type.charAt(0).toUpperCase() + st.type.slice(1)} update`}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: p.textMuted, fontWeight: '500' }}>
+                        {formatTime(st.timestamp)}
+                      </Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                      <View style={[s.viewsChip, { backgroundColor: p.card }]}>
+                        <Icons.eye size={13} color={p.textSecondary} />
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: p.textSecondary }}>
+                          {st.views?.length || 0} views
+                        </Text>
+                      </View>
+                      {!!st.music?.name && (
+                        <Text style={{ fontSize: 11, color: p.textMuted, fontWeight: '700' }} numberOfLines={1}>
+                          🎵 {st.music.name}
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+                </Ripple>
                 <Ripple style={{ padding: 8 }} onPress={() => handleDeleteStatus(st.id)}>
                   <Icons.trash size={18} color={p.textMuted} />
                 </Ripple>
-              </Ripple>
+              </View>
             ))}
             {myStatuses.length === 0 && (
               <Text style={[s.empty, { color: p.textMuted, paddingVertical: 64 }]}>
@@ -299,7 +302,7 @@ const s = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: '#2563eb',
+    backgroundColor: '#2B3EE8',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2.5,

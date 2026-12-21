@@ -1,8 +1,11 @@
-﻿import React, { useState, useEffect, useCallback } from 'react';
+import { appendMedia } from '../../utils/media';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  View, Text, StyleSheet,
-  ScrollView, Alert, Image, Modal, TextInput, ActivityIndicator, Linking
+  View, StyleSheet, Switch,
+  ScrollView, Image, Modal, TextInput, ActivityIndicator, Linking
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
@@ -13,11 +16,11 @@ import { LIVE_STREAMING_ENABLED } from '../../config/live';
 import { useAuth } from '../../context/AuthContext';
 import {
   getAccountStatsAPI, getProfileAPI, updateProfileAPI,
-  changePasswordAPI, updateProfileTypeAPI, deactivateAccountAPI,
+  changePasswordAPI, updateProfileTypeAPI,
   updateNotificationPrefsAPI
 } from '../../api/auth';
 import { migrateFriendsAPI } from '../../api/users';
-import { apiGet, apiPost, apiDelete } from '../../api/client';
+import { apiGet, apiPost, apiDelete, clearApiCache } from '../../api/client';
 import { likeCount, commentCount, viewCount } from '../../api/posts';
 import { withExtension } from '../../utils/media';
 import useProfileCache, { invalidateProfileCache } from '../../hooks/useProfileCache';
@@ -25,7 +28,7 @@ import { PushNotificationsSection } from '../../components/PushNotificationsSect
 
 const DEFAULT_PIC = 'https://api.dicebear.com/10.x/adventurer-neutral/png?seed=textmob&backgroundColor=18181b';
 
-export default function AccountsCenterScreen({ navigation }: { navigation: any }) {
+export default function AccountsCenterScreen({ navigation, route }: any) {
   const { colors, isDark } = useTheme();
   const { username, logout } = useAuth();
   const profile = useProfileCache(username || '');
@@ -34,39 +37,36 @@ export default function AccountsCenterScreen({ navigation }: { navigation: any }
   const [activeSub, setActiveSub] = useState<string | null>(null);
   const [posts, setPosts] = useState<any[]>([]);
   const [profileData, setProfileData] = useState<any>(null);
+  const [profileFailed, setProfileFailed] = useState(false);
 
   useEffect(() => {
     if (username) {
-      getAccountStatsAPI(username).then(r => { if (r.ok && r.data != null) setStats(r.data); });
+      getAccountStatsAPI(username).then(r => { if (r.ok && r.data?.mobcoins != null) setStats(r.data); });
       apiGet(`/get-user-posts?username=${encodeURIComponent(username)}&lite=1`).then(r => {
         if (r.ok && Array.isArray(r.data)) setPosts(r.data);
       });
-      getProfileAPI(username).then(r => { if (r.ok && r.data != null) setProfileData(r.data); });
+      getProfileAPI(username).then(r => { if (r.ok && r.data?.username) setProfileData(r.data); else setProfileFailed(true); });
     }
   }, [username]);
 
   const handleNav = (key: string) => {
-    switch (key) {
-      case 'home': setActiveSub('home'); break;
-      case 'monetize': setActiveSub('monetize'); break;
-      case 'analytics': setActiveSub('analytics'); break;
-      case 'composer': setActiveSub('composer'); break;
-      case 'posts': setActiveSub('posts'); break;
-      case 'snaps': setActiveSub('snaps'); break;
-      case 'grow': setActiveSub('grow'); break;
-      case 'leaderboard': setActiveSub('leaderboard'); break;
-      case 'profile': setActiveSub('profile'); break;
-      case 'prefs': setActiveSub('prefs'); break;
-      case 'push': setActiveSub('push'); break;
-      case 'danger': setActiveSub('danger'); break;
-      case 'verification': setActiveSub('verification'); break;
-    }
+    if (key === 'reportbug') setActiveSub('report');
+    else if (key === 'monetize' || key === 'wallet') navigation.navigate('Wallet');
+    else if (key === 'leaderboard') navigation.navigate('HallOfFame');
+    else if (key === 'composer') navigation.navigate('CreatePost');
+    else if (key === 'logout') handleLogout();
+    else if (['home', 'analytics', 'posts', 'snaps', 'grow', 'profile', 'prefs', 'push', 'verification', 'report'].includes(key)) setActiveSub(key);
   };
+
+  useEffect(() => {
+    const tab = route.params?.tab;
+    if (tab && tab !== 'logout') handleNav(tab);
+  }, [route.params?.tab]);
 
   const handleLogout = () => {
     Alert.alert('Log Out', 'Are you sure you want to log out?', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Log Out', style: 'destructive', onPress: () => { logout(); navigation.reset({ index: 0, routes: [{ name: 'Login' }] }); } },
+      { text: 'Log Out', style: 'destructive', onPress: logout },
     ]);
   };
 
@@ -77,22 +77,29 @@ export default function AccountsCenterScreen({ navigation }: { navigation: any }
   const accent = isOrg ? '#7c3aed' : colors.primary;
 
   const renderSubScreen = () => {
+    // Do not seed an editable form from partial cached data. In particular,
+    // absent privacy flags must never overwrite the user's saved preferences.
+    if (['profile', 'prefs', 'verification'].includes(activeSub || '') && !profileData) {
+      return profileFailed
+        ? <Text style={{ padding: 24, color: colors.textSecondary }}>Couldn’t load your profile. Reopen Account Center to retry.</Text>
+        : <ActivityIndicator color={colors.primary} style={{ marginTop: 32 }} />;
+    }
     switch (activeSub) {
-      case 'home': return <OverviewTab username={username} profile={profile} profileData={profileData} stats={stats} posts={posts} isOrg={isOrg} colors={colors} isDark={isDark} setActiveSub={setActiveSub} accent={accent} />;
-      case 'monetize': return <MonetizationTab username={username} stats={stats} isOrg={isOrg} colors={colors} isDark={isDark} verified={!!effectiveProfile?.verified} setActiveSub={setActiveSub} posts={posts} />;
+      case 'home': return <OverviewTab username={username} profile={profile} profileData={profileData} stats={stats} posts={posts} isOrg={isOrg} colors={colors} isDark={isDark} setActiveSub={handleNav} accent={accent} />;
+
 
       case 'analytics': return <AnalyticsTab posts={posts} stats={stats} profile={profile} isOrg={isOrg} colors={colors} />;
-      case 'composer': return <ComposerTab username={username} posts={posts} setPosts={setPosts} colors={colors} isDark={isDark} setActiveSub={setActiveSub} />;
-      case 'posts': return <PostsTab posts={posts} setPosts={setPosts} username={username} colors={colors} isDark={isDark} setActiveSub={setActiveSub} />;
+
+      case 'posts': return <PostsTab navigation={navigation} profile={profileData} setProfile={setProfileData} posts={posts} setPosts={setPosts} username={username} colors={colors} isDark={isDark} setActiveSub={handleNav} />;
       case 'snaps': return <SnapsTab posts={posts} setPosts={setPosts} colors={colors} isDark={isDark} />;
-      case 'grow': return <GrowTab stats={stats} profile={profile} postsCount={postsCount} username={username} isOrg={isOrg} colors={colors} isDark={isDark} setActiveSub={setActiveSub} accent={accent} />;
-      case 'leaderboard': return <LeaderboardTab colors={colors} />;
+      case 'grow': return <GrowTab stats={stats} profile={profile} postsCount={postsCount} username={username} isOrg={isOrg} colors={colors} isDark={isDark} setActiveSub={handleNav} accent={accent} />;
       case 'profile': return <EditProfileTab profile={profileData || profile} setProfileData={setProfileData} username={username} isOrg={isOrg} colors={colors} isDark={isDark} accent={accent} />;
-        case 'prefs': return <PrefsTab user={profileData || profile} setProfileData={setProfileData}
-username={username} colors={colors} isDark={isDark} accent={accent} />;
+      case 'prefs': return <PrefsTab user={profileData || profile} setProfileData={setProfileData}
+        username={username} colors={colors} isDark={isDark} accent={accent} />;
         case 'push': return <PushNotificationsTab colors={colors} isDark={isDark} accent={accent} />;
-      case 'verification': return <VerificationTab colors={colors} username={username} isDark={isDark} />;
-      case 'danger': return <DangerTab username={username} handleLogout={handleLogout} colors={colors} isDark={isDark} />;
+      case 'report': return <ReportTab username={username} colors={colors} />;
+      case 'verification': return <VerificationTab isOrg={isOrg} edit={() => handleNav('profile')} colors={colors} username={username} isDark={isDark} />;
+
       default: return null;
     }
   };
@@ -102,14 +109,14 @@ username={username} colors={colors} isDark={isDark} accent={accent} />;
       label: 'Dashboard',
       items: [
         { key: 'home', label: 'Overview', icon: 'home-outline' as const },
-        { key: 'monetize', label: 'Earnings', icon: 'cash-outline' as const },
+        { key: 'monetize', label: 'Wallet & Earnings', icon: 'cash-outline' as const },
         { key: 'analytics', label: 'Analytics', icon: 'bar-chart-outline' as const },
       ],
     },
     {
       label: 'Content',
       items: [
-        { key: 'composer', label: 'New Post', icon: 'add-circle-outline' as const },
+        { key: 'composer', label: 'Create', icon: 'add-circle-outline' as const },
         { key: 'posts', label: 'My Posts', icon: 'document-text-outline' as const },
         { key: 'snaps', label: 'Snaps Studio', icon: 'videocam-outline' as const },
       ],
@@ -130,15 +137,17 @@ username={username} colors={colors} isDark={isDark} accent={accent} />;
     {
       label: 'Settings',
       items: [
-        { key: 'verification', label: 'Get Verified', icon: 'checkmark-circle-outline' as const },
+        { key: 'verification', label: 'Verification', icon: 'checkmark-circle-outline' as const },
         { key: 'profile', label: 'Edit Profile', icon: 'person-outline' as const },
         { key: 'prefs', label: 'Preferences', icon: 'settings-outline' as const },
-        { key: 'danger', label: 'Log Out', icon: 'log-out-outline' as const },
+        { key: 'report', label: 'Report a bug', icon: 'bug-outline' as const },
+        { key: 'logout', label: 'Log Out', icon: 'log-out-outline' as const },
       ],
     },
   ];
 
   const iconMap: Record<string, { focused: keyof typeof Ionicons.glyphMap; unfocused: keyof typeof Ionicons.glyphMap }> = {
+    'bug-outline': { focused: 'bug', unfocused: 'bug-outline' },
     'home-outline': { focused: 'home', unfocused: 'home-outline' },
     'cash-outline': { focused: 'cash', unfocused: 'cash-outline' },
     'checkmark-circle-outline': { focused: 'checkmark-circle', unfocused: 'checkmark-circle-outline' },
@@ -161,7 +170,7 @@ username={username} colors={colors} isDark={isDark} accent={accent} />;
           <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
         </Ripple>
         <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-          {activeSub ? getTabLabel(activeSub) : 'Accounts Center'}
+          {activeSub ? getTabLabel(activeSub) : 'Account Center'}
         </Text>
         <View style={{ width: 40 }} />
       </View>
@@ -175,7 +184,7 @@ username={username} colors={colors} isDark={isDark} accent={accent} />;
               {stats && (
                 <View style={{ flexDirection: 'row', gap: 16, marginTop: 2 }}>
                   <Text style={styles.profileStat}>{stats.mobcoins} coins</Text>
-                  {stats.rank && <Text style={styles.profileStat}>#{stats.rank} rank</Text>}
+                  {!!stats.rank && <Text style={styles.profileStat}>#{stats.rank} rank</Text>}
                 </View>
               )}
             </View>
@@ -195,9 +204,9 @@ username={username} colors={colors} isDark={isDark} accent={accent} />;
                       onPress={() => handleNav(item.key)}
                     >
                       <View style={[styles.menuIcon, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#f3f4f6' }]}>
-                        <Ionicons name={im.focused} size={18} color={item.key === 'danger' ? '#dc2626' : colors.primary} />
+                        <Ionicons name={im.focused} size={18} color={item.key === 'logout' ? '#dc2626' : colors.primary} />
                       </View>
-                      <Text style={[styles.menuText, { color: item.key === 'danger' ? '#dc2626' : colors.textPrimary }]}>{item.label}</Text>
+                      <Text style={[styles.menuText, { color: item.key === 'logout' ? '#dc2626' : colors.textPrimary }]}>{item.label}</Text>
                       <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
                     </Ripple>
                   );
@@ -213,10 +222,10 @@ username={username} colors={colors} isDark={isDark} accent={accent} />;
 
 function getTabLabel(key: string): string {
   const labels: Record<string, string> = {
-    home: 'Overview', monetize: 'Earnings',
-    analytics: 'Analytics', composer: 'New Post', posts: 'My Posts',
+    home: 'Overview', monetize: 'Wallet & Earnings',
+    analytics: 'Analytics', composer: 'Create', posts: 'My Posts',
     snaps: 'Snaps Studio', grow: 'Milestones', leaderboard: 'Leaderboard',
-    profile: 'Edit Profile', prefs: 'Preferences', push: 'Push Notifications', danger: 'Account',
+    profile: 'Edit Profile', prefs: 'Preferences', push: 'Push Notifications', report: 'Report a bug', verification: 'Account Verification',
   };
   return labels[key] || key.charAt(0).toUpperCase() + key.slice(1);
 }
@@ -253,7 +262,7 @@ function OverviewTab({ username, profile, profileData, stats, posts, isOrg, colo
             <Ionicons name="flash" size={22} color="#9333ea" />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={{ fontWeight: '700', fontSize: 13, color: colors.textPrimary }}>Switch to Professional</Text>
+            <Text style={{ fontWeight: '700', fontSize: 13, color: colors.textPrimary }}>Switch to Organisation</Text>
             <Text style={{ fontSize: 11, color: colors.textSecondary }}>Unlock earnings & analytics</Text>
           </View>
           <Ripple onPress={() => setActiveSub('profile')} style={{ backgroundColor: '#2B3EE8', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 }}>
@@ -288,8 +297,8 @@ function OverviewTab({ username, profile, profileData, stats, posts, isOrg, colo
       </View>
       <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
         {[
-          { label: 'New Post', icon: 'add-circle', tab: 'composer', bg: '#EEF1FE', color: '#2B3EE8' },
-          { label: 'Earnings', icon: 'cash', tab: 'monetize', bg: '#ecfdf5', color: '#059669' },
+          { label: 'Create', icon: 'add-circle', tab: 'composer', bg: '#EEF1FE', color: '#2B3EE8' },
+          { label: 'Wallet & Earnings', icon: 'cash', tab: 'monetize', bg: '#ecfdf5', color: '#059669' },
           { label: 'Analytics', icon: 'bar-chart', tab: 'analytics', bg: '#faf5ff', color: '#9333ea' },
           { label: 'Profile', icon: 'person', tab: 'profile', bg: '#fff7ed', color: '#ea580c' },
         ].map(a => (
@@ -327,234 +336,45 @@ function OverviewTab({ username, profile, profileData, stats, posts, isOrg, colo
   );
 }
 
-function MonetizationTab({ username, stats, isOrg, colors, isDark, verified, setActiveSub, posts }: any) {
-  const accentBg = isOrg ? '#7c3aed' : '#2B3EE8';
-  const [balance, setBalance] = useState(stats?.mobcoins || 0);
-  const [payouts, setPayouts] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [showRedeem, setShowRedeem] = useState(false);
-  const [redeemType, setRedeemType] = useState('CASH');
-  const [redeemAmount, setRedeemAmount] = useState('');
-  const [details, setDetails] = useState({ bank: '', account_no: '', name: '', network: 'MTN', phone: '' });
-  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-
-  const totalLikes = (posts || []).reduce((acc: number, p: any) => acc + likeCount(p), 0);
-  const milestoneEarnings = Math.floor(totalLikes / 10) * 5;
-  const postsWithMilestones = (posts || []).filter((p: any) => likeCount(p) >= 10);
-
-  useEffect(() => {
-    apiGet(`/api/user/payouts?userId=${encodeURIComponent(username)}`).then(r => {
-      if (r.ok) setPayouts(r.data);
-      setLoading(false);
-    });
-  }, [username]);
-
-  const handleRedeem = async () => {
-    const amount = Number(redeemAmount);
-    if (amount < 2000) return setStatus({ ok: false, text: 'Minimum 2,000 coins required' });
-    if (amount > balance) return setStatus({ ok: false, text: 'Not enough coins' });
-    setSubmitting(true);
-    try {
-      const res = await apiPost('/api/redeem', {
-        userId: username, amount, type: redeemType,
-        details: redeemType === 'CASH' ? { bank: details.bank, account_no: details.account_no, name: details.name } : { network: details.network, phone: details.phone }
-      });
-      if (res.ok) {
-        setStatus({ ok: true, text: 'Request sent!' });
-        setBalance((prev: number) => prev - amount);
-        setTimeout(() => setShowRedeem(false), 2000);
-      } else throw new Error(res.data?.error || 'Request failed');
-    } catch (err: any) { setStatus({ ok: false, text: err.message }); }
-    finally { setSubmitting(false); }
+function ReportTab({ username, colors }: any) {
+  const [kind, setKind] = useState('Bug');
+  const [details, setDetails] = useState('');
+  const [sending, setSending] = useState(false);
+  const submit = async () => {
+    if (!details.trim() || sending) return;
+    setSending(true);
+    const res = await apiPost('/report-content', { reporter: username, target: 'textmob-app', type: 'bug', reason: kind, details: details.trim() });
+    setSending(false);
+    if (!res.ok) { Alert.alert('Couldn’t send your report', res.error || 'Please try again.'); return; }
+    setDetails('');
+    Alert.alert('Thanks for the report', 'Your feedback has been sent.');
   };
-
-  const ngnValue = (balance * 0.1).toLocaleString();
-
-  if (!verified) {
-    return (
-      <ScrollView style={{ padding: 16 }}>
-        <View style={{ backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 16, padding: 24, alignItems: 'center' }}>
-          <View style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: '#EEF1FE', alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
-            <Ionicons name="lock-closed" size={22} color="#2B3EE8" />
-          </View>
-          <Text style={{ fontWeight: '800', fontSize: 14, color: colors.textPrimary, marginBottom: 4 }}>Verification required</Text>
-          <Text style={{ fontSize: 12, color: colors.textSecondary, textAlign: 'center', lineHeight: 18, maxWidth: 260 }}>
-            Earnings and payouts are only available to verified accounts. Get your blue tick to unlock monetization.
-          </Text>
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 16, width: '100%' }}>
-            <Ripple onPress={() => setActiveSub?.('verification')} style={{ flex: 1, height: 44, borderRadius: 10, backgroundColor: '#2B3EE8', alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 12 }}>Get verified</Text>
-            </Ripple>
-            <Ripple onPress={() => Linking.openURL('https://wa.me/2347087421125')} style={{ flex: 1, height: 44, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ color: colors.textPrimary, fontWeight: '700', fontSize: 12 }}>Contact support</Text>
-            </Ripple>
-          </View>
-          <Text style={{ fontSize: 10, color: colors.textSecondary, marginTop: 12 }}>Verified users can cash out MobCoins.</Text>
-        </View>
-      </ScrollView>
-    );
-  }
-
-  return (
-    <ScrollView style={{ padding: 16 }}>
-      <View style={{ borderRadius: 16, overflow: 'hidden', marginBottom: 16, backgroundColor: '#059669', padding: 20 }}>
-        <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 11, marginBottom: 4 }}>Total balance</Text>
-        <Text style={{ color: '#fff', fontSize: 28, fontWeight: '800', marginBottom: 4 }}>₦{ngnValue}</Text>
-        <Text style={{ color: 'rgba(255,255,255,0.6)', fontSize: 11 }}>= {balance.toLocaleString()} coins</Text>
-        <View style={{ flexDirection: 'row', gap: 12, marginTop: 16, alignItems: 'center' }}>
-          <Ripple
-            disabled={!isOrg || balance < 2000}
-            onPress={() => isOrg ? setShowRedeem(true) : Alert.alert('Access Restricted', 'Switch to Professional account to redeem earnings.')}
-            style={{ flex: 1, height: 44, borderRadius: 10, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', opacity: (!isOrg || balance < 2000) ? 0.4 : 1 }}
-          >
-            <Text style={{ color: '#059669', fontWeight: '700', fontSize: 13 }}>{isOrg ? 'Cash out' : 'Upgrade to cash out'}</Text>
-          </Ripple>
-          <View style={{ paddingLeft: 12, borderLeftWidth: 1, borderLeftColor: 'rgba(255,255,255,0.1)' }}>
-            <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 9 }}>Minimum</Text>
-            <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>2,000 coins</Text>
-          </View>
-        </View>
-      </View>
-      {!isOrg && (
-        <View style={{ backgroundColor: '#fef3c7', borderWidth: 1, borderColor: '#fcd34d', borderRadius: 12, padding: 14, marginBottom: 16 }}>
-          <Text style={{ color: '#92400e', fontSize: 12 }}>Personal accounts cannot redeem earnings. Switch to Professional in Edit Profile.</Text>
-        </View>
-      )}
-      <Text style={[styles.subTitle, { color: colors.textPrimary }]}>Earnings Breakdown</Text>
-      <View style={[styles.cardBlock, { backgroundColor: colors.card, borderColor: colors.border, marginBottom: 16 }]}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-          <View style={{ width: 32, height: 32, borderRadius: 8, backgroundColor: '#d1fae5', alignItems: 'center', justifyContent: 'center' }}>
-            <Ionicons name="trending-up" size={16} color="#047857" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.textPrimary }}>Milestone earnings</Text>
-            <Text style={{ fontSize: 11, color: colors.textSecondary }}>+5 coins every 10 likes on any post</Text>
-          </View>
-          <Text style={{ fontSize: 16, fontWeight: '800', color: '#059669' }}>+{milestoneEarnings}</Text>
-        </View>
-        {postsWithMilestones.length > 0 && (
-          <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10, marginTop: 4 }}>
-            <Text style={{ fontSize: 11, fontWeight: '600', color: colors.textSecondary, marginBottom: 6 }}>Posts with milestones</Text>
-            {postsWithMilestones.slice(0, 3).map((p: any) => {
-              const likes = likeCount(p);
-              const earned = Math.floor(likes / 10) * 5;
-              return (
-                <View key={p.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                  <Text style={{ fontSize: 12, color: colors.textSecondary, flex: 1 }} numberOfLines={1}>{(p.text || '').replace(/<[^>]*>/g, '').slice(0, 40) || 'Snap'}</Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={{ fontSize: 11, color: colors.textSecondary }}>{likes} ❤️</Text>
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669' }}>+{earned}</Text>
-                  </View>
-                </View>
-              );
-            })}
-          </View>
-        )}
-      </View>
-
-      <View style={[styles.cardBlock, { backgroundColor: colors.card, borderColor: colors.border, marginBottom: 16 }]}>
-        <Text style={{ fontSize: 13, fontWeight: '700', color: colors.textPrimary, marginBottom: 10 }}>How earnings work</Text>
-        {[
-          { icon: 'trending-up', color: '#2B3EE8', label: 'Milestone system', sub: 'Earn +5 Mobcoins every time any post hits 10, 20, 30... likes' },
-          { icon: 'gift', color: '#9333ea', label: 'Gifts', sub: 'Receive Mobcoins as gifts from friends' },
-          { icon: 'checkmark-circle', color: '#059669', label: 'Cash out', sub: 'Convert to ₦ via bank or airtime (min 2,000 coins)' },
-        ].map((item, i) => (
-          <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-            <View style={{ width: 28, height: 28, borderRadius: 6, backgroundColor: isDark ? `${item.color}20` : `${item.color}15`, alignItems: 'center', justifyContent: 'center' }}>
-              <Ionicons name={item.icon as any} size={14} color={item.color} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textPrimary }}>{item.label}</Text>
-              <Text style={{ fontSize: 11, color: colors.textSecondary }}>{item.sub}</Text>
-            </View>
-          </View>
-        ))}
-      </View>
-
-      <Text style={[styles.subTitle, { color: colors.textPrimary }]}>Payout History</Text>
-      {loading ? (
-        <ActivityIndicator size="small" color={colors.primary} />
-      ) : payouts.length === 0 ? (
-        <View style={[styles.cardBlock, { backgroundColor: colors.card, borderColor: colors.border, alignItems: 'center', paddingVertical: 32 }]}>
-          <Ionicons name="cash-outline" size={32} color={colors.textSecondary} />
-          <Text style={{ color: colors.textSecondary, fontSize: 13, marginTop: 8 }}>No payouts yet</Text>
-        </View>
-      ) : (
-        payouts.map((p, i) => (
-          <View key={i} style={[styles.cardBlock, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={{ color: colors.textPrimary, fontWeight: '600' }}>{p.amount} coins - {p.type}</Text>
-            <Text style={{ color: colors.textSecondary, fontSize: 11 }}>{new Date(p.created_at).toLocaleDateString()} · {p.status}</Text>
-          </View>
-        ))
-      )}
-
-      <Modal visible={showRedeem} transparent animationType="slide" onRequestClose={() => setShowRedeem(false)}>
-        <View style={styles.modalOverlay}>
-          <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}>
-            <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
-              <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Cash Out</Text>
-              <TextInput
-                placeholder="Amount (min 2,000)"
-                placeholderTextColor={colors.textSecondary}
-                value={redeemAmount}
-                onChangeText={setRedeemAmount}
-                keyboardType="numeric"
-                style={[styles.input, { backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]}
-              />
-              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-                {['CASH', 'AIRTIME'].map(t => (
-                  <Ripple key={t} onPress={() => setRedeemType(t)} style={{ flex: 1, paddingVertical: 10, borderRadius: 8, backgroundColor: redeemType === t ? accentBg : isDark ? '#1e293b' : '#f8fafc', alignItems: 'center' }}>
-                    <Text style={{ color: redeemType === t ? '#fff' : colors.textPrimary, fontWeight: '600', fontSize: 12 }}>{t}</Text>
-                  </Ripple>
-                ))}
-              </View>
-              {redeemType === 'CASH' ? (
-                <>
-                  <TextInput placeholder="Bank name" placeholderTextColor={colors.textSecondary} value={details.bank} onChangeText={v => setDetails(prev => ({ ...prev, bank: v }))} style={[styles.input, { backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
-                  <TextInput placeholder="Account number" placeholderTextColor={colors.textSecondary} value={details.account_no} onChangeText={v => setDetails(prev => ({ ...prev, account_no: v }))} keyboardType="numeric" style={[styles.input, { backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
-                  <TextInput placeholder="Account name" placeholderTextColor={colors.textSecondary} value={details.name} onChangeText={v => setDetails(prev => ({ ...prev, name: v }))} style={[styles.input, { backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
-                </>
-              ) : (
-                <>
-                  <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-                    {['MTN', 'GLO', 'AIRTEL', '9MOBILE'].map(n => (
-                      <Ripple key={n} onPress={() => setDetails(prev => ({ ...prev, network: n }))} style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 6, backgroundColor: details.network === n ? accentBg : isDark ? '#1e293b' : '#f8fafc' }}>
-                        <Text style={{ color: details.network === n ? '#fff' : colors.textPrimary, fontWeight: '600', fontSize: 10 }}>{n}</Text>
-                      </Ripple>
-                    ))}
-                  </View>
-                  <TextInput placeholder="Phone number" placeholderTextColor={colors.textSecondary} value={details.phone} onChangeText={v => setDetails(prev => ({ ...prev, phone: v }))} keyboardType="phone-pad" style={[styles.input, { backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
-                </>
-              )}
-              {status && (
-                <View style={{ backgroundColor: status.ok ? '#d1fae5' : '#fee2e2', padding: 10, borderRadius: 8, marginBottom: 12 }}>
-                  <Text style={{ color: status.ok ? '#065f46' : '#991b1b', fontSize: 12, fontWeight: '600' }}>{status.text}</Text>
-                </View>
-              )}
-              <Ripple style={{ backgroundColor: '#10b981', paddingVertical: 14, borderRadius: 12, alignItems: 'center' }} onPress={handleRedeem} disabled={submitting}>
-                {submitting ? <ActivityIndicator color="#fff" /> : <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>Submit</Text>}
-              </Ripple>
-              <Ripple style={{ marginTop: 12, paddingVertical: 12, alignItems: 'center' }} onPress={() => setShowRedeem(false)}>
-                <Text style={{ color: colors.textSecondary }}>Cancel</Text>
-              </Ripple>
-            </View>
-          </ScrollView>
-        </View>
-      </Modal>
-    </ScrollView>
-  );
+  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 16 }}>
+    <Text style={{ fontSize: 20, fontWeight: '800', color: colors.textPrimary }}>What went wrong?</Text>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      {['Bug', 'Crash', 'Performance', 'Visual issue', 'Something else'].map(label =>
+        <Ripple key={label} onPress={() => setKind(label)} style={{ padding: 12, borderRadius: 20, backgroundColor: kind === label ? colors.primary : colors.track }}>
+          <Text style={{ color: kind === label ? '#fff' : colors.textPrimary }}>{label}</Text>
+        </Ripple>)}
+    </View>
+    <TextInput multiline textAlignVertical="top" value={details} onChangeText={setDetails} maxLength={2000}
+      placeholder="What happened? Include the steps to reproduce it." placeholderTextColor={colors.textSecondary}
+      style={{ color: colors.textPrimary, fontSize: 16, minHeight: 140, borderRadius: 16, padding: 16, backgroundColor: colors.card }} />
+    <Ripple disabled={sending || !details.trim()} onPress={submit} style={{ backgroundColor: colors.primary, borderRadius: 24, padding: 16, opacity: details.trim() ? 1 : 0.5 }}>
+      <Text style={{ color: '#fff', textAlign: 'center', fontWeight: '700' }}>{sending ? 'Sending…' : 'Send report'}</Text>
+    </Ripple>
+  </ScrollView>;
 }
 
-function VerificationTab({ colors, username, isDark }: any) {
+function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
   const [status, setStatus] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [waNumber] = useState(() => Math.random() < 0.5 ? '2347057581322' : '2347087421125');
+  const [waNumber, setWaNumber] = useState(() => Math.random() < 0.5 ? '2347057581322' : '2347087421125');
 
   useEffect(() => {
     async function checkStatus() {
       try {
-        const res = await apiGet(`/api/devpay/verification-status?username=${encodeURIComponent(username)}`);
+        const res = await apiGet(`/api/textmob-plus/status?username=${encodeURIComponent(username)}`);
         if (res.ok) setStatus(res.data);
       } catch (e) {}
       setLoading(false);
@@ -562,7 +382,14 @@ function VerificationTab({ colors, username, isDark }: any) {
     checkStatus();
   }, [username]);
 
-  const isActive = status?.verified;
+  if (!loading && !isOrg && status?.profile_type !== 'organisation') return (
+    <View style={{ margin: 16, gap: 16, backgroundColor: colors.card, padding: 20, borderRadius: 20 }}>
+      <Text style={{ fontWeight: '800', color: colors.textPrimary, fontSize: 18 }}>Organisation account required</Text>
+      <Text style={{ color: colors.textSecondary }}>Switch this profile to an Organisation account to get verified. Your existing content stays on your account.</Text>
+      <Ripple onPress={edit} style={{ paddingVertical: 12 }}><Text style={{ color: colors.primary, fontWeight: '700' }}>Set up Organisation account</Text></Ripple>
+    </View>
+  );
+  const isActive = String(status?.verified) === 'true';
   const daysLeft = status?.verified_until
     ? Math.max(0, Math.ceil((new Date(status.verified_until).getTime() - Date.now()) / 86400000))
     : 0;
@@ -629,6 +456,9 @@ function VerificationTab({ colors, username, isDark }: any) {
             <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 8, textAlign: 'center' }}>
               You'll chat with {waDisplay}
             </Text>
+            <Text onPress={() => setWaNumber(n => n === '2347057581322' ? '2347087421125' : '2347057581322')} style={{ padding: 12, color: colors.primary, fontWeight: '700' }}>
+              Use other line
+            </Text>
           </View>
           <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: isDark ? '#1a1a2e' : '#f8fafc' }}>
             <Text style={{ fontSize: 11, color: colors.textSecondary, textAlign: 'center' }}>Manual verification — our team confirms your payment on WhatsApp and activates your badge (valid 30 days).</Text>
@@ -672,8 +502,8 @@ function AnalyticsTab({ posts, stats, profile, isOrg, colors }: any) {
         <View style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: '#faf5ff', alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
           <Ionicons name="bar-chart" size={24} color="#9333ea" />
         </View>
-        <Text style={{ fontWeight: '700', fontSize: 15, color: colors.textPrimary, marginBottom: 4 }}>Analytics for Professional</Text>
-        <Text style={{ color: colors.textSecondary, fontSize: 12, textAlign: 'center' }}>Switch to a Professional account in Edit Profile to unlock detailed analytics.</Text>
+        <Text style={{ fontWeight: '700', fontSize: 15, color: colors.textPrimary, marginBottom: 4 }}>Analytics for Organisations</Text>
+        <Text style={{ color: colors.textSecondary, fontSize: 12, textAlign: 'center' }}>Switch to a Organisation account in Edit Profile to unlock detailed analytics.</Text>
       </ScrollView>
     );
   }
@@ -710,71 +540,40 @@ function AnalyticsTab({ posts, stats, profile, isOrg, colors }: any) {
   );
 }
 
-function ComposerTab({ username, posts, setPosts, colors, isDark, setActiveSub }: any) {
-  const [text, setText] = useState('');
-  const [postType, setPostType] = useState('post');
-  const [submitting, setSubmitting] = useState(false);
+// The server credits a milestone separately for each post. Only the wallet
+// endpoint knows the amount actually paid out.
+const milestoneValue = (likes: number) => Math.floor(likes / 5) * 499;
 
-  const handleSubmit = async () => {
-    if (!text.trim()) return;
-    setSubmitting(true);
-    try {
-      const formData = new FormData();
-      formData.append('username', username);
-      formData.append('text', text);
-      formData.append('type', postType);
-      const res = await apiPost('/create-post', formData);
-      if (res.ok) {
-        setText('');
-        Alert.alert('Posted!', 'Your post is live.');
-        setActiveSub('posts');
-        if (res.data?.id) {
-          setPosts((prev: any[]) => [{ id: res.data.id, text, type: postType, likes: [], comments: [], created_at: new Date().toISOString() }, ...prev]);
-        }
-      } else {
-        Alert.alert('Error', res.data?.error || 'Failed to post');
-      }
-    } catch {
-      Alert.alert('Error', 'Failed to post');
-    } finally {
-      setSubmitting(false);
-    }
+function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub, navigation, profile, setProfile }: any) {
+  const [pinning, setPinning] = useState(false);
+  const [viewerPost, setViewerPost] = useState<string | null>(null);
+  const [viewers, setViewers] = useState<any[] | null>(null);
+  const [viewerError, setViewerError] = useState(false);
+  const pinned = profile?.pinned_post_id || profile?.pinned_post?.id;
+  const togglePin = async (id: string) => {
+    if (pinning) return;
+    setPinning(true);
+    const postId = String(id) === String(pinned) ? null : id;
+    const res = await apiPost('/pin-post', { username, postId });
+    setPinning(false);
+    if (!res.ok) { Alert.alert('Couldn’t change pinned post', res.error); return; }
+    setProfile((p: any) => ({ ...p, pinned_post_id: postId, pinned_post: null }));
+    clearApiCache();
+    invalidateProfileCache(username);
   };
 
-  return (
-    <ScrollView style={{ padding: 16 }}>
-      <Text style={[styles.subTitle, { color: colors.textPrimary }]}>New Post</Text>
-      <TextInput
-        placeholder="What's on your mind?"
-        placeholderTextColor={colors.textSecondary}
-        value={text}
-        onChangeText={setText}
-        multiline
-        numberOfLines={6}
-        style={[styles.input, { backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border, minHeight: 140, textAlignVertical: 'top', paddingTop: 14 }]}
-      />
-      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
-        {[
-          { key: 'post', label: 'Text' },
-          { key: 'poll', label: 'Poll' },
-        ].map(t => (
-          <Ripple key={t.key} onPress={() => setPostType(t.key)} style={{ paddingVertical: 8, paddingHorizontal: 16, borderRadius: 8, backgroundColor: postType === t.key ? '#2B3EE8' : isDark ? '#1e293b' : '#f3f4f6' }}>
-            <Text style={{ color: postType === t.key ? '#fff' : colors.textPrimary, fontWeight: '600', fontSize: 12 }}>{t.label}</Text>
-          </Ripple>
-        ))}
-      </View>
-      <Ripple
-        onPress={handleSubmit}
-        disabled={submitting || !text.trim()}
-        style={{ backgroundColor: '#2B3EE8', paddingVertical: 14, borderRadius: 12, alignItems: 'center', opacity: (!text.trim() || submitting) ? 0.5 : 1 }}
-      >
-        {submitting ? <ActivityIndicator color="#fff" /> : <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>Post</Text>}
-      </Ripple>
-    </ScrollView>
-  );
-}
-
-function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub }: any) {
+  useEffect(() => {
+    if (!viewerPost) return;
+    let active = true;
+    setViewers(null);
+    setViewerError(false);
+    apiGet('/post-viewers?postId=' + encodeURIComponent(viewerPost) + '&username=' + encodeURIComponent(username)).then(res => {
+      if (!active) return;
+      setViewerError(!res.ok);
+      setViewers(Array.isArray(res.data?.viewers) ? res.data.viewers : []);
+    });
+    return () => { active = false; };
+  }, [viewerPost, username]);
   const [editingPost, setEditingPost] = useState<any>(null);
   const [editText, setEditText] = useState('');
   const [saving, setSaving] = useState(false);
@@ -799,13 +598,13 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub }: a
       if (sortBy === 'closest-to-payout') {
         const aLen = likeCount(a);
         const bLen = likeCount(b);
-        const aNext = 10 - (aLen % 10);
-        const bNext = 10 - (bLen % 10);
+        const aNext = 5 - (aLen % 5);
+        const bNext = 5 - (bLen % 5);
         return aNext - bNext;
       }
       if (sortBy === 'earned') {
-        const aEarn = Math.floor(likeCount(a) / 10) * 5;
-        const bEarn = Math.floor(likeCount(b) / 10) * 5;
+        const aEarn = milestoneValue(likeCount(a));
+        const bEarn = milestoneValue(likeCount(b));
         return bEarn - aEarn;
       }
       return 0;
@@ -893,7 +692,7 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub }: a
         </Ripple>
       </View>
 
-      <View style={{ backgroundColor: isDark ? '#1e293b' : '#f3f4f6', borderRadius: 10, paddingHorizontal: 12, height: 40, marginBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <View style={{ backgroundColor: isDark ? '#303030' : '#f3f4f6', borderRadius: 10, paddingHorizontal: 12, height: 40, marginBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Ionicons name="search" size={16} color={colors.textSecondary} />
         <TextInput
           placeholder="Search posts..."
@@ -914,9 +713,9 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub }: a
 
       {filtered.map((post: any) => {
         const likes = likeCount(post);
-        const earned = Math.floor(likes / 10) * 5;
-        const nextPayout = 10 - (likes % 10);
-        const pct = ((likes % 10) / 10) * 100;
+        const earned = milestoneValue(likes);
+        const nextPayout = 5 - (likes % 5);
+        const pct = ((likes % 5) / 5) * 100;
         const views = viewCount(post);
 
         return (
@@ -924,10 +723,10 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub }: a
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, backgroundColor: isDark ? '#1e293b' : '#f8fafc' }}>
+                <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, backgroundColor: isDark ? '#303030' : '#f8fafc' }}>
                   <Text style={{ fontWeight: '700', fontSize: 11, color: colors.textPrimary, textTransform: 'capitalize' }}>{post.type || 'Post'}</Text>
                 </View>
-                {earned > 0 && <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: '#d1fae5' }}><Text style={{ fontWeight: '800', fontSize: 10, color: '#047857' }}>+{earned} coins earned</Text></View>}
+                {earned > 0 && <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: '#d1fae5' }}><Text style={{ fontWeight: '800', fontSize: 10, color: '#047857' }}>+{earned} milestone coins</Text></View>}
               </View>
               <Text style={{ color: colors.textSecondary, fontSize: 10 }}>
                 {post.created_at ? new Date(post.created_at).toLocaleDateString() : ''}
@@ -951,9 +750,12 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub }: a
             <Text style={{ color: colors.textSecondary, fontSize: 11 }}>
               💬 {commentCount(post)}
             </Text>
-            <Text style={{ color: colors.textSecondary, fontSize: 11 }}>
-              👁️ {views}
-            </Text>
+            <Ripple accessibilityLabel="Viewers" hitSlop={8} onPress={() => setViewerPost(String(post.id))}>
+              <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>{views} views</Text>
+            </Ripple>
+            <Ripple disabled={pinning} hitSlop={8} onPress={() => togglePin(post.id)}>
+              <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>{String(pinned) === String(post.id) ? 'Unpin' : 'Pin post'}</Text>
+            </Ripple>
             {post.type === 'poll' && <Text style={{ color: '#2B3EE8', fontSize: 10, fontWeight: '600' }}>Poll</Text>}
           </View>
 
@@ -961,12 +763,12 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub }: a
             <View style={{ marginTop: 10, backgroundColor: '#f0fdf4', borderRadius: 10, borderWidth: 1, borderColor: '#bbf7d0', padding: 12 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
                 <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>Milestone progress</Text>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>{likes % 10}/10</Text>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>{likes % 5}/5</Text>
               </View>
               <View style={{ height: 6, backgroundColor: '#dcfce7', borderRadius: 3, overflow: 'hidden' }}>
                 <View style={{ height: '100%', backgroundColor: '#10b981', width: `${pct}%`, borderRadius: 3 }} />
               </View>
-              <Text style={{ fontSize: 10, color: '#047857', marginTop: 4 }}>+5 coins every 10 likes — {nextPayout} more for next milestone</Text>
+              <Text style={{ fontSize: 10, color: '#047857', marginTop: 4 }}>499 Mobcoins every 5 likes — {nextPayout} more for next milestone</Text>
             </View>
           )}
 
@@ -980,6 +782,34 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub }: a
       })}
 
       {/* Boost Modal */}
+      <Modal visible={!!viewerPost} transparent animationType="slide" onRequestClose={() => setViewerPost(null)}>
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: '#02061777' }}>
+          <Ripple accessibilityLabel="Dismiss" style={{ flex: 1 }} onPress={() => setViewerPost(null)} />
+          <View style={{ maxHeight: '80%', padding: 20, paddingBottom: 36, backgroundColor: colors.card, borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={{ fontWeight: '800', fontSize: 18, color: colors.textPrimary }}>Post viewers</Text>
+              <Ripple accessibilityLabel="Close viewers" style={{ padding: 12 }} onPress={() => setViewerPost(null)}>
+                <Ionicons name="close" size={20} color={colors.textPrimary} />
+              </Ripple>
+            </View>
+            {!viewers ? <ActivityIndicator color={colors.primary} /> :
+              <ScrollView>{!viewers.length && <Text style={{ color: colors.textSecondary }}>{viewerError ? 'Couldn’t load viewers.' : 'No viewers yet'}</Text>}
+                {viewers.map(person => <Ripple key={person.username} onPress={() => {
+                  setViewerPost(null);
+                  navigation.push('Profile', { username: person.username });
+                }} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 12, gap: 10 }}>
+                  <Image source={{ uri: person.profile_pic || DEFAULT_PIC }} style={{ width: 40, height: 40, borderRadius: 20 }} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>{person.fullname || person.username}</Text>
+                    <Text style={{ color: colors.textSecondary }}>@{person.username}</Text>
+                  </View>
+                  {!!person.viewed_at && <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{new Date(person.viewed_at).toLocaleDateString()}</Text>}
+                </Ripple>)}
+              </ScrollView>}
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={!!boostingPost} transparent animationType="slide" onRequestClose={() => setBoostingPost(null)}>
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
@@ -1000,14 +830,14 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub }: a
                     value={String(boostAmount)}
                     onChangeText={t => setBoostAmount(Math.min(100, Math.max(1, parseInt(t) || 1)))}
                     keyboardType="number-pad"
-                    style={{ flex: 1, height: 40, textAlign: 'center', backgroundColor: isDark ? '#1e293b' : '#f8fafc', borderRadius: 8, borderWidth: 1, borderColor: colors.border, color: colors.textPrimary, fontWeight: '700', fontSize: 15 }}
+                    style={{ flex: 1, height: 40, textAlign: 'center', backgroundColor: isDark ? '#303030' : '#f8fafc', borderRadius: 8, borderWidth: 1, borderColor: colors.border, color: colors.textPrimary, fontWeight: '700', fontSize: 15 }}
                   />
                   <Ripple onPress={() => setBoostAmount(Math.min(100, boostAmount + 1))} style={{ width: 40, height: 40, borderRadius: 8, backgroundColor: isDark ? '#374151' : '#f3f4f6', alignItems: 'center', justifyContent: 'center' }}>
                     <Text style={{ fontSize: 18, fontWeight: '700', color: colors.textPrimary }}>+</Text>
                   </Ripple>
                 </View>
 
-                <View style={{ backgroundColor: isDark ? '#1e293b' : '#f8fafc', borderRadius: 12, padding: 14, marginBottom: 16 }}>
+                <View style={{ backgroundColor: isDark ? '#303030' : '#f8fafc', borderRadius: 12, padding: 14, marginBottom: 16 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
                     <Text style={{ fontSize: 12, color: colors.textSecondary }}>Cost</Text>
                     <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textPrimary }}>{(boostAmount * 500).toLocaleString()} mobcoins</Text>
@@ -1045,7 +875,7 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub }: a
               onChangeText={setEditText}
               multiline
               numberOfLines={5}
-              style={[styles.input, { backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border, minHeight: 120, textAlignVertical: 'top', paddingTop: 14 }]}
+              style={[styles.input, { backgroundColor: isDark ? '#303030' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border, minHeight: 120, textAlignVertical: 'top', paddingTop: 14 }]}
             />
             <View style={{ flexDirection: 'row', gap: 12 }}>
               <Ripple onPress={() => setEditingPost(null)} style={{ flex: 1, paddingVertical: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.border, alignItems: 'center' }}>
@@ -1073,8 +903,8 @@ function SnapsTab({ posts, setPosts, colors, isDark }: any) {
     if (sortBy === 'liked') return likeCount(b) - likeCount(a);
     if (sortBy === 'viewed') return (b.views?.length || 0) - (a.views?.length || 0);
     if (sortBy === 'earned') {
-      const aEarn = Math.floor(likeCount(a) / 10) * 5;
-      const bEarn = Math.floor(likeCount(b) / 10) * 5;
+      const aEarn = milestoneValue(likeCount(a));
+      const bEarn = milestoneValue(likeCount(b));
       return bEarn - aEarn;
     }
     return 0;
@@ -1082,7 +912,7 @@ function SnapsTab({ posts, setPosts, colors, isDark }: any) {
 
   const totalViews = snaps.reduce((acc: number, s: any) => acc + (s.views?.length || 0), 0);
   const totalLikes = snaps.reduce((acc: number, s: any) => acc + (s.likes?.length || 0), 0);
-  const totalEarned = Math.floor(totalLikes / 10) * 5;
+  const totalEarned = snaps.reduce((sum: number, post: any) => sum + milestoneValue(likeCount(post)), 0);
 
   const deleteSnap = async (snapId: string) => {
     try {
@@ -1120,7 +950,7 @@ function SnapsTab({ posts, setPosts, colors, isDark }: any) {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 2 }}>
           {sortedSnaps.map((snap: any) => {
             const likes = snap.likes?.length || 0;
-            const earned = Math.floor(likes / 10) * 5;
+            const earned = milestoneValue(likes);
             const views = snap.views?.length || 0;
             return (
             <Ripple key={snap.id} onPress={() => setPreview(snap)} style={{ width: '32%', aspectRatio: 9 / 16, backgroundColor: '#111827', borderRadius: 4, overflow: 'hidden' }}>
@@ -1166,7 +996,7 @@ function SnapsTab({ posts, setPosts, colors, isDark }: any) {
                 <Text style={{ fontSize: 11, color: colors.textSecondary }}>Views</Text>
               </View>
               <View style={{ alignItems: 'center' }}>
-                <Text style={{ fontSize: 18, fontWeight: '800', color: '#059669' }}>+{Math.floor((preview?.likes?.length || 0) / 10) * 5}</Text>
+                <Text style={{ fontSize: 18, fontWeight: '800', color: '#059669' }}>+{milestoneValue((preview?.likes?.length || 0))}</Text>
                 <Text style={{ fontSize: 11, color: '#059669' }}>Earned</Text>
               </View>
             </View>
@@ -1174,12 +1004,12 @@ function SnapsTab({ posts, setPosts, colors, isDark }: any) {
               <View style={{ backgroundColor: '#f0fdf4', borderRadius: 10, borderWidth: 1, borderColor: '#bbf7d0', padding: 12, marginBottom: 16 }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
                   <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>Milestone progress</Text>
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>{(preview?.likes?.length || 0) % 10}/10</Text>
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>{(preview?.likes?.length || 0) % 5}/5</Text>
                 </View>
                 <View style={{ height: 6, backgroundColor: '#dcfce7', borderRadius: 3, overflow: 'hidden' }}>
-                  <View style={{ height: '100%', backgroundColor: '#10b981', width: `${((preview?.likes?.length || 0) % 10) / 10 * 100}%`, borderRadius: 3 }} />
+                  <View style={{ height: '100%', backgroundColor: '#10b981', width: `${((preview?.likes?.length || 0) % 5) / 5 * 100}%`, borderRadius: 3 }} />
                 </View>
-                <Text style={{ fontSize: 10, color: '#047857', marginTop: 4 }}>+5 coins every 10 likes</Text>
+                <Text style={{ fontSize: 10, color: '#047857', marginTop: 4 }}>499 Mobcoins every 5 likes</Text>
               </View>
             )}
             <Ripple onPress={() => deleteSnap(preview?.id)} style={{ backgroundColor: '#dc2626', paddingVertical: 14, borderRadius: 12, alignItems: 'center' }}>
@@ -1295,16 +1125,17 @@ function GrowTab({ stats, profile, postsCount, username, isOrg, colors, isDark, 
   );
 }
 
-function LeaderboardTab({ colors }: any) {
-  return (
-    <ScrollView style={{ padding: 16 }} contentContainerStyle={{ alignItems: 'center', paddingTop: 64 }}>
-      <View style={{ width: 48, height: 48, borderRadius: 12, backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center', marginBottom: 12 }}>
-        <Ionicons name="trophy" size={24} color="#d1d5db" />
-      </View>
-      <Text style={{ fontWeight: '700', fontSize: 15, color: colors.textPrimary }}>Leaderboard coming soon</Text>
-    </ScrollView>
-  );
-}
+const profileOptions = [
+  ['private_account', 'Private account', 'Only approved connections can see your posts.'],
+  ['show_activity_status', 'Activity status', 'Let connections see when you are active.'],
+  ['allow_message_requests', 'Message requests', 'Let people you don’t follow request a chat.'],
+  ['email_notifications', 'Email notifications', 'Get activity summaries by email.'],
+  ['push_notifications', 'Push notifications', 'Get alerts for likes, comments and messages.'],
+] as const;
+const publicDetails = [
+  ['website', 'Website'], ['location', 'Location'], ['contactEmail', 'Public email'],
+  ['contactPhone', 'Public phone'], ['orgDescription', 'Organisation description'], ['interests', 'Interests, separated by commas'],
+] as const;
 
 function EditProfileTab({ profile, setProfileData, username, isOrg, colors, isDark, accent }: any) {
   const [fields, setFields] = useState({
@@ -1312,7 +1143,16 @@ function EditProfileTab({ profile, setProfileData, username, isOrg, colors, isDa
     phone: profile?.phone || '',
     email: profile?.email || '',
     biography: profile?.biography || '',
+    website: profile?.website || '',
+    location: profile?.location || '',
+    contactEmail: profile?.contact_email || '',
+    contactPhone: profile?.contact_phone || '',
+    orgDescription: profile?.org_description || '',
+    interests: Array.isArray(profile?.interests) ? profile.interests.join(', ') : profile?.interests || '',
   });
+  const [visibility, setVisibility] = useState<Record<string, boolean>>(() => Object.fromEntries(
+    profileOptions.map(([key]) => [key, profile[key] === undefined ? key !== 'private_account' : String(profile[key]) === 'true'])
+  ));
   const [photoFile, setPhotoFile] = useState<any>(null);
   const [photoPreview, setPhotoPreview] = useState(profile?.profile_pic || DEFAULT_PIC);
   const [saving, setSaving] = useState(false);
@@ -1339,27 +1179,31 @@ function EditProfileTab({ profile, setProfileData, username, isOrg, colors, isDa
       setCoverSaving(true);
       try {
         const formData = new FormData();
-        formData.append('coverPhoto', { uri: asset.uri, type: asset.mimeType || 'image/jpeg', name: withExtension(asset.fileName, asset.mimeType, asset.uri) } as any);
+        await appendMedia(formData, 'coverPhoto', { uri: asset.uri, type: asset.mimeType || 'image/jpeg', name: withExtension(asset.fileName, asset.mimeType, asset.uri) });
         const res = await apiPost(`/profile/${encodeURIComponent(username || '')}/cover-photo`, formData) as any;
-        if (res?.data?.cover_photo) {
-          setCoverPreview(res.data.cover_photo);
-          invalidateProfileCache(username);
-        } else if (res?.cover_photo) {
-          setCoverPreview(res.cover_photo);
-          invalidateProfileCache(username);
-        }
-      } catch (e) { console.error('Cover upload failed', e); }
+        if (!res.ok || !res.data?.cover_photo) throw Error(res.error || 'Try again.');
+        setCoverPreview(res.data.cover_photo);
+        setProfileData((prev: any) => ({ ...prev, cover_photo: res.data.cover_photo }));
+        clearApiCache();
+        invalidateProfileCache(username);
+      } catch (e: any) {
+        setCoverPreview(profile.cover_photo || '');
+        Alert.alert('Couldn’t update cover photo', e.message);
+      }
       setCoverSaving(false);
     }
   };
 
   const handleCoverRemove = async () => {
     try {
-      await apiPost(`/profile/${encodeURIComponent(username || '')}/cover-photo/remove`, {});
+      const result = await apiPost(`/profile/${encodeURIComponent(username || '')}/cover-photo/remove`, {});
+      if (!result.ok) throw Error(result.error || 'Please try again.');
+      setProfileData((prev: any) => ({ ...prev, cover_photo: '' }));
       setCoverPreview('');
       setCoverFile(null);
+      clearApiCache();
       invalidateProfileCache(username);
-    } catch (e) { console.error('Cover remove failed', e); }
+    } catch (e: any) { Alert.alert('Couldn’t remove cover photo', e.message); }
   };
 
   const handlePhotoPick = async () => {
@@ -1378,12 +1222,19 @@ function EditProfileTab({ profile, setProfileData, username, isOrg, colors, isDa
       formData.append('phone', fields.phone || '');
       if (fields.email) formData.append('email', fields.email);
       if (fields.biography !== undefined) formData.append('biography', fields.biography);
+      for (const [key] of publicDetails) {
+        if (key === 'orgDescription' && !isOrg) continue;
+        formData.append(key, key === 'interests'
+          ? JSON.stringify(String(fields.interests).split(',').map(i => i.trim()).filter(Boolean).slice(0, 30))
+          : fields[key].trim());
+      }
+      for (const [key] of profileOptions) formData.append(key, String(visibility[key]));
       if (photoFile) {
-        formData.append('profilePicture', {
+        await appendMedia(formData, 'profilePicture', {
           uri: photoFile.uri,
           type: photoFile.mimeType || 'image/jpeg',
           name: withExtension(photoFile.fileName, photoFile.mimeType, photoFile.uri),
-        } as any);
+        });
       }
       const res = await updateProfileAPI(username, formData);
       if (!res.ok) throw new Error(res.error || 'Update failed');
@@ -1392,6 +1243,7 @@ function EditProfileTab({ profile, setProfileData, username, isOrg, colors, isDa
       } else if (res.data) {
         setProfileData((prev: any) => ({ ...prev, ...res.data }));
       }
+      clearApiCache();
       invalidateProfileCache(username);
       setStatusMsg({ text: 'Profile updated!', ok: true });
     } catch (err: any) { setStatusMsg({ text: err.message, ok: false }); }
@@ -1425,6 +1277,7 @@ function EditProfileTab({ profile, setProfileData, username, isOrg, colors, isDa
       if (!res.ok) throw new Error(res.error || 'Failed to switch mode');
       const updatedType = res.data?.profile_type;
       if (updatedType) setProfileData((prev: any) => ({ ...prev, profile_type: updatedType }));
+      clearApiCache();
       invalidateProfileCache(username);
       const uiDisplayText = updatedType === 'Organisation' ? 'Professional' : 'Personal';
       setStatusMsg({ text: `Switched to ${uiDisplayText}!`, ok: true });
@@ -1446,7 +1299,7 @@ function EditProfileTab({ profile, setProfileData, username, isOrg, colors, isDa
       </Ripple>
 
       <View style={[styles.cardBlock, { backgroundColor: colors.card, borderColor: colors.border, padding: 0, overflow: 'hidden' }]}>
-        <View style={{ height: 100, backgroundColor: isDark ? '#1e293b' : '#f1f5f9' }}>
+        <View style={{ height: 100, backgroundColor: isDark ? '#303030' : '#f1f5f9' }}>
           {coverPreview ? (
             <Image source={{ uri: coverPreview }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
           ) : (
@@ -1483,7 +1336,7 @@ function EditProfileTab({ profile, setProfileData, username, isOrg, colors, isDa
               <Text style={{ fontWeight: '600', color: colors.textPrimary, fontSize: 13 }}>Account type</Text>
               {isOrg && <View style={{ backgroundColor: '#7c3aed', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 3 }}><Text style={{ color: '#fff', fontSize: 9, fontWeight: '800' }}>PRO</Text></View>}
             </View>
-            <Text style={{ fontSize: 11, color: colors.textSecondary }}>{isOrg ? 'Professional account' : 'Personal account'}</Text>
+            <Text style={{ fontSize: 11, color: colors.textSecondary }}>{isOrg ? 'Organisation account' : 'Personal account'}</Text>
           </View>
         </View>
         <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
@@ -1491,12 +1344,33 @@ function EditProfileTab({ profile, setProfileData, username, isOrg, colors, isDa
 
       <View style={[styles.cardBlock, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textSecondary, marginBottom: 12 }}>PERSONAL DETAILS</Text>
-        <TextInput placeholder="Full name" placeholderTextColor={colors.textSecondary} value={fields.fullName} onChangeText={v => setFields(prev => ({ ...prev, fullName: v }))} style={[styles.input, { backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
+        <TextInput placeholder="Full name" placeholderTextColor={colors.textSecondary} value={fields.fullName} onChangeText={v => setFields(prev => ({ ...prev, fullName: v }))} style={[styles.input, { backgroundColor: isDark ? '#303030' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <TextInput placeholder="Phone" placeholderTextColor={colors.textSecondary} value={fields.phone} onChangeText={v => setFields(prev => ({ ...prev, phone: v }))} keyboardType="phone-pad" style={[styles.input, { flex: 1, backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
-          <TextInput placeholder="Email" placeholderTextColor={colors.textSecondary} value={fields.email} onChangeText={v => setFields(prev => ({ ...prev, email: v }))} keyboardType="email-address" style={[styles.input, { flex: 1, backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
+          <TextInput placeholder="Phone" placeholderTextColor={colors.textSecondary} value={fields.phone} onChangeText={v => setFields(prev => ({ ...prev, phone: v }))} keyboardType="phone-pad" style={[styles.input, { flex: 1, backgroundColor: isDark ? '#303030' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
+          <TextInput placeholder="Email" placeholderTextColor={colors.textSecondary} value={fields.email} onChangeText={v => setFields(prev => ({ ...prev, email: v }))} keyboardType="email-address" style={[styles.input, { flex: 1, backgroundColor: isDark ? '#303030' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
         </View>
-        <TextInput placeholder="Bio" placeholderTextColor={colors.textSecondary} value={fields.biography} onChangeText={v => setFields(prev => ({ ...prev, biography: v }))} multiline numberOfLines={3} style={[styles.input, { backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border, minHeight: 80, textAlignVertical: 'top', paddingTop: 14 }]} />
+        <TextInput placeholder="Bio" placeholderTextColor={colors.textSecondary} value={fields.biography} onChangeText={v => setFields(prev => ({ ...prev, biography: v }))} multiline numberOfLines={3} style={[styles.input, { backgroundColor: isDark ? '#303030' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border, minHeight: 80, textAlignVertical: 'top', paddingTop: 14 }]} />
+        <Text style={[styles.sectionLabel, { color: colors.textSecondary, marginVertical: 12 }]}>PUBLIC DETAILS</Text>
+        {publicDetails.map(([key, label]) => (key !== 'orgDescription' || isOrg) && (
+          <View key={key}>
+            <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 6 }}>{label}</Text>
+            <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={colors.textSecondary}
+              autoCapitalize="none" value={fields[key]} onChangeText={value => setFields(prev => ({ ...prev, [key]: value }))}
+              keyboardType={key === 'website' ? 'url' : key === 'contactEmail' ? 'email-address' : key === 'contactPhone' ? 'phone-pad' : 'default'}
+              style={[styles.input, { fontSize: 16, backgroundColor: colors.track, color: colors.textPrimary, borderColor: colors.border }]} />
+          </View>
+        ))}
+        <Text style={[styles.sectionLabel, { color: colors.textSecondary, marginVertical: 12 }]}>PRIVACY &amp; NOTIFICATIONS</Text>
+        {profileOptions.map(([key, label, description]) => (
+          <View key={key} style={{ flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 12 }}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={{ color: colors.textPrimary, fontWeight: '700' }}>{label}</Text>
+              <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{description}</Text>
+            </View>
+            <Switch accessibilityLabel={label} value={visibility[key]} trackColor={{ true: colors.primary }}
+              onValueChange={value => setVisibility(prev => ({ ...prev, [key]: value }))} />
+          </View>
+        ))}
         {statusMsg && (
           <View style={{ backgroundColor: statusMsg.ok ? '#d1fae5' : '#fee2e2', padding: 10, borderRadius: 8, marginBottom: 12 }}>
             <Text style={{ color: statusMsg.ok ? '#065f46' : '#991b1b', fontSize: 12, fontWeight: '600' }}>{statusMsg.text}</Text>
@@ -1522,9 +1396,9 @@ function EditProfileTab({ profile, setProfileData, username, isOrg, colors, isDa
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
             <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Change password</Text>
-            <TextInput placeholder="Current password" placeholderTextColor={colors.textSecondary} value={pwFields.current} onChangeText={v => setPwFields(prev => ({ ...prev, current: v }))} secureTextEntry style={[styles.input, { backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
-            <TextInput placeholder="New password (8+ chars)" placeholderTextColor={colors.textSecondary} value={pwFields.newPw} onChangeText={v => setPwFields(prev => ({ ...prev, newPw: v }))} secureTextEntry style={[styles.input, { backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
-            <TextInput placeholder="Confirm new password" placeholderTextColor={colors.textSecondary} value={pwFields.confirm} onChangeText={v => setPwFields(prev => ({ ...prev, confirm: v }))} secureTextEntry style={[styles.input, { backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
+            <TextInput placeholder="Current password" placeholderTextColor={colors.textSecondary} value={pwFields.current} onChangeText={v => setPwFields(prev => ({ ...prev, current: v }))} secureTextEntry style={[styles.input, { backgroundColor: isDark ? '#303030' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
+            <TextInput placeholder="New password (8+ chars)" placeholderTextColor={colors.textSecondary} value={pwFields.newPw} onChangeText={v => setPwFields(prev => ({ ...prev, newPw: v }))} secureTextEntry style={[styles.input, { backgroundColor: isDark ? '#303030' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
+            <TextInput placeholder="Confirm new password" placeholderTextColor={colors.textSecondary} value={pwFields.confirm} onChangeText={v => setPwFields(prev => ({ ...prev, confirm: v }))} secureTextEntry style={[styles.input, { backgroundColor: isDark ? '#303030' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
             {pwStatus && (
               <View style={{ backgroundColor: pwStatus.ok ? '#d1fae5' : '#fee2e2', padding: 10, borderRadius: 8, marginBottom: 12 }}>
                 <Text style={{ color: pwStatus.ok ? '#065f46' : '#991b1b', fontSize: 12, fontWeight: '600' }}>{pwStatus.text}</Text>
@@ -1581,7 +1455,7 @@ function EditProfileTab({ profile, setProfileData, username, isOrg, colors, isDa
               </View>
               {!isOrg && (
                 <Ripple onPress={() => setMigrationModal(true)} style={{ marginTop: 12, paddingVertical: 10, borderRadius: 8, backgroundColor: '#7c3aed', alignItems: 'center' }}>
-                  <Text style={{ color: '#fff', fontWeight: '600', fontSize: 12 }}>{modeSaving ? 'Switching...' : 'Switch to Professional'}</Text>
+                  <Text style={{ color: '#fff', fontWeight: '600', fontSize: 12 }}>{modeSaving ? 'Switching...' : 'Switch to Organisation'}</Text>
                 </Ripple>
               )}
             </View>
@@ -1638,6 +1512,16 @@ function PrefsTab({ user, setProfileData, username, colors, isDark, accent }: an
   const { themeMode, setThemeMode } = useTheme();
   const [offlineMode, setOfflineMode] = useState(false);
   const [dataSaver, setDataSaver] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    AsyncStorage.multiGet(['tmob_offline_mode', 'tmob_data_saver']).then(([offline, saver]) => {
+      if (mounted) {
+        setOfflineMode(offline[1] === 'true');
+        setDataSaver(saver[1] === 'true');
+      }
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, []);
   const [notifs, setNotifs] = useState(user?.notification_prefs || {
     likes: { inApp: true, email: true },
     comments: { inApp: true, email: true },
@@ -1659,8 +1543,13 @@ function PrefsTab({ user, setProfileData, username, colors, isDark, accent }: an
     setAutoSaving(true);
     try {
       const res = await updateNotificationPrefsAPI(username, updated);
-      if (res.ok && setProfileData) setProfileData((prev: any) => ({ ...prev, notification_prefs: updated }));
-    } catch { setNotifs(user?.notification_prefs || notifs); }
+      if (!res.ok) throw Error(res.error || 'Please try again.');
+      clearApiCache();
+      setProfileData((prev: any) => ({ ...prev, notification_prefs: updated }));
+    } catch (e: any) {
+      setNotifs(notifs);
+      Alert.alert('Couldn’t save preferences', e.message);
+    }
     setTimeout(() => setAutoSaving(false), 600);
   };
 
@@ -1721,6 +1610,9 @@ function PrefsTab({ user, setProfileData, username, colors, isDark, accent }: an
             <Text style={{ fontSize: 11, color: colors.textSecondary }}>Browse cached content when offline</Text>
           </View>
           <Ripple
+            accessibilityRole="switch"
+            accessibilityLabel="Offline Mode"
+            accessibilityState={{ checked: offlineMode }}
             onPress={() => {
               const next = !offlineMode;
               setOfflineMode(next);
@@ -1732,7 +1624,7 @@ function PrefsTab({ user, setProfileData, username, colors, isDark, accent }: an
           </Ripple>
         </View>
         <Text style={{ fontSize: 10, color: colors.textSecondary, marginTop: 8, lineHeight: 16 }}>
-          {offlineMode ? 'Content you load will be cached for offline browsing.' : 'Turn on to cache posts and snaps for offline browsing.'}
+          {offlineMode ? 'Recent feed posts are available offline.' : 'Keep recent feed posts on your device.'}
         </Text>
       </View>
 
@@ -1743,6 +1635,9 @@ function PrefsTab({ user, setProfileData, username, colors, isDark, accent }: an
             <Text style={{ fontSize: 11, color: colors.textSecondary }}>Lower quality images to save data</Text>
           </View>
           <Ripple
+            accessibilityRole="switch"
+            accessibilityLabel="Data Saver"
+            accessibilityState={{ checked: dataSaver }}
             onPress={() => {
               const next = !dataSaver;
               setDataSaver(next);
@@ -1754,7 +1649,7 @@ function PrefsTab({ user, setProfileData, username, colors, isDark, accent }: an
           </Ripple>
         </View>
         <Text style={{ fontSize: 10, color: colors.textSecondary, marginTop: 8, lineHeight: 16 }}>
-          {dataSaver ? 'Images will use low-quality Cloudinary compression.' : 'Images load at original quality.'}
+          {dataSaver ? 'The feed uses smaller images when available.' : 'The feed uses standard image quality.'}
         </Text>
       </View>
 
@@ -1770,7 +1665,7 @@ function PrefsTab({ user, setProfileData, username, colors, isDark, accent }: an
                 <Text style={{ color: colors.textSecondary, fontSize: 11, marginBottom: 8 }}>{item.sub}</Text>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   {['inApp', 'email'].map(channel => (
-                    <Ripple key={channel} onPress={() => updateNotifPref(item.id, channel)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 6, backgroundColor: prefVal[channel] ? '#EEF1FE' : isDark ? '#1e293b' : '#f3f4f6', borderWidth: 1, borderColor: prefVal[channel] ? '#C1CBFD' : colors.border }}>
+                    <Ripple key={channel} onPress={() => updateNotifPref(item.id, channel)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 6, backgroundColor: prefVal[channel] ? '#EEF1FE' : isDark ? '#303030' : '#f3f4f6', borderWidth: 1, borderColor: prefVal[channel] ? '#C1CBFD' : colors.border }}>
                       <View style={{ width: 28, height: 16, borderRadius: 8, backgroundColor: prefVal[channel] ? '#2B3EE8' : '#d1d5db', padding: 2 }}>
                         <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: '#fff', transform: [{ translateX: prefVal[channel] ? 12 : 0 }] }} />
                       </View>
@@ -1783,74 +1678,6 @@ function PrefsTab({ user, setProfileData, username, colors, isDark, accent }: an
           })}
         </View>
       ))}
-    </ScrollView>
-  );
-}
-
-function DangerTab({ username, handleLogout, colors, isDark }: any) {
-  const [confirmVal, setConfirmVal] = useState('');
-  const [deactivating, setDeactivating] = useState(false);
-
-  const handleDeactivate = async () => {
-    if (confirmVal !== username) return;
-    setDeactivating(true);
-    try {
-      const res = await deactivateAccountAPI(username);
-      if (res.ok) {
-        handleLogout();
-      } else {
-        Alert.alert('Error', res.error || 'Deactivation failed');
-      }
-    } catch {
-      Alert.alert('Error', 'Deactivation failed');
-    } finally {
-      setDeactivating(false);
-    }
-  };
-
-  return (
-    <ScrollView style={{ padding: 16 }}>
-      <Text style={[styles.subTitle, { color: colors.textPrimary }]}>Account</Text>
-
-      <View style={[styles.cardBlock, { backgroundColor: colors.card, borderColor: colors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <Ionicons name="log-out-outline" size={18} color={colors.textSecondary} />
-          <View>
-            <Text style={{ fontWeight: '600', color: colors.textPrimary, fontSize: 13 }}>Log out</Text>
-            <Text style={{ fontSize: 11, color: colors.textSecondary }}>Sign out of your account</Text>
-          </View>
-        </View>
-        <Ripple onPress={handleLogout} style={{ paddingVertical: 8, paddingHorizontal: 14, backgroundColor: isDark ? '#374151' : '#f3f4f6', borderRadius: 8 }}>
-          <Text style={{ color: colors.textPrimary, fontWeight: '600', fontSize: 12 }}>Log out</Text>
-        </Ripple>
-      </View>
-
-      <View style={[styles.cardBlock, { backgroundColor: colors.card, borderColor: '#fecaca', borderWidth: 2 }]}>
-        <View style={{ backgroundColor: '#fef2f2', padding: 12, borderRadius: 10, marginBottom: 16 }}>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Ionicons name="warning" size={18} color="#dc2626" />
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontWeight: '700', color: '#991b1b', fontSize: 13 }}>Delete account</Text>
-              <Text style={{ fontSize: 11, color: '#b91c1c', marginTop: 4 }}>This will permanently delete your account, all posts, and data. Cannot be undone.</Text>
-            </View>
-          </View>
-        </View>
-        <Text style={{ fontSize: 11, color: colors.textSecondary, marginBottom: 8 }}>Type <Text style={{ fontWeight: '700', color: colors.textPrimary }}>@{username}</Text> to confirm</Text>
-        <TextInput
-          placeholder={`@${username}`}
-          placeholderTextColor={colors.textSecondary}
-          value={confirmVal}
-          onChangeText={setConfirmVal}
-          style={[styles.input, { backgroundColor: isDark ? '#1e293b' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]}
-        />
-        <Ripple
-          onPress={handleDeactivate}
-          disabled={confirmVal !== username || deactivating}
-          style={{ backgroundColor: '#dc2626', paddingVertical: 14, borderRadius: 12, alignItems: 'center', marginTop: 12, opacity: (confirmVal !== username || deactivating) ? 0.3 : 1 }}
-        >
-          {deactivating ? <ActivityIndicator color="#fff" /> : <Text style={{ color: '#fff', fontWeight: '800', fontSize: 15 }}>Delete my account permanently</Text>}
-        </Ripple>
-      </View>
     </ScrollView>
   );
 }

@@ -2,8 +2,9 @@
 // Port of client/src/components/layout/AppWrapper.jsx <DisabledScreen />.
 import React from 'react';
 import {
-  View, Text, ScrollView, StyleSheet, Linking, TouchableOpacity,
+  View, ScrollView, StyleSheet, Linking, TouchableOpacity,
 } from 'react-native';
+import { Text } from './Text';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { useTheme } from '../context/ThemeContext';
@@ -42,18 +43,18 @@ export default function DisabledScreen() {
 
           <View style={s.body}>
             <Text style={[s.sectionTitle, { color: colors.textSecondary }]}>Why this happened</Text>
-            <Text style={[s.paragraph, { color: isDark ? '#cbd5e1' : '#334155' }]}>
+            <Text style={[s.paragraph, { color: isDark ? '#cbd5e1' : '#404040' }]}>
               After a recent review, we determined that your account activity did not comply with our
               Terms and Conditions. As a result, your access has been restricted.
             </Text>
-            <Text style={[s.paragraph, { color: isDark ? '#cbd5e1' : '#334155' }]}>
+            <Text style={[s.paragraph, { color: isDark ? '#cbd5e1' : '#404040' }]}>
               You are no longer able to post, like, comment, or interact with content on Textmob.
             </Text>
 
             <View style={s.divider} />
 
             <Text style={[s.sectionTitle, { color: colors.textSecondary }]}>How to appeal</Text>
-            <Text style={[s.paragraph, { color: isDark ? '#cbd5e1' : '#334155' }]}>
+            <Text style={[s.paragraph, { color: isDark ? '#cbd5e1' : '#404040' }]}>
               If you believe this was a mistake or would like to request reactivation, please reach
               out to our support team via WhatsApp:
             </Text>
@@ -67,7 +68,7 @@ export default function DisabledScreen() {
                   onPress={() => openLink(l.url)}
                   activeOpacity={0.7}
                 >
-                  <Ionicons name="logo-whatsapp" size={18} color="#2563eb" />
+                  <Ionicons name="logo-whatsapp" size={18} color="#2B3EE8" />
                   <Text style={[s.waText, { color: colors.textPrimary }]}>{l.label}</Text>
                 </TouchableOpacity>
               ))}

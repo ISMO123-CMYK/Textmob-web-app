@@ -1,9 +1,10 @@
 ﻿import React, { useState, useEffect } from 'react';
 import {
-  View, Text, TextInput, StyleSheet,
+  View, TextInput, StyleSheet,
   ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform,
   Modal,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -32,7 +33,7 @@ const STEPS: Step[] = [
     subtitle: 'How should we reach you?',
     fields: [
       { name: 'email', label: 'Email address', type: 'email', required: true },
-      { name: 'phone', label: 'Phone number', type: 'phone', required: false },
+      { name: 'phone', label: 'Phone number', type: 'phone', required: true },
     ],
   },
   {
@@ -347,7 +348,7 @@ function makeStyles(colors: any, isDark: boolean) {
       backgroundColor: '#e5e7eb',
     },
     stepDotPast: { width: 24, backgroundColor: '#93c5fd' },
-    stepDotActive: { width: 32, backgroundColor: '#2563eb' },
+    stepDotActive: { width: 32, backgroundColor: '#2B3EE8' },
     stepCount: { marginLeft: 'auto', fontSize: 11, color: colors.textSecondary, fontWeight: '500' },
     title: { fontSize: 20, fontWeight: '700', color: colors.textPrimary },
     subtitle: { fontSize: 12, color: colors.textSecondary, marginTop: 2, marginBottom: 16 },
@@ -360,7 +361,7 @@ function makeStyles(colors: any, isDark: boolean) {
       paddingHorizontal: 16,
       paddingVertical: 14,
       fontSize: 14,
-      backgroundColor: isDark ? '#1e293b' : '#f9fafb',
+      backgroundColor: isDark ? '#303030' : '#f9fafb',
       color: colors.textPrimary,
     },
     selectWrapper: { position: 'relative' },
@@ -390,7 +391,7 @@ function makeStyles(colors: any, isDark: boolean) {
     primaryBtn: {
       height: 44,
       borderRadius: 22,
-      backgroundColor: '#2563eb',
+      backgroundColor: '#2B3EE8',
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -408,7 +409,7 @@ function makeStyles(colors: any, isDark: boolean) {
     backBtnText: { fontSize: 14, fontWeight: '600', color: colors.textSecondary },
     switchBtn: { alignItems: 'center', marginTop: 12 },
     switchBtnText: { fontSize: 12, color: colors.textSecondary },
-    switchBtnLink: { fontWeight: '700', color: '#2563eb' },
+    switchBtnLink: { fontWeight: '700', color: '#2B3EE8' },
     modalOverlay: {
       flex: 1,
       backgroundColor: 'rgba(0,0,0,0.5)',
@@ -455,6 +456,6 @@ function makeStyles(colors: any, isDark: boolean) {
       textTransform: 'uppercase',
       letterSpacing: 1.2,
     },
-    detailValue: { fontSize: 14, fontWeight: '600', color: '#1e293b', marginTop: 2 },
+    detailValue: { fontSize: 14, fontWeight: '600', color: '#303030', marginTop: 2 },
   });
 }

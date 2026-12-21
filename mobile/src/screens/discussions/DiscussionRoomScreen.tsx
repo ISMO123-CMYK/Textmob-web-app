@@ -1,11 +1,14 @@
+import { appendMedia } from '../../utils/media';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, FlatList, TextInput, StyleSheet, Modal, ActivityIndicator, Image, ScrollView, Share, KeyboardAvoidingView, Keyboard, Platform } from 'react-native';
+import { View, FlatList, TextInput, StyleSheet, Modal, ActivityIndicator, Image, ScrollView, Share, KeyboardAvoidingView, Keyboard, Platform } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useKeyboardPad } from '../../hooks/useKeyboardPad';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { apiGet, apiPost, uploadFile, API_BASE_URL } from '../../api/client';
 import { playClick } from '../../utils/sound';
+import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import * as ImagePicker from 'expo-image-picker';
 import io from 'socket.io-client';
@@ -17,6 +20,7 @@ import {
 type Props = { roomId: string; onBack: () => void; onProfile: (u: string) => void };
 
 export default function DiscussionRoomScreen({ roomId, onBack, onProfile }: Props) {
+  const styles = useStyles();
   const { username: currentUser } = useAuth();
   const { containerRef, keyboardPad } = useKeyboardPad();
   const [room, setRoom] = useState<Room | null>(null);
@@ -286,7 +290,7 @@ export default function DiscussionRoomScreen({ roomId, onBack, onProfile }: Prop
         const asset = result.assets[0];
         setUploadingImage(true);
         const fd = new FormData();
-        fd.append('media', { uri: asset.uri, type: (asset as any).mimeType || 'image/jpeg', name: (asset as any).fileName || `discussion_${Date.now()}.jpg` } as any);
+        await appendMedia(fd, 'media', { uri: asset.uri, type: (asset as any).mimeType || 'image/jpeg', name: (asset as any).fileName || `discussion_${Date.now()}.jpg` });
         fd.append('username', currentUser || '');
         fd.append('roomId', roomId);
         // Expo's winter fetch rejects RN's `{uri,name,type}` FormData parts;
@@ -521,10 +525,10 @@ export default function DiscussionRoomScreen({ roomId, onBack, onProfile }: Prop
 
       {/* Room menu */}
       <Modal visible={showMenu} transparent animationType="fade">
-        <Ripple style={styles.menuOverlay} activeOpacity={1} onPress={() => setShowMenu(false)}>
+        <Ripple accessibilityRole={undefined} style={styles.menuOverlay} activeOpacity={1} onPress={() => setShowMenu(false)}>
           <View style={styles.menuPanel} onStartShouldSetResponder={() => true}>
             <Ripple onPress={handleShareLink} style={styles.menuItem}>
-              <Ionicons name="link-outline" size={16} color="#374151" /><Text style={styles.menuItemText}>Copy link</Text>
+              <Ionicons name="link-outline" size={16} color="#374151" /><Text style={styles.menuItemText}>Share link</Text>
             </Ripple>
             {isLive && isHost && (
               <>
@@ -550,7 +554,8 @@ export default function DiscussionRoomScreen({ roomId, onBack, onProfile }: Prop
 
       {/* About + members sheet */}
       <Modal visible={showMembers} transparent animationType="slide">
-        <Ripple style={styles.sheetOverlay} activeOpacity={1} onPress={() => setShowMembers(false)}>
+        <View style={styles.sheetOverlay}>
+          <Ripple style={StyleSheet.absoluteFill} accessibilityLabel="Dismiss" onPress={() => setShowMembers(false)} />
           <View style={styles.sheet} onStartShouldSetResponder={() => true}>
             <View style={styles.sheetHandle} />
             <View style={styles.sheetHeadRow}>
@@ -600,7 +605,7 @@ export default function DiscussionRoomScreen({ roomId, onBack, onProfile }: Prop
               )}
             </ScrollView>
           </View>
-        </Ripple>
+        </View>
       </Modal>
 
       {!isLive && (
@@ -777,7 +782,7 @@ export default function DiscussionRoomScreen({ roomId, onBack, onProfile }: Prop
 
       {/* Host settings */}
       <Modal visible={showHostPanel} transparent animationType="fade">
-        <Ripple style={styles.menuOverlay} activeOpacity={1} onPress={() => setShowHostPanel(false)}>
+        <Ripple accessibilityRole={undefined} style={styles.menuOverlay} activeOpacity={1} onPress={() => setShowHostPanel(false)}>
           <View style={styles.hostPanel} onStartShouldSetResponder={() => true}>
             <View style={styles.hostPanelHead}>
               <Text style={styles.hostPanelTitle}>Settings</Text>
@@ -800,10 +805,11 @@ export default function DiscussionRoomScreen({ roomId, onBack, onProfile }: Prop
 
       {/* Lightbox */}
       <Modal visible={!!lightboxUrl} transparent animationType="fade">
-        <Ripple style={styles.lightbox} activeOpacity={1} onPress={() => setLightboxUrl(null)}>
+        <View style={styles.lightbox}>
+          <Ripple style={StyleSheet.absoluteFill} accessibilityLabel="Dismiss" onPress={() => setLightboxUrl(null)} />
           <Ripple onPress={() => setLightboxUrl(null)} style={styles.lightboxX}><Ionicons name="close" size={28} color="#fff" /></Ripple>
           {lightboxUrl ? <Image source={{ uri: lightboxUrl }} style={styles.lightboxImg} resizeMode="contain" /> : null}
-        </Ripple>
+        </View>
       </Modal>
     </SafeAreaView>
   );
@@ -834,6 +840,7 @@ const MessageRow = React.memo(function MessageRow({
   item, hostUsername, currentUser, isHost, isLive, pic, verified, actionsOpen,
   onToggleActions, onProfile, onScrollTo, onOpenPicker, onReply, onPin, onDelete, onReact, onOpenLightbox,
 }: MessageRowProps) {
+  const styles = useStyles();
   const msg = item.msg;
   const isMsgHost = msg.username === hostUsername;
   const canDelete = isHost || msg.username === currentUser;
@@ -927,6 +934,7 @@ const MessageRow = React.memo(function MessageRow({
 function MemberRow({ username, isHost, pic, verified, onPress }: {
   username: string; isHost?: boolean; pic?: string; verified?: boolean; onPress: (u: string) => void;
 }) {
+  const styles = useStyles();
   return (
     <Ripple onPress={() => onPress(username)} style={styles.memberRow}>
       <Image source={{ uri: pic || DEFAULT_PIC }} style={styles.memberPic} />
@@ -937,154 +945,159 @@ function MemberRow({ username, isHost, pic, verified, onPress }: {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
+function useStyles() {
+  const { colors } = useTheme();
+  return useMemo(() => makeStyles(colors), [colors]);
+}
+
+const makeStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.card },
   centerFill: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 12, padding: 16 },
   // Header
-  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.border },
   backBtn: { padding: 6 },
-  headerHash: { width: 26, height: 26, borderRadius: 8, backgroundColor: '#eef2f7', alignItems: 'center', justifyContent: 'center' },
-  headerHashText: { fontSize: 15, fontWeight: 'bold', color: '#9ca3af', lineHeight: 17 },
-  headerTitle: { fontSize: 15, fontWeight: 'bold', color: '#111827' },
-  headerSub: { fontSize: 11, color: '#9ca3af', marginTop: 1 },
+  headerHash: { width: 26, height: 26, borderRadius: 8, backgroundColor: colors.track, alignItems: 'center', justifyContent: 'center' },
+  headerHashText: { fontSize: 15, fontWeight: 'bold', color: colors.textSecondary, lineHeight: 17 },
+  headerTitle: { fontSize: 15, fontWeight: 'bold', color: colors.textPrimary },
+  headerSub: { fontSize: 11, color: colors.textSecondary, marginTop: 1 },
   headerIconBtn: { padding: 6 },
   // States
-  emptyHash: { width: 56, height: 56, borderRadius: 18, backgroundColor: '#eef2f7', alignItems: 'center', justifyContent: 'center' },
+  emptyHash: { width: 56, height: 56, borderRadius: 18, backgroundColor: colors.track, alignItems: 'center', justifyContent: 'center' },
   emptyHashText: { fontSize: 28, fontWeight: 'bold', color: '#cbd5e1' },
-  emptyText: { fontSize: 14, fontWeight: '600', color: '#9ca3af' },
-  linkText: { fontSize: 14, color: '#2B3EE8', fontWeight: 'bold' },
+  emptyText: { fontSize: 14, fontWeight: '600', color: colors.textSecondary },
+  linkText: { fontSize: 14, color: colors.primary, fontWeight: 'bold' },
   // Paywall
-  paywallCard: { backgroundColor: '#fff', borderRadius: 16, padding: 32, width: '100%', maxWidth: 320, alignItems: 'center', borderWidth: 1, borderColor: '#f3f4f6' },
-  paywallIcon: { width: 56, height: 56, borderRadius: 16, backgroundColor: '#f3f4f6', alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
-  paywallTitle: { fontSize: 16, fontWeight: 'bold', color: '#111827', textAlign: 'center' },
-  paywallHost: { fontSize: 12, color: '#9ca3af', marginTop: 4, textAlign: 'center' },
+  paywallCard: { backgroundColor: colors.card, borderRadius: 16, padding: 32, width: '100%', maxWidth: 320, alignItems: 'center', borderWidth: 1, borderColor: colors.border },
+  paywallIcon: { width: 56, height: 56, borderRadius: 16, backgroundColor: colors.track, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  paywallTitle: { fontSize: 16, fontWeight: 'bold', color: colors.textPrimary, textAlign: 'center' },
+  paywallHost: { fontSize: 12, color: colors.textSecondary, marginTop: 4, textAlign: 'center' },
   paywallBanner: { backgroundColor: '#fefce8', borderWidth: 1, borderColor: '#fef08a', borderRadius: 12, padding: 12, width: '100%', marginTop: 16, alignItems: 'center' },
   paywallBannerTitle: { fontSize: 12, fontWeight: 'bold', color: '#a16207' },
   paywallBannerSub: { fontSize: 12, color: '#a16207', marginTop: 2 },
   paywallBtn: { backgroundColor: '#eab308', paddingVertical: 12, borderRadius: 999, width: '100%', alignItems: 'center', marginTop: 16 },
   paywallBtnText: { color: '#fff', fontSize: 14, fontWeight: 'bold' },
-  paywallBack: { fontSize: 12, color: '#9ca3af', fontWeight: '600', marginTop: 16 },
+  paywallBack: { fontSize: 12, color: colors.textSecondary, fontWeight: '600', marginTop: 16 },
   // Menu
   menuOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.2)' },
-  menuPanel: { position: 'absolute', top: 70, right: 16, backgroundColor: '#fff', borderRadius: 16, paddingVertical: 4, width: 192, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 8, elevation: 4, borderWidth: 1, borderColor: '#f3f4f6' },
+  menuPanel: { position: 'absolute', top: 70, right: 16, backgroundColor: colors.card, borderRadius: 16, paddingVertical: 4, width: 192, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 8, elevation: 4, borderWidth: 1, borderColor: colors.border },
   menuItem: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
-  menuItemText: { fontSize: 14, fontWeight: '500', color: '#374151' },
+  menuItemText: { fontSize: 14, fontWeight: '500', color: colors.textPrimary },
   // Members sheet
   sheetOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 16, paddingBottom: 8, paddingTop: 8 },
-  sheetHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: '#e5e7eb', marginBottom: 10 },
+  sheet: { backgroundColor: colors.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: 16, paddingBottom: 8, paddingTop: 8 },
+  sheetHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: colors.track, marginBottom: 10 },
   sheetHeadRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
   sheetTabs: { flexDirection: 'row', gap: 6 },
-  sheetTab: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, backgroundColor: '#f3f4f6' },
+  sheetTab: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, backgroundColor: colors.track },
   sheetTabActive: { backgroundColor: '#2B3EE8' },
-  sheetTabText: { fontSize: 12, fontWeight: '700', color: '#6b7280' },
+  sheetTabText: { fontSize: 12, fontWeight: '700', color: colors.textSecondary },
   sheetTabTextActive: { color: '#fff' },
-  aboutTitle: { fontSize: 16, fontWeight: 'bold', color: '#111827', marginTop: 4 },
-  aboutDesc: { fontSize: 13, color: '#4b5563', lineHeight: 19, marginTop: 8 },
+  aboutTitle: { fontSize: 16, fontWeight: 'bold', color: colors.textPrimary, marginTop: 4 },
+  aboutDesc: { fontSize: 13, color: colors.textSecondary, lineHeight: 19, marginTop: 8 },
   aboutChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-  aboutChip: { borderWidth: 1, borderColor: '#e5e7eb', backgroundColor: '#fff', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  aboutChipText: { fontSize: 11, fontWeight: '600', color: '#6b7280' },
+  aboutChip: { borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
+  aboutChipText: { fontSize: 11, fontWeight: '600', color: colors.textSecondary },
   aboutRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 },
-  aboutRowText: { fontSize: 13, color: '#4b5563' },
-  sheetSection: { fontSize: 10, fontWeight: 'bold', color: '#9ca3af', letterSpacing: 0.8, marginTop: 14, marginBottom: 6 },
+  aboutRowText: { fontSize: 13, color: colors.textSecondary },
+  sheetSection: { fontSize: 10, fontWeight: 'bold', color: colors.textSecondary, letterSpacing: 0.8, marginTop: 14, marginBottom: 6 },
   memberRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7, paddingHorizontal: 4 },
-  memberPic: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#f3f4f6' },
-  memberName: { flex: 1, fontSize: 13, fontWeight: '600', color: '#1f2937' },
+  memberPic: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.track },
+  memberName: { flex: 1, fontSize: 13, fontWeight: '600', color: colors.textPrimary },
   // Ended + pinned
-  endedBanner: { paddingVertical: 10, backgroundColor: '#f3f4f6', borderBottomWidth: 1, borderBottomColor: '#e5e7eb', alignItems: 'center' },
-  endedBannerTitle: { fontSize: 12, fontWeight: 'bold', color: '#9ca3af' },
-  endedBannerSub: { fontSize: 12, color: '#9ca3af', marginTop: 2 },
+  endedBanner: { paddingVertical: 10, backgroundColor: colors.track, borderBottomWidth: 1, borderBottomColor: colors.border, alignItems: 'center' },
+  endedBannerTitle: { fontSize: 12, fontWeight: 'bold', color: colors.textSecondary },
+  endedBannerSub: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
   pinnedBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 16, backgroundColor: '#fefce8', borderBottomWidth: 1, borderBottomColor: '#fef08a' },
   pinnedText: { fontSize: 12, color: '#a16207', flex: 1 },
   // Messages
   messagesContainer: { padding: 16, paddingBottom: 8 },
-  welcome: { alignItems: 'flex-start', paddingVertical: 24, borderBottomWidth: 1, borderBottomColor: '#f3f4f6', marginBottom: 8 },
+  welcome: { alignItems: 'flex-start', paddingVertical: 24, borderBottomWidth: 1, borderBottomColor: colors.border, marginBottom: 8 },
   welcomeHash: { width: 52, height: 52, borderRadius: 16, backgroundColor: '#2B3EE8', alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
   welcomeHashText: { fontSize: 28, fontWeight: 'bold', color: '#fff', lineHeight: 31 },
-  welcomeTitle: { fontSize: 20, fontWeight: 'bold', color: '#111827' },
-  welcomeSub: { fontSize: 13, color: '#6b7280', marginTop: 6 },
-  welcomeMeta: { fontSize: 12, color: '#9ca3af', marginTop: 10 },
-  welcomeDesc: { fontSize: 13, color: '#4b5563', marginTop: 6, lineHeight: 19 },
-  loadEarlier: { fontSize: 12, color: '#2B3EE8', fontWeight: '600' },
+  welcomeTitle: { fontSize: 20, fontWeight: 'bold', color: colors.textPrimary },
+  welcomeSub: { fontSize: 13, color: colors.textSecondary, marginTop: 6 },
+  welcomeMeta: { fontSize: 12, color: colors.textSecondary, marginTop: 10 },
+  welcomeDesc: { fontSize: 13, color: colors.textSecondary, marginTop: 6, lineHeight: 19 },
+  loadEarlier: { fontSize: 12, color: colors.primary, fontWeight: '600' },
   dateDivider: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 14 },
-  dateLine: { flex: 1, height: 1, backgroundColor: '#f3f4f6' },
-  dateText: { fontSize: 11, fontWeight: 'bold', color: '#9ca3af' },
+  dateLine: { flex: 1, height: 1, backgroundColor: colors.track },
+  dateText: { fontSize: 11, fontWeight: 'bold', color: colors.textSecondary },
   msgBlock: { marginTop: 14 },
   msgBlockGrouped: { marginTop: 3 },
   msgRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   msgGutter: { width: 40, alignItems: 'flex-end', paddingTop: 2 },
   msgGutterTime: { fontSize: 9, color: '#d1d5db' },
   avatarBtn: {},
-  msgAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#f3f4f6' },
+  msgAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.track },
   msgMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2, flexWrap: 'wrap' },
-  msgUsername: { fontSize: 14, fontWeight: '700', color: '#1f2937' },
-  msgUsernameHost: { color: '#2B3EE8' },
+  msgUsername: { fontSize: 14, fontWeight: '700', color: colors.textPrimary },
+  msgUsernameHost: { color: colors.primary },
   hostBadge: { backgroundColor: '#DDE4FE', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
-  hostBadgeText: { fontSize: 10, fontWeight: 'bold', color: '#2B3EE8' },
-  msgTime: { fontSize: 11, color: '#9ca3af' },
-  msgText: { fontSize: 14, color: '#1f2937', lineHeight: 20 },
-  msgImage: { width: 220, height: 150, borderRadius: 8, backgroundColor: '#f3f4f6', marginTop: 4 },
+  hostBadgeText: { fontSize: 10, fontWeight: 'bold', color: colors.primary },
+  msgTime: { fontSize: 11, color: colors.textSecondary },
+  msgText: { fontSize: 14, color: colors.textPrimary, lineHeight: 20 },
+  msgImage: { width: 220, height: 150, borderRadius: 8, backgroundColor: colors.track, marginTop: 4 },
   msgDeleted: { paddingVertical: 4, marginTop: 8, marginLeft: 50 },
   msgDeletedText: { fontSize: 11, color: '#d1d5db', fontStyle: 'italic' },
   msgMoreBtn: { padding: 6 },
   replyQuote: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4, paddingLeft: 8, borderLeftWidth: 2, borderLeftColor: '#93c5fd' },
   replyUser: { fontSize: 11, color: '#6E7CF7', fontWeight: '600' },
-  replyContent: { fontSize: 11, color: '#9ca3af', flex: 1 },
+  replyContent: { fontSize: 11, color: colors.textSecondary, flex: 1 },
   reactionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 6 },
-  reactionChip: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
+  reactionChip: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
   reactionText: { fontSize: 12 },
-  reactionCount: { color: '#6b7280', fontWeight: '500' },
-  inlineActions: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6, marginLeft: 50, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 10, paddingHorizontal: 4, paddingVertical: 2, alignSelf: 'flex-start' },
+  reactionCount: { color: colors.textSecondary, fontWeight: '500' },
+  inlineActions: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6, marginLeft: 50, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 4, paddingVertical: 2, alignSelf: 'flex-start' },
   inlineActionBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 6 },
-  inlineActionText: { fontSize: 11, color: '#6b7280' },
+  inlineActionText: { fontSize: 11, color: colors.textSecondary },
   // Typing
   typingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 4 },
   typingDots: { flexDirection: 'row', gap: 4 },
   typingDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#9ca3af' },
-  typingText: { fontSize: 12, color: '#9ca3af' },
+  typingText: { fontSize: 12, color: colors.textSecondary },
   // React picker
-  reactPicker: { flexDirection: 'row', flexWrap: 'wrap', backgroundColor: '#fff', borderRadius: 16, padding: 8, marginHorizontal: 16, marginBottom: 8, borderWidth: 1, borderColor: '#f3f4f6', shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 8, elevation: 3, gap: 2, alignItems: 'center' },
+  reactPicker: { flexDirection: 'row', flexWrap: 'wrap', backgroundColor: colors.card, borderRadius: 16, padding: 8, marginHorizontal: 16, marginBottom: 8, borderWidth: 1, borderColor: colors.border, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 8, elevation: 3, gap: 2, alignItems: 'center' },
   emojiBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 8 },
   // Host panel
-  hostPanel: { backgroundColor: '#fff', borderRadius: 16, padding: 16, width: 224, alignSelf: 'flex-end', marginTop: 70, marginRight: 16 },
+  hostPanel: { backgroundColor: colors.card, borderRadius: 16, padding: 16, width: 224, alignSelf: 'flex-end', marginTop: 70, marginRight: 16 },
   hostPanelHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
-  hostPanelTitle: { fontSize: 12, fontWeight: 'bold', color: '#111827' },
-  hostPanelLabel: { fontSize: 10, color: '#9ca3af', fontWeight: 'bold', letterSpacing: 1, marginBottom: 8 },
+  hostPanelTitle: { fontSize: 12, fontWeight: 'bold', color: colors.textPrimary },
+  hostPanelLabel: { fontSize: 10, color: colors.textSecondary, fontWeight: 'bold', letterSpacing: 1, marginBottom: 8 },
   modeBtn: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: 'transparent', marginBottom: 4 },
   modeBtnActive: { backgroundColor: '#EEF1FE', borderColor: '#C1CBFD' },
-  modeBtnText: { fontSize: 12, fontWeight: '600', color: '#4b5563' },
-  modeBtnTextActive: { color: '#2B3EE8' },
+  modeBtnText: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
+  modeBtnTextActive: { color: colors.primary },
   // Giphy
-  giphyPanel: { marginHorizontal: 16, marginBottom: 8, backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#f3f4f6', shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 8, elevation: 4, maxHeight: 260, overflow: 'hidden' },
-  giphySearchWrap: { flexDirection: 'row', alignItems: 'center', padding: 12, borderBottomWidth: 1, borderBottomColor: '#f3f4f6', gap: 8 },
-  giphySearchInput: { flex: 1, fontSize: 12, color: '#111827', paddingVertical: 0, includeFontPadding: false, textAlignVertical: 'center' },
-  giphyHint: { fontSize: 12, color: '#9ca3af', textAlign: 'center', paddingVertical: 32, width: '100%' },
+  giphyPanel: { marginHorizontal: 16, marginBottom: 8, backgroundColor: colors.card, borderRadius: 12, borderWidth: 1, borderColor: colors.border, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 8, elevation: 4, maxHeight: 260, overflow: 'hidden' },
+  giphySearchWrap: { flexDirection: 'row', alignItems: 'center', padding: 12, borderBottomWidth: 1, borderBottomColor: colors.border, gap: 8 },
+  giphySearchInput: { flex: 1, fontSize: 12, color: colors.textPrimary, paddingVertical: 0, includeFontPadding: false, textAlignVertical: 'center' },
+  giphyHint: { fontSize: 12, color: colors.textSecondary, textAlign: 'center', paddingVertical: 32, width: '100%' },
   giphyGrid: { flexDirection: 'row', flexWrap: 'wrap', padding: 4 },
   giphyItem: { width: '33.33%', aspectRatio: 1, padding: 2 },
-  giphyImage: { width: '100%', height: '100%', borderRadius: 6, backgroundColor: '#f3f4f6' },
+  giphyImage: { width: '100%', height: '100%', borderRadius: 6, backgroundColor: colors.track },
   // Composer
-  inputBar: { backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#f3f4f6', paddingHorizontal: 12, paddingVertical: 10 },
-  inputNotice: { fontSize: 12, color: '#9ca3af', textAlign: 'center', paddingVertical: 8 },
+  inputBar: { backgroundColor: colors.card, borderTopWidth: 1, borderTopColor: colors.border, paddingHorizontal: 12, paddingVertical: 10 },
+  inputNotice: { fontSize: 12, color: colors.textSecondary, textAlign: 'center', paddingVertical: 8 },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   addBtn: { padding: 2 },
-  inputPill: { flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: '#f3f4f6', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
-  inputField: { flex: 1, fontSize: 14, color: '#111827', paddingVertical: 0, includeFontPadding: false, textAlignVertical: 'center' },
-  gifLabel: { fontSize: 10, fontWeight: 'bold', color: '#9ca3af', borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 4, paddingHorizontal: 4, paddingVertical: 2 },
+  inputPill: { flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: colors.track, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  inputField: { flex: 1, fontSize: 16, color: colors.textPrimary, paddingVertical: 0, includeFontPadding: false, textAlignVertical: 'center' },
+  gifLabel: { fontSize: 10, fontWeight: 'bold', color: colors.textSecondary, borderWidth: 1, borderColor: colors.border, borderRadius: 4, paddingHorizontal: 4, paddingVertical: 2 },
   sendBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#2B3EE8', alignItems: 'center', justifyContent: 'center' },
-  previewImg: { height: 80, width: 120, borderRadius: 12, borderWidth: 1, borderColor: '#e5e7eb' },
+  previewImg: { height: 80, width: 120, borderRadius: 12, borderWidth: 1, borderColor: colors.border },
   previewX: { position: 'absolute', top: -6, right: 108, width: 20, height: 20, backgroundColor: '#ef4444', borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   previewXText: { fontSize: 10, fontWeight: 'bold', color: '#fff' },
   replyPreview: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#EEF1FE', borderWidth: 1, borderColor: '#C1CBFD', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 8 },
   replyPreviewBar: { width: 2, height: 32, backgroundColor: '#60a5fa', borderRadius: 1 },
-  replyPreviewUser: { fontSize: 11, fontWeight: 'bold', color: '#2B3EE8' },
-  replyPreviewContent: { fontSize: 11, color: '#6b7280' },
-  mentionBox: { backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#f3f4f6', shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 8, elevation: 3, marginBottom: 8, maxHeight: 192 },
+  replyPreviewUser: { fontSize: 11, fontWeight: 'bold', color: colors.primary },
+  replyPreviewContent: { fontSize: 11, color: colors.textSecondary },
+  mentionBox: { backgroundColor: colors.card, borderRadius: 12, borderWidth: 1, borderColor: colors.border, shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 8, elevation: 3, marginBottom: 8, maxHeight: 192 },
   mentionRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
   mentionPic: { width: 28, height: 28, borderRadius: 14 },
-  mentionName: { fontSize: 14, fontWeight: '600', color: '#1f2937' },
-  mentionFull: { fontSize: 12, color: '#9ca3af' },
-  endedInput: { borderTopWidth: 1, borderTopColor: '#f3f4f6', backgroundColor: '#f9fafb', paddingVertical: 12, alignItems: 'center' },
-  endedInputTitle: { fontSize: 12, fontWeight: 'bold', color: '#9ca3af' },
+  mentionName: { fontSize: 14, fontWeight: '600', color: colors.textPrimary },
+  mentionFull: { fontSize: 12, color: colors.textSecondary },
+  endedInput: { borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.track, paddingVertical: 12, alignItems: 'center' },
+  endedInputTitle: { fontSize: 12, fontWeight: 'bold', color: colors.textSecondary },
   // Lightbox
   lightbox: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', alignItems: 'center' },
   lightboxX: { position: 'absolute', top: 50, right: 20, zIndex: 1, padding: 8 },

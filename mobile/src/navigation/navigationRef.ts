@@ -7,21 +7,25 @@ export const deepLinkPrefixes = ['textmob://', 'https://textmob.web.app', 'https
 export const linking = {
   prefixes: deepLinkPrefixes,
   config: {
+    initialRouteName: 'MainTabs' as const,
     screens: {
       MainTabs: {
         screens: {
-          Home: '',
-          Fame: 'halloffame',
-          Snaps: 'snaps',
+          Home: { path: '', alias: ['feed'] },
+          Menu: 'menu',
+          Snaps: { path: 'snaps/:startSnapId?', alias: ['snap/:startSnapId'] },
         },
       },
-      PostDetail: 'post/:id',
+      HallOfFame: 'halloffame',
+      SavedPosts: 'saved',
+      Discussions: 'discussions/:roomId?',
+      PostDetail: { path: 'post/:postId', alias: ['view'] },
       Profile: {
         path: ':username',
         parse: { username: (v: string) => v.replace(/^@/, '') },
-        stringify: { username: (v: string) => v.replace(/^@/, '') },
+        stringify: { username: (v: string) => '@' + v.replace(/^@/, '') },
       },
-      Hashtag: 'tag/:hashtag',
+      Hashtag: 'tag/:tag',
       LiveView: 'live/:postId',
       Events: 'events',
       CreateEvent: 'create-event',
@@ -31,6 +35,8 @@ export const linking = {
       Chats: 'chats',
       Search: 'topsearch',
       About: 'about',
+      Install: 'install',
+      Logout: 'logout',
       AccountsCenter: 'accountscenter',
       PostUpdate: 'post-update',
       CreateLive: 'create-live',
@@ -40,14 +46,10 @@ export const linking = {
           quoteId: (v: string) => decodeURIComponent(v || ''),
         },
       },
-      Auth: {
-        screens: {
-          Login: 'auth',
-          Signup: 'auth/signup',
-          ForgotPassword: 'auth/forgot-password',
-          Onboarding: 'onboarding',
-        },
-      },
+      Login: 'auth',
+      Signup: 'auth/signup',
+      ForgotPassword: 'auth/forgot-password',
+      Onboarding: 'onboarding',
     },
   },
 };

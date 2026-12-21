@@ -62,7 +62,7 @@ export interface PollOption {
 
 export interface FeedParams {
   username?: string;
-  tab?: 'foryou' | 'following';
+  tab?: 'foryou' | 'following' | 'trending';
   page?: number;
   limit?: number;
   seenIds?: string;
@@ -186,8 +186,9 @@ export async function votePollAPI(postId: string, optionId: string | number, use
   return apiPost<{ ok: boolean }>('/vote-poll-option', { postId, optionId, username });
 }
 
-export async function getUserPostsAPI(username: string, page: number = 0, limit: number = 0) {
-  let url = `/get-user-posts?username=${encodeURIComponent(username)}&lite=1`;
+export async function getUserPostsAPI(username: string, page: number = 0, limit: number = 0, viewer?: string) {
+  let url = `/get-user-posts?username=${encodeURIComponent(username)}`;
+  url += viewer ? `&viewer=${encodeURIComponent(viewer)}` : "&lite=1";
   if (page > 0) url += `&page=${page}`;
   if (limit > 0) url += `&limit=${limit}`;
   return apiGet<Post[]>(url);

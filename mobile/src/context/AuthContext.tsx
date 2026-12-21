@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { User, loginAPI, signupAPI, getProfileAPI, verifyUserAPI, checkDisabledAPI, isDisabledUser } from '../api/auth';
+import { Alert } from '../components/Alerts';
 import { clearApiCache } from '../api/client';
 import { storage, KEYS } from '../utils/storage';
 import { unregisterTokenFor, clearPushPreferences } from '../louda/push';
-import { clearTextmobUserCache } from '../louda/session';
+import { stopLoudaUnreadBridge } from '../louda/unread';
+import { clearLoudaSession } from '../louda/session';
 
 interface AuthContextType {
   user: User | null;
@@ -37,39 +39,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const mountedRef = useRef(true);
 
   const username = user?.username || null;
+  const version = useRef(0);
+  const cleanup = useRef(Promise.resolve());
+
+  const resetAccount = useCallback((name: string) => {
+    version.current++;
+    stopLoudaUnreadBridge();
+    clearApiCache();
+    cleanup.current = Promise.all([
+      clearLoudaSession(),
+      unregisterTokenFor(name).catch(() => {}),
+      clearPushPreferences(),
+      storage.removeSecure(KEYS.CURRENT_USER),
+      storage.removeStore(KEYS.CACHED_PROFILE_PIC),
+      storage.removeStore(KEYS.PENDING_CREDENTIALS),
+      storage.removeStore('CACHED_USER_PROFILE_' + name),
+    ]).then(() => {});
+    return cleanup.current;
+  }, []);
 
   const clearSession = useCallback(async (name: string) => {
     const clean = name && name !== 'undefined' ? name : '';
 
-    // Release the device token BEFORE the session disappears: afterwards we no
-    // longer know whose token it is, and a token left on the server keeps
-    // pushing to a phone that has logged out (the same token then gets
-    // registered under the next account, notifying both).
-    // Flip the UI first so this never waits on the network.
     setUser(null);
     setIsDisabled(false);
     setIsLoading(false);
-
-    if (clean) await unregisterTokenFor(clean).catch(() => {});
-    await clearPushPreferences();
-    clearTextmobUserCache();
-
-    await storage.removeSecure(KEYS.CURRENT_USER);
-    await storage.removeStore(KEYS.CACHED_PROFILE_PIC);
-    await storage.removeStore(KEYS.PENDING_CREDENTIALS);
-    if (clean) await storage.removeStore('CACHED_USER_PROFILE_' + clean).catch(() => {});
-    clearApiCache();
-  }, []);
+    await resetAccount(clean);
+  }, [resetAccount]);
 
   // Mirror of the web AppWrapper poll: does the account still exist, and is it
   // disabled? Network blips never log anyone out — only an explicit answer does.
   const runSessionCheck = useCallback(async (name: string) => {
     try {
+      const account = version.current;
       const [existsRes, disabledRes] = await Promise.all([
         verifyUserAPI(name),
         checkDisabledAPI(name),
       ]);
-      if (!mountedRef.current) return;
+      if (!mountedRef.current || account !== version.current) return;
       if (existsRes.ok && existsRes.data && existsRes.data.exists === false) {
         await clearSession(name);
         return;
@@ -82,8 +89,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProfile = useCallback(async () => {
     if (!username) return;
+    const account = version.current;
     const res = await getProfileAPI(username);
-    if (!mountedRef.current) return;
+    if (!mountedRef.current || account !== version.current) return;
     if (res.ok && res.data && res.data.username) {
       setUser(res.data);
     } else if (res.status === 0 || !res.ok) {
@@ -103,13 +111,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     mountedRef.current = true;
+    const account = version.current;
     const failSafe = setTimeout(() => { if (mountedRef.current) setIsChecking(false); }, 2500);
     (async () => {
       try {
         const stored = await storage.getSecure(KEYS.CURRENT_USER);
+        if (account !== version.current) return;
         if (stored && stored !== 'undefined') {
           // Instantly set minimal cached user so splash hides immediately
           const cachedProfileRaw = await storage.getStore('CACHED_USER_PROFILE_' + stored);
+          if (account !== version.current) return;
           let cachedProfile: User | null = null;
           try { cachedProfile = cachedProfileRaw ? JSON.parse(cachedProfileRaw) : null; } catch (e) { /* ignore */ }
           if (cachedProfile && cachedProfile.username && mountedRef.current) {
@@ -120,7 +131,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
           // Refresh fresh profile data asynchronously in background
           getProfileAPI(stored).then(profileRes => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || account !== version.current) return;
             if (profileRes.ok && profileRes.data) {
               if (profileRes.data.username) {
                 setUser(profileRes.data);
@@ -128,7 +139,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 return;
               }
             }
-            if (profileRes.status && profileRes.status !== 0) {
+            if (profileRes.status === 404) {
               clearSession(stored);
             }
           }).catch(() => {});
@@ -145,7 +156,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await loginAPI(identifier, password);
       if (res.ok && res.data?.user) {
-        const u = res.data.user;
+        const { password: _password, ...u } = res.data.user as User & { password?: string };
         // Server returns the raw user row (disabled TEXT "true"/"false").
         if (isDisabledUser(u)) {
           return {
@@ -153,6 +164,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             error: 'Your account has been disabled for violating our Terms of Service.',
           };
         }
+        await cleanup.current;
+        if (username && username !== u.username) await resetAccount(username);
+        version.current++;
         const profile_pic = u.profile_pic || '';
         const savedRaw = await storage.getStore(KEYS.SAVED_ACCOUNTS);
         let saved: { username?: string; password?: string; profile_pic?: string }[] = [];
@@ -167,15 +181,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               ? { ...a, username: u.username, password, profile_pic }
               : a);
           }
-          await storage.setStore(KEYS.SAVED_ACCOUNTS, JSON.stringify(saved));
+          await storage.setStore(KEYS.SAVED_ACCOUNTS, JSON.stringify(saved)).catch(() => {
+            // Signing in should still work if the platform keystore is unavailable.
+            Alert.alert('Signed in', 'This device couldn’t save your login for next time.');
+          });
         } else if (!alreadySaved) {
           // Stash pending credentials BEFORE the user state is set so the
           // SaveCredentialsBanner is guaranteed to find them on mount.
           await storage.setStore(KEYS.PENDING_CREDENTIALS, JSON.stringify({ username: u.username, password, profile_pic }));
         }
 
-        setUser(u);
         await storage.setSecure(KEYS.CURRENT_USER, u.username);
+        setUser(u);
         await storage.setStore('CACHED_USER_PROFILE_' + u.username, JSON.stringify(u));
         clearApiCache();
         return { success: true };
@@ -186,7 +203,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [username, resetAccount]);
 
   const signup = useCallback(async (formData: FormData) => {
     setIsLoading(true);
@@ -194,23 +211,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const res = await signupAPI(formData);
       if (res.ok && res.data) {
         const u = res.data;
-        const pw = formData.get('password') as string | null;
-        if (pw) {
-          const savedRaw = await storage.getStore(KEYS.SAVED_ACCOUNTS);
-          let saved: { username?: string }[] = [];
-          try { saved = JSON.parse(savedRaw || '[]'); } catch (e) { /* ignore */ }
-          if (!saved.some((a) => (a.username || '').toLowerCase() === u.username.toLowerCase())) {
-            await storage.setStore(KEYS.PENDING_CREDENTIALS, JSON.stringify({ username: u.username, password: pw, profile_pic: u.profile_pic || '' }));
-          }
-        }
-        // The server answers /signup with {message} only — there is no user
-        // row to sign in with yet. Creating a session here produced a ghost
-        // user with no username; LoginAfterSignup performs the real login.
-        if (u.username) {
-          setUser(u);
-          await storage.setSecure(KEYS.CURRENT_USER, u.username);
-          await storage.setStore('CACHED_USER_PROFILE_' + u.username, JSON.stringify(u));
-        }
+        // Signup returns a confirmation, then the login screen establishes
+        // the account. Native FormData has no get() method.
         return { success: true, username: u.username };
       }
       return { success: false, error: res.error || 'Signup failed' };

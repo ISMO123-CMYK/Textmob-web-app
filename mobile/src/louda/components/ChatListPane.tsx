@@ -1,13 +1,13 @@
 ﻿import React, { useCallback, useMemo } from 'react';
 import {
   View,
-  Text,
   TextInput,
   ScrollView,
   FlatList,
   StyleSheet,
   useWindowDimensions,
 } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useLoudaTheme } from './primitives';
 import { Icons } from '../icons';
@@ -59,13 +59,12 @@ export function ChatListPane() {
   const filtered = useMemo(
     () =>
       st.memoizedChats.filter((c) => {
-        if (!st.searchQuery) return true;
-        const q = st.searchQuery.toLowerCase();
-        // Web parity (LoudaApp.jsx:9010-9013): only name + lastMessageText —
-        // the `lastMessage` preview string is intentionally NOT searched
+        if (!st.searchQuery.trim()) return true;
+        const q = st.searchQuery.trim().toLowerCase();
         return (
           (c.name || '').toLowerCase().includes(q) ||
-          (c.lastMessageText || '').toLowerCase().includes(q)
+          String(c.lastMessage || c.lastMessageText || '').toLowerCase().includes(q) ||
+          String(c.username || '').toLowerCase().includes(q.replace(/^@/, ''))
         );
       }),
     [st.memoizedChats, st.searchQuery],
@@ -163,7 +162,7 @@ export function ChatListPane() {
         <View style={s.headerBlock}>
           <View style={s.headerTop}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 }}>
-              <Text style={[s.title, { color: '#5D4037' }]} numberOfLines={1}>
+              <Text style={[s.title, { color: p.text }]} numberOfLines={1}>
                 {title}
               </Text>
               {st.activeTab === 'chats' && st.totalUnreadChats > 0 && (
@@ -181,13 +180,19 @@ export function ChatListPane() {
                 </View>
               )}
             </View>
-            <Ripple
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Ripple accessibilityLabel="New message" onPress={() => st.setShowAddContact(true)}
+              style={[s.menuBtn, { backgroundColor: p.accentSoft }]}>
+              <Icons.plus size={21} color={p.accent} />
+            </Ripple>
+            <Ripple accessibilityLabel="Message options"
               onPress={() => st.setMobileMenuOpen(true)}
               style={[s.menuBtn, st.mobileMenuOpen ? { backgroundColor: p.cardMuted } : null]}
               hitSlop={8}
             >
-              <Icons.more size={20} color="#6b7280" />
+              <Icons.more size={20} color={p.textSecondary} />
             </Ripple>
+            </View>
           </View>
 
           <View style={s.searchWrap}>
@@ -197,7 +202,9 @@ export function ChatListPane() {
             <TextInput
               value={st.searchQuery}
               onChangeText={st.setSearchQuery}
-              placeholder="Search or start new chat"
+              placeholder="Search messages or people"
+              returnKeyType="search"
+              clearButtonMode="while-editing"
               placeholderTextColor="#9ca3af"
               style={[s.searchInput, { backgroundColor: p.cardMuted, color: p.text }]}
             />
@@ -208,6 +215,8 @@ export function ChatListPane() {
       <FlatList
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingBottom: 110 }}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         data={filtered}
         keyExtractor={(c) => String(c.id)}
         renderItem={renderRow}
@@ -220,7 +229,10 @@ export function ChatListPane() {
                 <Text style={{ fontSize: 28 }}>💬</Text>
               </View>
               <Text style={[s.emptyTitle, { color: p.textMuted }]}>No conversations found</Text>
-              <Text style={[s.emptySub, { color: p.border }]}>Try a different search term</Text>
+              <Ripple onPress={() => st.searchQuery ? st.setSearchQuery('') : st.setShowAddContact(true)}
+                style={{ borderRadius: 24, backgroundColor: p.accentSoft, padding: 14 }}>
+                <Text style={{ color: p.accent, fontWeight: '700' }}>{st.searchQuery ? 'Clear search' : 'Start a conversation'}</Text>
+              </Ripple>
             </View>
           )
         }
@@ -282,7 +294,7 @@ function MobileMenu() {
         )}
         {item(
           'Settings',
-          <Icons.settings size={20} color="#5D4037" />,
+          <Icons.settings size={20} color={p.accent} />,
           p.cardMuted,
           '#5D4037',
           () => {
@@ -338,9 +350,9 @@ function MobileMenu() {
         )}
         {item(
           'Create Group',
-          <Icons.users size={20} color="#2563eb" />,
+          <Icons.users size={20} color="#2B3EE8" />,
           'rgba(37,99,235,0.08)',
-          '#2563eb',
+          '#2B3EE8',
           () => {
             st.setShowCreateGroup(true);
             close();
@@ -355,7 +367,7 @@ const s = StyleSheet.create({
   pane: { flex: 1, borderRightWidth: StyleSheet.hairlineWidth },
   headerBlock: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 12, gap: 16 },
   headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { fontSize: 24, fontWeight: '900', textTransform: 'uppercase', letterSpacing: -0.5, flexShrink: 1 },
+  title: { fontSize: 24, fontWeight: '900', letterSpacing: -0.8, flexShrink: 1 },
   titleBadge: {
     paddingHorizontal: 10,
     paddingVertical: 2,
@@ -370,13 +382,13 @@ const s = StyleSheet.create({
     paddingLeft: 38,
     paddingRight: 16,
     paddingVertical: 10,
-    borderRadius: 12,
-    fontSize: 14,
+    borderRadius: 24,
+    fontSize: 16,
     includeFontPadding: false,
     textAlignVertical: 'center',
   },
   selectionBar: {
-    backgroundColor: '#5D4037',
+    backgroundColor: '#2B3EE8',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,

@@ -239,7 +239,7 @@ export function RichText({
       strong: { fontWeight: '800' },
       em: { fontStyle: 'italic' },
       del: { textDecorationLine: 'line-through', opacity: 0.7 },
-      a: { color: '#2563eb', textDecorationLine: 'none' },
+      a: { color: flatStyle.color === p.bubbleSentText ? '#fff' : p.accent, textDecorationLine: 'underline' },
       code: {
         fontFamily: 'monospace',
         fontSize: 13,

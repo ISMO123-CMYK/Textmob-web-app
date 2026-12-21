@@ -1,5 +1,6 @@
 ﻿import React, { useState } from 'react';
-import { View, Text, Image, TextInput, StyleSheet } from 'react-native';
+import { View, Image, TextInput, StyleSheet } from 'react-native';
+import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useLoudaTheme, LoudaModal } from './primitives';
 import { Icons } from '../icons';

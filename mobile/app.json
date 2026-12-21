@@ -6,12 +6,19 @@
     "scheme": "textmob",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "automatic",
     "assetBundlePatterns": [
       "assets/**/*"
     ],
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.bossprogrammer20.mobile",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Use the camera to capture Snaps, stories and chat photos.",
+        "NSMicrophoneUsageDescription": "Record voice messages and sound for your videos.",
+        "NSPhotoLibraryUsageDescription": "Choose photos and videos to share on Textmob.",
+        "NSPhotoLibraryAddUsageDescription": "Save photos and videos from Textmob to your library."
+      }
     },
     "android": {
       "adaptiveIcon": {
