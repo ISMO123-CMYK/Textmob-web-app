@@ -75,7 +75,8 @@ export function NavigationProvider({ children }: React.PropsWithChildren) {
   </BadgeContext.Provider>;
 }
 
-export function Dock({ route, navigation, stacked = false }: { route: string; navigation: any; stacked?: boolean }) {
+export function Dock({ route, navigation, stacked = false, snapTools }: { route: string; navigation: any; stacked?: boolean;
+  snapTools?: { search: () => void; refresh: () => void; create: () => void; onOpenChange: (open: boolean) => void } }) {
   const { colors: c, isDark } = useTheme();
   const { user } = useAuth();
   const { bottom } = useSafeAreaInsets();
@@ -84,12 +85,19 @@ export function Dock({ route, navigation, stacked = false }: { route: string; na
   const badges = React.useContext(BadgeContext)!;
   const focused = useIsFocused();
   const [panel, setPanel] = useState<'menu' | 'create' | null>(null);
+  const onOpenChange = snapTools?.onOpenChange;
+  React.useEffect(() => {
+    if (!focused) setPanel(null);
+    onOpenChange?.(focused && !!panel);
+  }, [focused, panel, onOpenChange]);
   if (!focused) return null;
   const expanded = panel === 'menu';
   const close = () => setPanel(null);
   const go = (name: string, params?: object) => {
     close();
-    if (stacked && ['Home', 'Menu', 'Snaps'].includes(name)) {
+    if (snapTools && name === 'Snaps') {
+      setTimeout(snapTools.create, 350);
+    } else if (stacked && ['Home', 'Menu', 'Snaps'].includes(name)) {
       navigation.popTo('MainTabs', { screen: name, params });
     } else navigation.navigate(name, params);
   };
@@ -111,8 +119,8 @@ export function Dock({ route, navigation, stacked = false }: { route: string; na
   const surface = { backgroundColor: isDark ? 'rgba(22,26,36,0.97)' : 'rgba(255,255,255,0.96)', borderColor: c.border };
   const dock = (
     <View style={[s.bar, surface]}>
-      {tab('Feed', 'home-outline', route === 'Home', () => go('Home', { refresh: Date.now() }))}
-      {tab('Snaps', 'play-circle-outline', route === 'Snaps', () => go('Snaps', { refresh: Date.now() }))}
+      {tab('Feed', 'home-outline', route === 'Home', () => go('Home', route === 'Home' ? { refresh: Date.now() } : undefined))}
+      {tab('Snaps', 'play-circle-outline', route === 'Snaps', () => go('Snaps'))}
       <View style={s.tab}>
         <Ripple accessibilityLabel="Create" style={[s.plus, { borderColor: isDark ? '#161A24' : '#fff', marginTop: expanded ? 0 : -24 }]}
           onPress={() => setPanel('create')}>
@@ -131,13 +139,31 @@ export function Dock({ route, navigation, stacked = false }: { route: string; na
   const floating = [s.floating, { bottom: Math.max(bottom, 10) }];
   return (
     <>
-      {!expanded && <View style={floating}>{dock}</View>}
+      {snapTools ? (
+        <Ripple accessibilityLabel="Open menu" accessibilityState={{ expanded }} onPress={() => setPanel('menu')}
+          style={[s.round, soft, { alignItems: 'center', justifyContent: 'center' }]}>
+          <Ionicons name="menu" size={22} color={c.textPrimary} />
+          <Badge count={badges.unreadNotifications + badges.loudaUnread} />
+        </Ripple>
+      ) : !expanded && <View style={floating}>{dock}</View>}
       <Modal transparent visible={!!panel} animationType="fade" onRequestClose={close}>
         <Ripple accessibilityLabel="Dismiss" activeOpacity={1} onPress={close}
           style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(2,6,23,0.38)' }]} />
         {expanded ? (
           <View style={floating}>
             <View style={[s.panel, surface, { maxHeight: height * 0.68 }]}>
+              {snapTools && <View style={[s.row, { padding: 12, paddingBottom: 0 }]}>
+                <Ripple style={[s.row, soft, s.shortcut]} onPress={() => { close(); setTimeout(snapTools.search, 350); }}>
+                  <Ionicons name="search" size={16} color={c.primary} />
+                  <Text style={[s.small, { color: c.textPrimary }]}>Search Snaps</Text>
+                </Ripple>
+                <Ripple accessibilityLabel="Refresh Snaps" style={[s.round, soft]} onPress={() => { close(); snapTools.refresh(); }}>
+                  <Ionicons name="refresh" size={20} color={c.textPrimary} />
+                </Ripple>
+                <Ripple accessibilityLabel="Close menu" style={[s.round, soft]} onPress={close}>
+                  <Ionicons name="close" size={20} color={c.textPrimary} />
+                </Ripple>
+              </View>}
               <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }} showsVerticalScrollIndicator={false}>
                 <View style={s.row}>
                   <Ripple style={[s.row, { flex: 1 }]} onPress={() => go('Profile', { username: user?.username })}>
@@ -168,6 +194,11 @@ export function Dock({ route, navigation, stacked = false }: { route: string; na
                 <FeedContext.Provider value={{ mode: feed.mode, change: mode => { feed.change(mode); go('Home'); } }}>
                   <FeedModes compact />
                 </FeedContext.Provider>
+                {snapTools && <Ripple style={[s.row, soft, { padding: 12, borderRadius: 18 }]} onPress={() => go('Chats')}>
+                  <Ionicons name="chatbubble-ellipses-outline" size={18} color={c.primary} />
+                  <Text style={[s.small, { color: c.textPrimary }]}>Messages</Text>
+                  <Badge count={badges.loudaUnread} />
+                </Ripple>}
                 <Text style={caption}>EXPLORE</Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
                   {explore.map(([label, icon, name]) => (
@@ -189,7 +220,7 @@ export function Dock({ route, navigation, stacked = false }: { route: string; na
                 </View>
               </ScrollView>
             </View>
-            {dock}
+            {!snapTools && dock}
           </View>
         ) : (
           <View style={[s.sheet, { backgroundColor: c.card, paddingBottom: Math.max(bottom, 24) }]}>
@@ -215,7 +246,7 @@ export function Dock({ route, navigation, stacked = false }: { route: string; na
 
 export default function MainTabs() {
   return (
-      <Tab.Navigator screenOptions={{ headerShown: false }} tabBar={({state, navigation}) => <Dock route={state.routes[state.index].name} navigation={navigation} />}>
+      <Tab.Navigator screenOptions={{ headerShown: false }} tabBar={({state, navigation}) => state.routes[state.index].name === 'Snaps' ? null : <Dock route={state.routes[state.index].name} navigation={navigation} />}>
         <Tab.Screen name="Home" component={LazyHome} />
         <Tab.Screen name="Snaps" component={LazySnaps} />
         <Tab.Screen name="Menu" component={LazyMenu} />

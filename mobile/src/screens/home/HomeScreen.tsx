@@ -199,21 +199,18 @@ export default function HomeScreen() {
   const [reactionCountsCache, setReactionCountsCache] = useState<Record<string, { counts: Record<string, number>; userReaction: string | null }>>({});
   const [reactionsOpenFor, setReactionsOpenFor] = useState<string | number | null>(null);
   const [liveCounts, setLiveCounts] = useState<Record<string, number>>({});
-  const [activeIndex, setActiveIndex] = useState(-1);
-  const [pullDelta, setPullDelta] = useState(0);
+  const [activeSnap, setActiveSnap] = useState<Post['id'] | null>(null);
   const [showFeedSettings, setShowFeedSettings] = useState(false);
   const [feedSettingsTab, setFeedSettingsTab] = useState<'categories' | 'blocked'>('categories');
   const [blockedList, setBlockedList] = useState<any[]>([]);
   const [feedPrefs, setFeedPrefs] = useState<{ contentTypeWeights: Record<string, number>; categoryWeights: Record<string, number>; mutedCreators?: string[]; exploreThreshold?: number }>({ contentTypeWeights: {}, categoryWeights: {}, mutedCreators: [], exploreThreshold: 0.3 });
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [onboardSelected, setOnboardSelected] = useState<string[]>([]);
-  const pullStartY = useRef(0);
-  const scrollY = useRef(0);
   const fetchIdRef = useRef(0);
   const viewabilityConfigCallbackRef = useRef(({ changed, viewableItems }: any) => {
-    if (viewableItems.length > 0) {
-      setActiveIndex(viewableItems[0].index ?? -1);
-    }
+    // Text and image rows need no playback state. Scrolling between them
+    // should not invalidate the feed, header, and every visible cell.
+    setActiveSnap(viewableItems.find((row: any) => row.item?.type === 'snap')?.item.id ?? null);
     const ids = changed.filter((c: any) => c.isViewable).map((c: any) => String(c.item?.id));
     if (ids.length) markSeen(ids);
   });
@@ -226,9 +223,14 @@ export default function HomeScreen() {
     isDataSaver().then(enabled => { if (active) setSavingData(enabled); });
     return () => { active = false; };
   }, [isFocused]);
-  const displayedPosts = useMemo(() => savingData ? posts.map(post => !post.media?.length ? post : {
-    ...post,
-    media: post.media.map(uri => uri.includes('/image/upload/') ? imageUrl(uri, 360) : uri),
+  const reducedMedia = useRef(new WeakMap<Post, Post>());
+  const displayedPosts = useMemo(() => savingData ? posts.map(post => {
+    if (!post.media?.length) return post;
+    const cached = reducedMedia.current.get(post);
+    if (cached) return cached;
+    const reduced = { ...post, media: post.media.map(uri => uri.includes('/image/upload/') ? imageUrl(uri, 360) : uri) };
+    reducedMedia.current.set(post, reduced);
+    return reduced;
   }) : posts, [posts, savingData]);
 
   const hasMoreRef = useRef(hasMore);
@@ -373,6 +375,8 @@ export default function HomeScreen() {
   }, [showFeedSettings, username]);
 
   const fetchPosts = useCallback(async (pageNum: number, isRefresh = false) => {
+    if (pageNum > 1 && loadingRef.current) return;
+    loadingRef.current = true;
     const thisFetchId = ++fetchIdRef.current;
     setLoading(true);
     setError('');
@@ -420,7 +424,7 @@ export default function HomeScreen() {
       if (thisFetchId !== fetchIdRef.current) return;
       setError(e.message || 'Network error');
     } finally {
-      if (thisFetchId === fetchIdRef.current) setLoading(false);
+      if (thisFetchId === fetchIdRef.current) { loadingRef.current = false; setLoading(false); }
     }
   }, [tab, username]);
 
@@ -581,21 +585,12 @@ export default function HomeScreen() {
       if (existing?.reaction === reaction) return { ...p, reactions: filtered };
       return { ...p, reactions: [...filtered, { username, type: 'emoji', reaction, etext }] };
     }));
-    setReactionCountsCache(c => {
-      const updated = { ...c };
-      const post = posts.find(p => p?.id === postId);
-      const filtered = (post?.reactions || []).filter(r => r.username !== username);
-      const existing = (post?.reactions || []).find(r => r.username === username);
-      if (existing?.reaction !== reaction) filtered.push({ username, reaction, etext } as any);
-      updated[String(postId)] = computeReactionData(filtered, username);
-      return updated;
-    });
     reactPostAPI(String(postId), username, reaction, etext).then(res => {
       if (res.ok && res.data?.reactions) {
-        setReactionCountsCache(c => ({ ...c, [String(postId)]: computeReactionData(res.data!.reactions, username) }));
+        setPosts(prev => prev.map(post => post.id === postId ? { ...post, reactions: res.data!.reactions } : post));
       }
     }).catch(() => setTimeout(() => fetchReactions(postId), 1500));
-  }, [username, posts]);
+  }, [username]);
 
   // Flush new posts
   function flushNewPosts() {
@@ -625,11 +620,6 @@ export default function HomeScreen() {
     setNewPosts([]);
     setRefreshing(false);
   };
-
-  // Scroll-based pull-to-refresh
-  function onScroll(e: any) {
-    scrollY.current = e.nativeEvent.contentOffset.y;
-  }
 
   // Load live streams when feedTab is 'live'
   const loadLiveStreams = useCallback(async () => {
@@ -695,9 +685,10 @@ export default function HomeScreen() {
       <View>
         <PostCard
           post={item}
-          isActive={isFocused && index === activeIndex}
+          isActive={isFocused && item.id === activeSnap}
           viewerCount={liveCounts[String(item.id)] || 0}
-          reactionCounts={reactionCountsCache}
+          rowReactions={reactionCountsCache[String(item.id)]}
+          onNegativeSignal={handleNegativeSignal}
           onReactionToggle={toggleReactions}
           onVotePoll={handlePollVote}
           onComment={handleComment}
@@ -710,7 +701,7 @@ export default function HomeScreen() {
         {showSuggestion && <SuggestionSlot suggestions={suggestions} slotIndex={Math.floor(index / 5)} />}
       </View>
     );
-  }, [isFocused, activeIndex, liveCounts, reactionCountsCache, suggestions, toggleReactions, handlePollVote, handleComment, handleLike, handleReact, handleBlocked]);
+  }, [isFocused, activeSnap, liveCounts, reactionCountsCache, suggestions, toggleReactions, handleNegativeSignal, handlePollVote, handleComment, handleLike, handleReact, handleBlocked]);
 
   const s = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
 
@@ -747,7 +738,7 @@ export default function HomeScreen() {
             <PostCard
               post={item}
               viewerCount={0}
-              reactionCounts={reactionCountsCache}
+              rowReactions={reactionCountsCache[String(item.id)]}
               onVotePoll={handlePollVote}
               onComment={handleComment}
               onLike={handleLike}
@@ -792,10 +783,8 @@ export default function HomeScreen() {
           renderItem={renderPost}
           keyExtractor={postKeyExtractor}
           contentContainerStyle={s.feedList}
-          onScroll={onScroll}
-          scrollEventThrottle={16}
           windowSize={5}
-          maxToRenderPerBatch={10}
+          maxToRenderPerBatch={4}
           initialNumToRender={5}
           removeClippedSubviews={false}
           refreshControl={

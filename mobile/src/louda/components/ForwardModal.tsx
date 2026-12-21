@@ -36,7 +36,7 @@ export function ForwardModal({
     if (selected.size === 0 || submitting) return;
     const targets = [...selected].map((id) => {
       const chat = chats.find((c) => c.id === id);
-      return { id, isGroup: !!chat?.isGroup };
+      return { id, isGroup: !!chat?.isGroup, chatId: chat?.chatId };
     });
     setSubmitting(true);
     try {

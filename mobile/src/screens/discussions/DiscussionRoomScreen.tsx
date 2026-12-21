@@ -1,6 +1,7 @@
+import { useShare } from '../../components/ShareSheet';
 import { appendMedia } from '../../utils/media';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, FlatList, TextInput, StyleSheet, Modal, ActivityIndicator, Image, ScrollView, Share, KeyboardAvoidingView, Keyboard, Platform } from 'react-native';
+import { View, FlatList, TextInput, StyleSheet, Modal, ActivityIndicator, Image, ScrollView, KeyboardAvoidingView, Keyboard, Platform } from 'react-native';
 import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useKeyboardPad } from '../../hooks/useKeyboardPad';
@@ -370,9 +371,10 @@ export default function DiscussionRoomScreen({ roomId, onBack, onProfile }: Prop
     try { await apiPost(`/api/discussions/room/${roomId}/delete`, { username: currentUser }); onBack(); } catch { /* delete failed */ }
   };
 
-  const handleShareLink = async () => {
+  const openShare = useShare();
+  const handleShareLink = () => {
     setShowMenu(false);
-    try { await Share.share({ message: `https://textmob.web.app/discussions/${roomId}` }); } catch { /* share dismissed */ }
+    setTimeout(() => openShare({ title: 'Join this Gist', url: 'https://textmob.web.app/discussions/' + encodeURIComponent(roomId) }), 350);
   };
 
   const searchGiphy = (q: string) => {

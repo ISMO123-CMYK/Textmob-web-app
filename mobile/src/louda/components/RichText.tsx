@@ -1,3 +1,5 @@
+import { contentLink } from '../../navigation/contentLinks';
+import { navigationRef } from '../../navigation/navigationRef';
 import React, { useMemo } from 'react';
 import {
   useWindowDimensions,
@@ -69,6 +71,11 @@ function makeLinkHandler(onAddContact?: (phone: string) => void): LinkPressHandl
     if (!href) return;
     if (href.startsWith('addcontact:')) {
       onAddContact?.(href.replace('addcontact:', ''));
+      return;
+    }
+    const route = contentLink(href);
+    if (route && navigationRef.isReady()) {
+      navigationRef.navigate(route[0], route[1]);
       return;
     }
     Linking.openURL(href).catch(() => {});

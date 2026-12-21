@@ -227,7 +227,7 @@ export default function SafeHTML({
       const tag = decodeURIComponent(path.replace('/tag/', ''));
       navigation.navigate('Hashtag', { tag: tag.replace(/^#/, '') });
     } else if (path.startsWith('/search')) navigation.navigate('Search');
-    else if (path.startsWith('/snaps')) navigation.navigate('Snaps');
+    else if (/^\/snaps?(?:\/|$)/.test(path)) navigation.navigate('Snaps', { startSnapId: path.split(/[/?#]/)[2] || undefined });
     else if (path.startsWith('/chats')) navigation.navigate('Chats');
     else if (path.startsWith('/halloffame')) navigation.navigate('HallOfFame');
     else if (path.startsWith('/wallet')) navigation.navigate('Wallet');

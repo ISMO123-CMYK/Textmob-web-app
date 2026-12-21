@@ -1,3 +1,5 @@
+import { contentLink } from '../../navigation/contentLinks';
+import { navigationRef } from '../../navigation/navigationRef';
 ﻿import React, { memo, useEffect, useState } from 'react';
 import { View, Image, Linking, StyleSheet } from 'react-native';
 import { Text } from '../../components/Text';
@@ -8,11 +10,16 @@ import { LOUDA_API_URL as API_BASE_URL } from '../constants';
 // Port of LinkPreview (StatusComponents.jsx, LinkPreview export)
 export const LinkPreview = memo(function LinkPreview({ url }: { url: string }) {
   const { p } = useLoudaTheme();
+  const route = contentLink(url);
+  const open = () => {
+    if (route && navigationRef.isReady()) navigationRef.navigate(route[0], route[1]);
+    else Linking.openURL(url).catch(() => {});
+  };
   const [preview, setPreview] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!url) return;
+    if (!url || contentLink(url)) { setLoading(false); setPreview(null); return; }
     setLoading(true);
     fetch(`${API_BASE_URL}/api/misc/link-preview?url=${encodeURIComponent(url)}`)
       .then((res) => res.json())
@@ -28,7 +35,7 @@ export const LinkPreview = memo(function LinkPreview({ url }: { url: string }) {
   }
   if (!preview || !preview.title) {
     return (
-      <Ripple onPress={() => Linking.openURL(url).catch(() => {})}>
+      <Ripple onPress={open}>
         <Text style={[s.fallback, { color: '#2B3EE8' }]} numberOfLines={3}>
           {url}
         </Text>
@@ -46,7 +53,7 @@ export const LinkPreview = memo(function LinkPreview({ url }: { url: string }) {
   return (
     <Ripple
       activeOpacity={0.85}
-      onPress={() => Linking.openURL(url).catch(() => {})}
+      onPress={open}
       style={[s.card, { backgroundColor: 'rgba(0,0,0,0.05)', borderColor: p.border }]}
     >
       {!!preview.image && (

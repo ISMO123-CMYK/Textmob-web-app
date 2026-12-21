@@ -1,7 +1,7 @@
 ﻿import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   View, Image, StyleSheet, TextInput, Modal,
-  FlatList, ActivityIndicator, Pressable, ScrollView, Dimensions, Share, Animated, useWindowDimensions, PanResponder, Linking,
+  FlatList, ActivityIndicator, Pressable, ScrollView, Dimensions, Animated, useWindowDimensions, PanResponder, Linking,
   KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { Alert } from './Alerts';
@@ -31,7 +31,7 @@ import { makeStickerText, parseStickerText, withSticker } from '../utils/sticker
 import GiftCoinsModal from './GiftCoinsModal';
 import useProfileCache from '../hooks/useProfileCache';
 import { getFollowStatusAPI, followAPI, friendAPI } from '../api/users';
-import { SnapVideoPlayer } from '../screens/snaps/SnapsScreen';
+import { SnapVideoPlayer } from '../screens/snaps/SnapVideoPlayer';
 
 const DEFAULT_PIC = 'https://api.dicebear.com/10.x/adventurer-neutral/png?seed=textmob&backgroundColor=18181b';
 
@@ -50,12 +50,13 @@ const REACTIONS = [
   { r: '😅', t: 'awkward' }, { r: '🙏', t: 'respect' },
 ];
 
-const isVideo = (uri: string) => /\.(mp4|webm|ogg)$/i.test(uri);
+const isVideo = (uri: string) => /\.(mp4|webm|ogg|mov|m4v)$/i.test(uri.split(/[?#]/)[0]);
 
 function VerifiedBadge({ size = 14 }: { size?: number }) {
   return <Ionicons name="checkmark-circle" size={size} color="#2B3EE8" />;
 }
 
+import { postShare, useShare, Sharing } from './ShareSheet';
 import SafeHTML from './SafeHTML';
 
 function RichText({ text, style }: { text: string; style?: any }) {
@@ -65,6 +66,7 @@ function PostMenu({ visible, onClose, post, onNegativeSignal, onBlocked, onDelet
   const { colors, isDark } = useTheme();
   const { username } = useAuth();
   const navigation = useNavigation<any>();
+  const share = useShare();
   const menuUser = String(username || '').toLowerCase();
   const isOwnPost = !!menuUser && String(post.username || '').toLowerCase() === menuUser;
   const canDeletePost = !!menuUser && (
@@ -73,6 +75,7 @@ function PostMenu({ visible, onClose, post, onNegativeSignal, onBlocked, onDelet
   const [isSaved, setIsSaved] = React.useState(false);
 
   React.useEffect(() => {
+    if (!visible) return;
     (async () => {
       try {
         const AsyncStorage = require('@react-native-async-storage/async-storage').default;
@@ -81,7 +84,7 @@ function PostMenu({ visible, onClose, post, onNegativeSignal, onBlocked, onDelet
         setIsSaved(ids.map(String).includes(String(post.id)));
       } catch {}
     })();
-  }, [post.id]);
+  }, [post.id, visible]);
 
   const toggleSave = async () => {
     try {
@@ -135,8 +138,12 @@ function PostMenu({ visible, onClose, post, onNegativeSignal, onBlocked, onDelet
                       toggleSave();
                     } else if (item.edit) {
                       navigation.navigate('PostUpdate', { postId: String(post.id) });
+                    } else if (item.label === 'Share') {
+                      const open = () => share(postShare(post));
+                      if (Platform.OS === 'ios') setTimeout(open, 350);
+                      else open();
                     } else if (item.label === 'Copy link') {
-                      const url = 'https://textmob.web.app/' + (post.type === 'snap' ? 'snap/' : 'post/') + encodeURIComponent(post.id);
+                      const url = postShare(post).url;
                       Clipboard.setStringAsync(url).then(ok => {
                         if (ok) Alert.alert('Copied', 'Post link copied to clipboard!');
                         else Alert.alert('Post link', url);
@@ -709,7 +716,8 @@ function usePostNavigation() {
   const { username } = useAuth();
   return useCallback((path: string) => {
     if (!username) { Alert.alert('Sign in', 'Create an account to interact'); return; }
-    if (path.startsWith('/post/')) navigation.navigate('PostDetail', { postId: path.replace('/post/', '') });
+    if (/^\/snaps?(?:\/|$)/.test(path)) navigation.navigate('Snaps', { startSnapId: path.split(/[/?#]/)[2] });
+    else if (path.startsWith('/post/')) navigation.navigate('PostDetail', { postId: path.replace('/post/', '') });
     else if (path.startsWith('/make-post/')) navigation.navigate('CreatePost', { quotePostId: path.replace('/make-post/', '') });
     else if (path.startsWith('/@')) navigation.navigate('Profile', { username: path.replace('/@', '') });
     else if (path.startsWith('/live/')) navigation.navigate('LiveView', { postId: path.replace('/live/', '') });
@@ -817,6 +825,7 @@ interface PostCardProps {
   commentModalOpen?: boolean;
   onCommentModalChange?: (open: boolean) => void;
   viewerCount?: number;
+  rowReactions?: { counts: Record<string, number>; userReaction: string | null };
   reactionCounts?: Record<string, { counts: Record<string, number>; userReaction: string | null }>;
   onReactionToggle?: (postId: string | number) => void;
   onVotePoll?: (postId: string | number, optionId: string | number) => void;
@@ -857,25 +866,21 @@ const skStyles = StyleSheet.create({
 function SnapEmbed({ post, authorProfile, handleLike, liked, navigate, isActive }: { post: Post; authorProfile: any; handleLike: () => void; liked: boolean; navigate: (path: string) => void; isActive?: boolean }) {
   const { colors, isDark } = useTheme();
   const navigation = useNavigation<any>();
-  const mediaUrl = post.media?.[0] || '';
-  const isVid = mediaUrl && isVideo(mediaUrl);
+  const mediaUrl = post.video || post.media?.[0] || '';
+  const isVid = !!post.video || (mediaUrl && isVideo(mediaUrl));
   const [muted, setMuted] = useState(true);
 
-  const doShare = async () => {
-    try {
-      await Share.share({
-        message: `Check out this snap by @${post.username} on Textmob!\nhttps://textmob.web.app/snaps/${post.id}`,
-      });
-    } catch (e) { /* ignore */ }
-  };
+  const share = useShare();
+  const sharing = React.useContext(Sharing);
+  const doShare = () => share(postShare(post, true));
 
   return (
     <View style={{ borderRadius: 16, overflow: 'hidden', backgroundColor: '#000', marginBottom: 16, position: 'relative', height: 480 }}>
       {/* Reuse the SnapVideoPlayer from the Snaps screen */}
-      {isVid && mediaUrl ? (
-        <SnapVideoPlayer mediaUrl={mediaUrl} isActive={!!isActive} isMuted={muted} />
+      {isVid && mediaUrl && isActive ? (
+        <SnapVideoPlayer mediaUrl={mediaUrl} isActive={!!isActive && !sharing} isMuted={muted} />
       ) : mediaUrl ? (
-        <Image source={{ uri: imageUrl(mediaUrl, 1000) }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+        <Image source={{ uri: isVid ? posterUrlFor(mediaUrl) || undefined : imageUrl(mediaUrl, 1000) }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
       ) : (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: isDark ? '#303030' : '#111' }}>
           <Text style={{ color: '#fff', fontSize: 16, textAlign: 'center', lineHeight: 22 }}>{post.text}</Text>
@@ -895,7 +900,7 @@ function SnapEmbed({ post, authorProfile, handleLike, liked, navigate, isActive 
             </Text>
           </View>
         </Ripple>
-        <Ripple onPress={() => navigation.navigate('Snaps')} style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, backgroundColor: '#2B3EE8' }}>
+        <Ripple onPress={() => navigation.navigate('Snaps', { startSnapId: String(post.id) })} style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, backgroundColor: '#2B3EE8' }}>
           <Text style={{ color: '#fff', fontSize: 10, fontWeight: '700' }}>Watch Snaps</Text>
         </Ripple>
       </View>
@@ -909,7 +914,7 @@ function SnapEmbed({ post, authorProfile, handleLike, liked, navigate, isActive 
           <Text style={{ color: '#fff', fontSize: 10, fontWeight: '600', marginTop: 2 }}>{likeCount(post)}</Text>
         </Ripple>
 
-        <Ripple style={{ alignItems: 'center' }} onPress={() => navigation.navigate('Snaps')}>
+        <Ripple style={{ alignItems: 'center' }} onPress={() => navigation.navigate('Snaps', { startSnapId: String(post.id), comments: Date.now() })}>
           <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="chatbubble-outline" size={18} color="#fff" />
           </View>
@@ -944,7 +949,7 @@ function SnapEmbed({ post, authorProfile, handleLike, liked, navigate, isActive 
 const PostCard = React.memo(function PostCard({
   post, isActive, showViewButton, showCommentInput, viewerCount = 0,
   commentModalOpen, onCommentModalChange, hideHeader,
-  reactionCounts: externalReactionCounts, onReactionToggle,
+  rowReactions, reactionCounts: externalReactionCounts, onReactionToggle,
   onVotePoll, onComment, onLike, onReact, onNegativeSignal, onBlocked,
 }: PostCardProps) {
   const { colors, isDark } = useTheme();
@@ -968,18 +973,22 @@ const PostCard = React.memo(function PostCard({
    const [textExpanded, setTextExpanded] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [localReactionCounts, setLocalReactionCounts] = useState<{ counts: Record<string, number>; userReaction: string | null }>({ counts: {}, userReaction: null });
-  const [localComments, setLocalComments] = useState<Comment[]>(seedComments(post));
-  const [localLikes, setLocalLikes] = useState<string[]>(seedLikes(post, username));
+  const [localComments, setLocalComments] = useState<Comment[]>(() => seedComments(post));
+  const [localLikes, setLocalLikes] = useState<string[]>(() => seedLikes(post, username));
 
-  const reactionData = externalReactionCounts?.[String(post.id)] || localReactionCounts || { counts: {}, userReaction: null };
+  const reactionData = rowReactions || externalReactionCounts?.[String(post.id)] || localReactionCounts || { counts: {}, userReaction: null };
   const { counts: reactionCounts, userReaction } = reactionData;
 
+  const share = useShare();
   const likesN = likeCount(post);
   const commentsN = commentCount(post);
+  const previousPost = useRef(post);
   useEffect(() => {
+    if (previousPost.current === post) return;
+    previousPost.current = post;
     setLocalLikes(seedLikes(post, username));
     setLocalComments(seedComments(post));
-  }, [post.id, likesN, commentsN]);
+  }, [post.id, likesN, commentsN, username, post.liked_by_me]);
 
   // The feed already ships `reactions` on every post, so derive the counts
   // from it. This used to fire one GET per card against an endpoint the backend
@@ -1165,13 +1174,16 @@ const PostCard = React.memo(function PostCard({
           <Ionicons name="gift-outline" size={18} color={colors.textSecondary} />
         </Ripple>
 
+        <Ripple accessibilityLabel="Share post" style={s.actionBtn} onPress={() => share(postShare(post))}>
+          <Ionicons name="share-outline" size={18} color={colors.textSecondary} />
+        </Ripple>
         <Ripple style={s.actionBtn} onPress={() => { if (authGuard('Log in to react')) return; onReactionToggle?.(post.id); }}>
           <Ionicons name="happy-outline" size={18} color={colors.textSecondary} />
         </Ripple>
       </View>
 
       {/* Comment modal */}
-      <Modal visible={showCommentField && !!username} transparent animationType="fade" onRequestClose={() => setShowCommentField(false)}>
+      {showCommentField && !!username && <Modal visible transparent animationType="fade" onRequestClose={() => setShowCommentField(false)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center' }}>
           <Ripple style={StyleSheet.absoluteFill} accessibilityLabel="Dismiss" onPress={() => setShowCommentField(false)} />
           <KeyboardAvoidingView
@@ -1213,12 +1225,12 @@ const PostCard = React.memo(function PostCard({
             </View>
           </KeyboardAvoidingView>
         </View>
-      </Modal>
-      <StickerPicker
-        visible={showStickerPicker}
+      </Modal>}
+      {showStickerPicker && <StickerPicker
+        visible
         onSelect={(url) => { setStickerUrl(url); setShowStickerPicker(false); }}
         onClose={() => setShowStickerPicker(false)}
-      />
+      />}
       {showCommentField && !username && (
         <Ripple style={[s.guestComment, { backgroundColor: isDark ? '#303030' : '#f3f4f6' }]} onPress={() => { setShowCommentField(false); Alert.alert('Sign in', 'Log in to leave a comment'); }}>
           <Text style={{ fontSize: 12, color: colors.textSecondary, textAlign: 'center' }}>
@@ -1228,13 +1240,13 @@ const PostCard = React.memo(function PostCard({
       )}
 
       {/* Gift Modal */}
-      <GiftCoinsModal
-        visible={showGift}
+      {showGift && <GiftCoinsModal
+        visible
         onClose={() => setShowGift(false)}
         recipientUsername={post.username}
         recipientFullname={post.fullname}
         postId={post.id}
-      />
+      />}
 
       {/* Media Lightbox */}
       {lightboxIdx !== null && post.media && (
@@ -1267,7 +1279,7 @@ const s = StyleSheet.create({
   reactionsBar: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2, marginBottom: 4 },
   reactionPill: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', borderWidth: 2, marginRight: -4 },
   reactionTotal: { fontSize: 13, fontWeight: '600', color: '#64748b' },
-  actionRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginTop: 4 },
   actionBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 20 },
   actionBtnLiked: { backgroundColor: 'transparent' },
   actionCount: { fontSize: 13, fontWeight: '500', color: '#64748b' },

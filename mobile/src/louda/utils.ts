@@ -1,3 +1,4 @@
+import { Alert } from '../components/Alerts';
 import { LOUDA_API_URL, TTS_VOICES } from './constants';
 
 // Preserve the exact media URL supplied by the upload service.
@@ -201,14 +202,8 @@ export function debounce<T extends (...args: any[]) => any>(fn: T, wait = 300) {
   };
 }
 
-// ─── Web parity: Lexum.alert shim ───
-type AlertFn = (opts?: { title?: string; message?: string }) => void;
-let alertImpl: AlertFn = ({ title, message } = {}) => {
-  console.log(`[Louda] ${title || ''}: ${message || ''}`);
-};
-export function setLoudaAlertImpl(fn: AlertFn) { alertImpl = fn; }
-export function loudaAlert(opts?: { title?: string; message?: string }) {
-  try { alertImpl(opts); } catch { /* toast must never crash chat */ }
+export function loudaAlert({ title, message }: { title?: string; message?: string } = {}) {
+  Alert.alert(title || 'Messages', message);
 }
 
 // ─── TTS playback (LoudaApp.jsx:522-561) ───

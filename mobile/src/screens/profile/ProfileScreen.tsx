@@ -1,8 +1,9 @@
+import { useShare } from '../../components/ShareSheet';
 ﻿import React, { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react';
 import {
   View, FlatList, StyleSheet,
   ActivityIndicator, Image, Linking,
-  RefreshControl, Modal, Share, TextInput,
+  RefreshControl, Modal, TextInput,
 } from 'react-native';
 import { Alert } from '../../components/Alerts';
 import { Text } from '../../components/Text';
@@ -96,11 +97,11 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
   const [options, setOptions] = useState<'menu' | 'report' | null>(null);
   const [details, setDetails] = useState('');
   const [busy, setBusy] = useState(false);
-  const share = async () => {
+  const openShare = useShare();
+  const share = () => {
     setOptions(null);
     const url = 'https://textmob.web.app/@' + encodeURIComponent(targetUsername);
-    try { await Share.share({ message: url, url }); }
-    catch { Alert.alert('Profile link', url); }
+    setTimeout(() => openShare({ title: '@' + targetUsername, url }), 350);
   };
   const moderate = async (block: boolean) => {
     if (!currentUser || busy) return;

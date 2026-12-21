@@ -18,19 +18,11 @@ import { initTracking } from './src/utils/analytics';
 import { initPushNotifications, registerForPushNotificationsAsync } from './src/louda/push';
 import AuthStack from './src/navigation/AuthStack';
 import RootNavigator from './src/navigation/RootNavigator';
-import ShareToTextmobScreen from './src/screens/share/ShareToTextmobScreen';
+import { ShareProvider } from './src/components/ShareSheet';
 import { navigationRef, linking } from './src/navigation/navigationRef';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import DisabledScreen from './src/components/DisabledScreen';
-import { setLoudaAlertImpl } from './src/louda/utils';
-
-// Louda's default alert shim only logs to the console, so every upload failure,
-// denied permission and size-limit notice was invisible to the user. Route them
-// to the native Alert once, at startup.
-setLoudaAlertImpl(({ title, message } = {}) => {
-  Alert.alert(title || '', message || '');
-});
-
+const ShareToTextmobScreen = React.lazy(() => import('./src/screens/share/ShareToTextmobScreen'));
 // Last line of defense: a stray fatal JS error must never white-screen the
 // app. Render errors are already caught by ErrorBoundary above; this catches
 // everything else (unhandled async, timers, socket callbacks). In dev we keep
@@ -49,8 +41,10 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 function AppNavigator({ shareIntentState }: { shareIntentState: any }) {
   const { user, isChecking, isDisabled } = useAuth();
   const { isDark } = useTheme();
+  const [shareLogin, setShareLogin] = useState(false);
   const [appReady, setAppReady] = useState(false);
   const { hasShareIntent, shareIntent, resetShareIntent } = shareIntentState;
+  useEffect(() => { setShareLogin(false); }, [shareIntent, user?.username]);
 
   useEffect(() => {
     if (!isChecking) {
@@ -72,7 +66,7 @@ function AppNavigator({ shareIntentState }: { shareIntentState: any }) {
   // for them, this just stops the token being attached in the first place).
   useEffect(() => {
     if (user && !isDisabled) registerForPushNotificationsAsync().catch(() => {});
-  }, [user, isDisabled]);
+  }, [user?.username, isDisabled]);
 
   // Failsafe: never block splash longer than 3.5s on any device (Knox/StrongBox slow)
   useEffect(() => {
@@ -95,9 +89,11 @@ function AppNavigator({ shareIntentState }: { shareIntentState: any }) {
     <ErrorBoundary>
       <NavigationContainer ref={navigationRef} linking={linking}>
         <StatusBar style={isDark ? 'light' : 'dark'} />
-        {isDisabled ? <DisabledScreen /> : user ? <RootNavigator key={user.username} /> : <AuthStack />}
-        {!isDisabled && hasShareIntent && (
-          <ShareToTextmobScreen intent={shareIntent} onDone={resetShareIntent} />
+        {isDisabled ? <DisabledScreen /> : user ? <ShareProvider key={user.username}><RootNavigator /></ShareProvider> : <AuthStack />}
+        {!isDisabled && hasShareIntent && (!shareLogin || user) && (
+          <React.Suspense fallback={null}>
+            <ShareToTextmobScreen intent={shareIntent} onLogin={() => { setShareLogin(true); navigationRef.navigate('Login'); }} onDone={() => resetShareIntent()} />
+          </React.Suspense>
         )}
       </NavigationContainer>
     </ErrorBoundary>
@@ -106,7 +102,7 @@ function AppNavigator({ shareIntentState }: { shareIntentState: any }) {
 
 export default function App() {
   // Subscribe to native shares before the app's providers mount.
-  const shareIntentState = useShareIntent();
+  const shareIntentState = useShareIntent({ resetOnBackground: false });
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

@@ -1,9 +1,9 @@
 import { appendMedia } from '../../utils/media';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
-  View, FlatList, StyleSheet,
+  View, FlatList, StyleSheet, ScrollView,
   ActivityIndicator, Dimensions, Image, Modal, Animated,
-  TextInput, Share, RefreshControl,
+  TextInput, RefreshControl,
   KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { Alert } from '../../components/Alerts';
@@ -15,7 +15,13 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
-import { useIsFocused } from '@react-navigation/native';
+import { SnapVideoPlayer } from './SnapVideoPlayer';
+import Svg, { Defs, LinearGradient, Stop, Rect } from 'react-native-svg';
+import { Dock } from '../../navigation/MainTabs';
+import { postShare, useShare, Sharing } from '../../components/ShareSheet';
+import { SnapOptions } from './SnapOptions';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useNavigation, useIsFocused } from '@react-navigation/native';
 import * as Haptics from 'expo-haptics';
 import { getFeedPostsAPI, likePostAPI, reactPostAPI, addCommentAPI, getSnapsFeedAPI, Post } from '../../api/posts';
 import { getSnapAPI } from '../../api/snaps';
@@ -45,7 +51,6 @@ function snapThumb(uri: string | undefined): string {
   return imageUrl(uri, 360);
 }
 
-const SCREEN_WIDTH = Dimensions.get('window').width || 390;
 const SCREEN_HEIGHT = Dimensions.get('window').height || 800;
 const EMOJIS = ['❤️', '😂', '🔥', '👍', '😍', '😢', '😡', '🎉', '🙏', '💀', '🤣', '😭', '🥰', '😘', '😎', '🤩', '💯', '✨', '🫡', '🫶'];
 const DEFAULT_PIC = 'https://api.dicebear.com/10.x/adventurer-neutral/png?seed=textmob&backgroundColor=18181b';
@@ -55,125 +60,6 @@ function avatarColor(username: string): string {
   let h = 0;
   for (let i = 0; i < (username || '').length; i++) h = (h * 31 + username.charCodeAt(i)) >>> 0;
   return AVATAR_COLORS[h % AVATAR_COLORS.length];
-}
-
-export function SnapVideoPlayer({ mediaUrl, isActive, isMuted, onDoubleTap }: { mediaUrl: string; isActive: boolean; isMuted: boolean; onDoubleTap?: () => void }) {
-  const player = useVideoPlayer(mediaUrl, p => {
-    p.loop = true;
-    p.muted = isMuted;
-  });
-  const playerRef = useRef(player);
-  playerRef.current = player;
-
-  useEffect(() => {
-    try { player.muted = isMuted; } catch (e) { /* ignore */ }
-  }, [isMuted, player]);
-
-  useEffect(() => {
-    try {
-      if (isActive) {
-        if (!isPaused) player.play();
-      } else {
-        player.pause();
-        setIsPaused(false);
-      }
-    } catch (e) { /* ignore */ }
-    return () => {
-      try { player.pause(); } catch (e) { /* ignore */ }
-    };
-  }, [isActive, player]);
-
-  const [seekIndicator, setSeekIndicator] = useState<'forward' | 'backward' | null>(null);
-  const [showHeart, setShowHeart] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
-  const lastTapRef = useRef(0);
-  const singleTapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const handleCenterTap = () => {
-    const now = Date.now();
-    if (now - lastTapRef.current < 300) {
-      if (singleTapTimer.current) { clearTimeout(singleTapTimer.current); singleTapTimer.current = null; }
-      onDoubleTap?.();
-      setShowHeart(true);
-      setTimeout(() => setShowHeart(false), 600);
-      lastTapRef.current = 0;
-    } else {
-      lastTapRef.current = now;
-      singleTapTimer.current = setTimeout(() => {
-        try {
-          if (player.playing) { player.pause(); setIsPaused(true); } else { player.play(); setIsPaused(false); }
-        } catch (e) {}
-        singleTapTimer.current = null;
-      }, 300);
-    }
-  };
-
-  const handleSeek = (direction: 'forward' | 'backward') => {
-    try {
-      const currentTime = player.currentTime || 0;
-      const newTime = direction === 'forward' ? currentTime + 10 : Math.max(0, currentTime - 10);
-      player.seekBy(newTime - currentTime);
-      setSeekIndicator(direction);
-      setTimeout(() => setSeekIndicator(null), 500);
-    } catch (err) {}
-  };
-
-  return (
-    <View style={{ flex: 1 }}>
-      <VideoView player={player} style={styles.snapVideo} contentFit="cover" nativeControls={false} />
-      
-      {/* Left tap area (rewind) */}
-      <Ripple 
-        style={[styles.seekTapArea, { left: 0 }]} 
-        activeOpacity={1}
-        onPress={() => handleSeek('backward')}
-      />
-
-      {/* Center tap area (double-tap to like) */}
-      <Ripple 
-        style={styles.centerTapArea}
-        activeOpacity={1}
-        onPress={handleCenterTap}
-      />
-
-      {/* Right tap area (forward) */}
-      <Ripple 
-        style={[styles.seekTapArea, { right: 0 }]} 
-        activeOpacity={1}
-        onPress={() => handleSeek('forward')}
-      />
-
-      {/* Seek Feedback Indicators */}
-      {seekIndicator === 'backward' && (
-        <View style={[styles.seekIndicatorContainer, { left: 60 }]}>
-          <Ionicons name="play-back" size={32} color="#fff" />
-          <Text style={styles.seekIndicatorText}>-10s</Text>
-        </View>
-      )}
-      {seekIndicator === 'forward' && (
-        <View style={[styles.seekIndicatorContainer, { right: 60 }]}>
-          <Ionicons name="play-forward" size={32} color="#fff" />
-          <Text style={styles.seekIndicatorText}>+10s</Text>
-        </View>
-      )}
-
-      {/* Heart animation on double tap */}
-      {showHeart && (
-        <View style={styles.heartOverlay} pointerEvents="none">
-          <Ionicons name="heart" size={80} color="#ef4444" />
-        </View>
-      )}
-
-      {/* Pause overlay */}
-      {(!isActive || isPaused) && (
-        <View style={styles.pauseOverlay} pointerEvents="none">
-          <View style={styles.pauseIconCircle}>
-            <Ionicons name={isPaused && isActive ? "play" : "pause"} size={32} color="#fff" />
-          </View>
-        </View>
-      )}
-    </View>
-  );
 }
 
 function SnapVideoPreview({ uri }: { uri: string }) {
@@ -197,6 +83,7 @@ function SnapFollowButton({ targetUsername, currentUsername }: { targetUsername:
     setStatus('loading');
     getFollowStatusAPI(currentUsername, targetUsername)
       .then(res => {
+        if (active && !res.ok) setStatus('not_friended');
         if (res.ok && res.data && active) {
           setStatus(res.data.status || 'not_friended');
           setProfileType((res.data.profileType || 'individual').toLowerCase());
@@ -254,10 +141,16 @@ function SnapText({ text, expanded, onToggle }: { text: string; expanded: boolea
   );
 }
 
-const SnapItemView = React.memo(function SnapItemView({ item, isActive, username, containerHeight, muted, expanded, onLike, onToggleText, onOpenComments, onOpenReactions, onOpenGift, onToggleMute, onShare }: {
+async function readSaved() {
+  const ids = JSON.parse(await AsyncStorage.getItem('textmob_saved_posts') || '[]');
+  return new Set<string>(Array.isArray(ids) ? ids.map(String) : []);
+}
+
+const SnapItemView = React.memo(function SnapItemView({ item, isActive, username, containerHeight, muted, expanded, onLike, onToggleText, onOpenComments, onOpenReactions, onOpenGift, onToggleMute, onShare, onSignal, blocked }: {
+  blocked: boolean; onSignal: (id: Post['id'], type: 'report' | 'not_interested') => void;
   item: Post; isActive: boolean; username: string | null; containerHeight: number;
   muted: boolean; expanded: boolean;
-  onLike: (id: string | number) => void; onToggleText: (id: string | number) => void;
+  onLike: (id: string | number, wasLiked: boolean) => void; onToggleText: (id: string | number) => void;
   onOpenComments: (id: string | number) => void;
   onOpenReactions: (id: string | number) => void;
   onOpenGift: (item: Post) => void; onToggleMute: () => void; onShare: (item: Post) => void;
@@ -266,32 +159,47 @@ const SnapItemView = React.memo(function SnapItemView({ item, isActive, username
   const [showParticles, setShowParticles] = useState(false);
   const likeScale = useRef(new Animated.Value(1)).current;
   const profile = useProfileCache(item.username);
-  const isVideo = item.media?.some(m => /\.(mp4|webm|mov)$/i.test(m));
-  const mediaUrl = item.media?.[0] || '';
+  const navigation = useNavigation<any>();
+  const [options, setOptions] = useState(false);
+  const mediaUrl = item.video || item.media?.[0] || '';
+  const isVideo = !!item.video || VIDEO_RE.test(mediaUrl.split(/[?#]/)[0]);
+  const poster = isVideo ? posterUrlFor(mediaUrl) : imageUrl(mediaUrl, 1000);
+  const name = profile?.fullname || item.fullname || item.username;
+  const avatar = item.profile_pic || (profile?.profile_pic?.includes('dicebear.com') ? undefined : profile?.profile_pic);
+  const openProfile = () => navigation.navigate('Profile', { username: item.username });
+  const initials = (name || '?').slice(0, 2).toUpperCase();
+  const picture = avatar ? <Image source={{ uri: imageUrl(avatar, 128) }} style={styles.miniAvatarImgBorder} /> :
+    <View style={[styles.miniAvatar, { backgroundColor: avatarColor(item.username) }]}><Text style={styles.miniAvatarText}>{initials}</Text></View>;
   const liked = item.likes?.includes(username || '');
-  const initials = (profile?.fullname || item.username || '?').slice(0, 2).toUpperCase();
   const [isSaved, setIsSaved] = useState(false);
 
   useEffect(() => {
+    if (!isActive) { setOptions(false); return; }
     let alive = true;
-    (async () => {
-      try {
-        const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-        const raw = await AsyncStorage.getItem('textmob_saved_posts');
-        const ids: string[] = raw ? JSON.parse(raw) : [];
-        if (alive) setIsSaved(Array.isArray(ids) && ids.map(String).includes(String(item.id)));
-      } catch {}
-    })();
+    readSaved().then(ids => { if (alive) setIsSaved(ids.has(String(item.id))); }).catch(() => {});
     return () => { alive = false; };
-  }, [item.id]);
+  }, [item.id, isActive]);
+
+  const toggleSaved = async () => {
+    try {
+      const ids = await readSaved();
+      const id = String(item.id);
+      if (ids.has(id)) ids.delete(id);
+      else ids.add(id);
+      await AsyncStorage.setItem('textmob_saved_posts', JSON.stringify([...ids]));
+      setIsSaved(ids.has(id));
+    } catch { Alert.alert('Could not update saved snaps.'); }
+  };
+  const gift = username !== item.username ? () => onOpenGift(item) : undefined;
+  const short = containerHeight < 470;
 
   return (
     <View style={[styles.snapContainer, { height: containerHeight }]}>
       {isActive && isVideo ? (
-        <SnapVideoPlayer mediaUrl={mediaUrl} isActive={isActive} isMuted={muted} onDoubleTap={() => { onLike(item.id); setLikeAnim(true); setTimeout(() => setLikeAnim(false), 600); }} />
+        <SnapVideoPlayer mediaUrl={mediaUrl} isActive={!options && !blocked} isMuted={muted} onToggleMute={onToggleMute} onDoubleTap={() => { if (!liked) onLike(item.id, !!liked); setLikeAnim(true); setTimeout(() => setLikeAnim(false), 600); }} />
       ) : mediaUrl ? (
         <Image
-          source={{ uri: (isVideo ? posterUrlFor(mediaUrl) : null) || imageUrl(mediaUrl, 1000) || mediaUrl }}
+          source={poster ? { uri: poster } : undefined}
           style={styles.snapVideo}
         />
       ) : (
@@ -300,7 +208,29 @@ const SnapItemView = React.memo(function SnapItemView({ item, isActive, username
         </View>
       )}
 
-      <View style={styles.snapGradient} />
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { bottom: isVideo ? 46 : 0 }]}>
+        <Svg width="100%" height="100%">
+          <Defs><LinearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor="#000" stopOpacity={0.6} />
+            <Stop offset="0.28" stopColor="#000" stopOpacity={0} />
+            <Stop offset="0.56" stopColor="#000" stopOpacity={0} />
+            <Stop offset="1" stopColor="#000" stopOpacity={0.85} />
+          </LinearGradient></Defs>
+          <Rect width="100%" height="100%" fill="url(#shade)" />
+        </Svg>
+      </View>
+      <View style={styles.authorRow}>
+        <Ripple accessibilityLabel={'View @' + item.username} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 }} onPress={openProfile}>
+          {picture}
+          <Text style={[styles.snapFullname, { flexShrink: 1 }]} numberOfLines={1}>{name}</Text>
+          {(item.verified || profile?.verified) && <Ionicons name="checkmark-circle" color="#619bff" size={16} />}
+          {!!item.created_at && <Text style={styles.snapUsername}>· {timeAgo(item.created_at)}</Text>}
+        </Ripple>
+        <SnapFollowButton targetUsername={item.username} currentUsername={username} />
+        <Ripple accessibilityLabel="Snap options" hitSlop={5} onPress={() => setOptions(true)} style={[styles.control, { backgroundColor: '#0006', borderRadius: 22 }]}>
+          <Ionicons name="ellipsis-horizontal" size={19} color="#fff" />
+        </Ripple>
+      </View>
 
       {/* Double-tap heart feedback next to action button */}
       {likeAnim && (
@@ -310,8 +240,8 @@ const SnapItemView = React.memo(function SnapItemView({ item, isActive, username
       )}
 
       {/* Right side actions */}
-      <View style={styles.rightActions}>
-        <Ripple style={styles.actionBtn} onPress={() => {
+      <View style={[styles.rightActions, { bottom: isVideo ? 52 : 16, gap: short ? 2 : 10 }]}>
+        <Ripple accessibilityLabel={liked ? 'Unlike' : 'Like'} style={styles.actionBtn} onPress={() => {
           Animated.sequence([
             Animated.spring(likeScale, { toValue: 0.8, useNativeDriver: true, friction: 4, tension: 300 }),
             Animated.spring(likeScale, { toValue: 1, useNativeDriver: true, friction: 3, tension: 200 }),
@@ -319,7 +249,7 @@ const SnapItemView = React.memo(function SnapItemView({ item, isActive, username
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
           setShowParticles(true);
           setTimeout(() => setShowParticles(false), 600);
-          onLike(item.id);
+          onLike(item.id, !!liked);
         }}>
           <Animated.View style={{ transform: [{ scale: likeScale }] }}>
             <Ionicons name={liked ? 'heart' : 'heart-outline'} size={28} color={liked ? '#ef4444' : '#fff'} />
@@ -327,91 +257,32 @@ const SnapItemView = React.memo(function SnapItemView({ item, isActive, username
           {showParticles && <ParticleBurst color="#ef4444" size={5} count={10} />}
           <Text style={styles.actionCount}>{item.likes?.length || 0}</Text>
         </Ripple>
-        <Ripple style={styles.actionBtn} onPress={() => onOpenComments(item.id)}>
-          <Ionicons name="chatbubble-ellipses-outline" size={26} color="#fff" />
-          <Text style={styles.actionCount}>{item.comments?.length || 0}</Text>
+        <Ripple accessibilityLabel="Comments" style={styles.actionBtn} onPress={() => onOpenComments(item.id)}>
+          <Ionicons name="chatbubble" size={25} color="#fff" />
+          <Text style={styles.actionCount}>{item.comments?.length ?? item.comment_count ?? 0}</Text>
         </Ripple>
-        <Ripple style={styles.actionBtn} onPress={() => onOpenReactions(item.id)}>
-          <Ionicons name="happy-outline" size={26} color="#fff" />
-          <Text style={styles.actionCount} />
+        <Ripple accessibilityLabel="Share" style={styles.actionBtn} onPress={() => onShare(item)}>
+          <Ionicons name="arrow-redo" size={26} color="#fff" />
+          <Text style={styles.actionCount}>Share</Text>
         </Ripple>
-        <Ripple style={styles.actionBtn} onPress={() => onOpenGift(item)}>
-          <Ionicons name="gift-outline" size={26} color="#fbbf24" />
+        <Ripple accessibilityLabel={isSaved ? 'Unsave' : 'Save'} style={styles.actionBtn} onPress={toggleSaved}>
+          <Ionicons name={isSaved ? 'bookmark' : 'bookmark-outline'} size={24} color={isSaved ? '#fcd34d' : '#fff'} />
+          <Text style={styles.actionCount}>{isSaved ? 'Saved' : 'Save'}</Text>
         </Ripple>
-        <Ripple style={styles.actionBtn} onPress={onToggleMute}>
-          <Ionicons name={muted ? 'volume-mute-outline' : 'volume-high-outline'} size={26} color="#fff" />
-        </Ripple>
-        <Ripple style={styles.actionBtn} onPress={() => onShare(item)}>
-          <Ionicons name="share-outline" size={24} color="#fff" />
-        </Ripple>
-        <Ripple style={styles.actionBtn} onPress={async () => {
-          if (!username) { Alert.alert('Log in', 'Log in to save snaps'); return; }
-          try {
-            const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-            const raw = await AsyncStorage.getItem('textmob_saved_posts');
-            let ids: string[] = raw ? JSON.parse(raw) : [];
-            if (!Array.isArray(ids)) ids = [];
-            const idStr = String(item.id);
-            const idx = ids.indexOf(idStr);
-            if (idx >= 0) ids.splice(idx, 1);
-            else ids.push(idStr);
-            await AsyncStorage.setItem('textmob_saved_posts', JSON.stringify(ids));
-            setIsSaved(idx < 0);
-          } catch {}
-        }}>
-          <Ionicons name={isSaved ? 'bookmark' : 'bookmark-outline'} size={24} color={isSaved ? '#3ecf8e' : '#fff'} />
-          <Text style={styles.actionCount} />
-        </Ripple>
-        <View style={styles.actionBtn} pointerEvents="none">
-          <Ionicons name="eye-outline" size={24} color="#fff" />
-          <Text style={styles.actionCount}>
-            {(() => {
-              const v = item.view_count ?? (Array.isArray(item.views) ? item.views.length : 0);
-              const n = Number(v) || 0;
-              if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
-              if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
-              return String(n);
-            })()}
-          </Text>
-        </View>
+        {gift && <Ripple accessibilityLabel="Gift Mobcoins" style={styles.actionBtn} onPress={gift}>
+          <Ionicons name="gift" size={25} color="#fcd34d" />
+        </Ripple>}
+        {!short && <Ripple accessibilityLabel={'@' + item.username} onPress={openProfile}>{picture}</Ripple>}
       </View>
-
-      {/* Bottom info */}
-      <View style={styles.bottomInfo}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          {profile?.profile_pic ? (
-            <Image source={{ uri: imageUrl(profile.profile_pic, 128) || undefined }} style={styles.miniAvatarImgBorder} />
-          ) : (
-            <View style={[styles.miniAvatar, { backgroundColor: avatarColor(item.username) }]}>
-              <Text style={styles.miniAvatarText}>{initials}</Text>
-            </View>
-          )}
-          <View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Text style={styles.snapFullname}>{profile?.fullname || item.username}</Text>
-              {item.verified === true && (
-            <View style={styles.commentVerifiedBadge}>
-                  <Ionicons name="checkmark" size={10} color="#fff" />
-                </View>
-              )}
-            </View>
-            <Text style={styles.snapUsername}>@{item.username}</Text>
-          </View>
-          <SnapFollowButton targetUsername={item.username} currentUsername={username} />
-        </View>
-        {item.text ? (
+      <View style={[styles.bottomInfo, { bottom: isVideo ? 52 : 18 }]}>
+        <Ripple onPress={openProfile}><Text style={styles.snapFullname} numberOfLines={1}>{name}</Text></Ripple>
+        {!!item.text && !!mediaUrl && <ScrollView style={{ maxHeight: containerHeight * 0.35 }} nestedScrollEnabled>
           <SnapText text={item.text} expanded={expanded} onToggle={() => onToggleText(item.id)} />
-        ) : null}
+        </ScrollView>}
       </View>
-
-      {/* Reactions bar */}
-      {item.reactions && item.reactions.length > 0 && (
-        <View style={styles.reactionsBar}>
-          {item.reactions.slice(-5).reverse().map((r, i) => (
-            <Text key={i} style={{ fontSize: 16 }}>{r.reaction}</Text>
-          ))}
-        </View>
-      )}
+      {options && <SnapOptions item={item} media={mediaUrl} saved={isSaved} close={() => setOptions(false)}
+        save={toggleSaved} share={() => onShare(item)} gift={gift} react={() => onOpenReactions(item.id)}
+        signal={type => onSignal(item.id, type)} />}
     </View>
   );
 });
@@ -457,7 +328,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
   const insets = useSafeAreaInsets();
   const [containerHeight, setContainerHeight] = useState(SCREEN_HEIGHT);
   const embedded = !!navigation.getState().routes.some((r: any) => r.name === 'Home');
-  const sharedVideo = route?.params?.sharedVideo as { uri: string; name?: string; type?: string } | undefined;
+  const sharedVideo = route?.params?.sharedVideo as { uri: string; name?: string; type?: string; size?: number } | undefined;
   const sharedCaption = route?.params?.sharedCaption as string | undefined;
   const startSnapId = route?.params?.startSnapId as string | undefined;
 
@@ -480,21 +351,12 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
   const [showStickerPicker, setShowStickerPicker] = useState(false);
   const [commenting, setCommenting] = useState(false);
   const [reactingPost, setReactingPost] = useState<string | number | null>(null);
-  const [followingStates, setFollowingStates] = useState<Record<string, boolean>>({});
   const [activeIndex, setActiveIndex] = useState(0);
   const [muted, setMuted] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<any[]>([]);
-  const [searching, setSearching] = useState(false);
-  const searchTimer = useRef<any>(null);
-  const [paused, setPaused] = useState(false);
-  const [pausedAnim, setPausedAnim] = useState(false);
-  const [videoProgress, setVideoProgress] = useState(0);
   const [searchSnapQuery, setSearchSnapQuery] = useState('');
   const [searchSnapResults, setSearchSnapResults] = useState<any[]>([]);
   const [searchingSnaps, setSearchingSnaps] = useState(false);
-  const searchSnapTimer = useRef<any>(null);
   const flatListRef = useRef<FlatList>(null);
   const [wizardStep, setWizardStep] = useState(1);
   const [captionCursor, setCaptionCursor] = useState(0);
@@ -511,16 +373,28 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
   });
 
   const [snapPage, setSnapPage] = useState(1);
+  const snapLayout = useCallback((_: unknown, index: number) =>
+    ({ length: containerHeight, offset: containerHeight * index, index }), [containerHeight]);
   const [hasMoreSnaps, setHasMoreSnaps] = useState(true);
-  const [activeSnapIndex, setActiveSnapIndex] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [error, setError] = useState('');
+  const generation = useRef(0);
+  const appending = useRef(false);
+  const hidden = useRef(new Set<string>());
+  const isFocused = useIsFocused();
+  const sharing = React.useContext(Sharing);
+  const share = useShare();
+  const blocked = !!(sharing || menuOpen || showSearch || showCreateModal || showUpload || showSnapsCamera || showComments || showReactions || showGift);
+
 
   useEffect(() => {
-    if (startSnapId) {
-      loadFeedAroundSnap(startSnapId);
-    } else {
-      loadSnaps(1);
-    }
-  }, [startSnapId, route?.params?.refresh]);
+    loadSnaps(1, false, startSnapId);
+    return () => { generation.current++; };
+  }, [startSnapId, route?.params?.refresh, username]);
+
+  useEffect(() => {
+    if (route?.params?.comments && startSnapId) setShowComments(startSnapId);
+  }, [route?.params?.comments, startSnapId]);
 
   useEffect(() => {
     if (route?.params?.create) setShowUpload(true);
@@ -533,105 +407,113 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
         uri: sharedVideo.uri,
         fileName: sharedVideo.name || `snap_${Date.now()}.mp4`,
         mimeType: sharedVideo.type || 'video/mp4',
+        fileSize: sharedVideo.size,
       });
       if (typeof sharedCaption === 'string') setCaption(sharedCaption);
       setShowCreateModal(true);
     }
   }, [sharedVideo, sharedCaption]);
 
-  const loadSnaps = async (pg: number = 1, append: boolean = false) => {
-    if (!append) setLoading(true);
-    const seen = getSeenParam();
+  async function loadSnaps(pg = 1, append = false, target?: string) {
+    if (append && appending.current) return;
+    if (!append) {
+      generation.current++;
+      setLoading(true);
+      setError('');
+      setActiveIndex(0);
+      flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+      if (target) setSnaps([]);
+    }
+    appending.current = append;
+    const request = generation.current;
     const limit = pg === 1 ? 10 : 5;
-    const res = await getSnapsFeedAPI(username || undefined, limit, seen || undefined, pg);
-    if (res.ok && res.data) {
-      const snapList = Array.isArray(res.data) ? res.data : (res.data.snaps || []);
-      setSnaps(prev => {
-        const seen = new Set();
-        return (append ? [...prev, ...snapList] : snapList).filter((snap: Post) => {
-          if (!snap?.id || seen.has(snap.id)) return false;
-          seen.add(snap.id);
+    try {
+      const feed = getSnapsFeedAPI(username || undefined, limit, getSeenParam() || undefined, pg);
+      if (target) {
+        const result = await getSnapAPI(target);
+        if (request !== generation.current) return;
+        if (result.ok && result.data?.id) {
+          setSnaps([result.data]);
+          markSeen([String(target)]);
+          setLoading(false);
+        } else {
+          setError('Snap not found');
+          setShowComments(null);
+          return;
+        }
+      }
+      const result = await feed;
+      if (request !== generation.current) return;
+      if (!result.ok || !result.data) {
+        if (!target && !append) setError('Could not load snaps');
+        return;
+      }
+      const list: Post[] = Array.isArray(result.data) ? result.data : result.data.snaps || [];
+      setSnaps(previous => {
+        const seen = new Set(hidden.current);
+        return (append || target ? [...previous, ...list] : list).filter(snap => {
+          if (!snap?.id || seen.has(String(snap.id))) return false;
+          seen.add(String(snap.id));
           return true;
         });
       });
-      setHasMoreSnaps(snapList.length > 0 && (res.data.hasMore ?? snapList.length >= limit));
+      setHasMoreSnaps(list.length > 0 && (result.data.hasMore ?? list.length >= limit));
       setSnapPage(pg);
-    }
-    setLoading(false);
-  };
-
-  const loadFeedAroundSnap = async (snapId: string) => {
-    setLoading(true);
-    try {
-      const snapRes = await getSnapAPI(snapId);
-      if (!snapRes.ok || !snapRes.data?.id) {
+    } finally {
+      if (request === generation.current) {
+        appending.current = false;
         setLoading(false);
-        return;
       }
-      const targetSnap = {
-        ...snapRes.data,
-        likes: Array.isArray(snapRes.data.likes) ? snapRes.data.likes : [],
-        comments: Array.isArray(snapRes.data.comments) ? snapRes.data.comments : [],
-      };
-
-      const seen = getSeenParam();
-      const feedRes = await getSnapsFeedAPI(username || undefined, 10, seen || undefined, 1);
-      let feedList = (Array.isArray(feedRes.data) ? feedRes.data : (feedRes.data?.snaps || [])).map((snap: any) => ({
-        ...snap,
-        likes: Array.isArray(snap.likes) ? snap.likes : [],
-        comments: Array.isArray(snap.comments) ? snap.comments : [],
-      }));
-
-      let idx = feedList.findIndex((s: any) => String(s.id) === String(snapId));
-      if (idx === -1) {
-        feedList = [targetSnap, ...feedList];
-        idx = 0;
-      }
-
-      setSnaps([...feedList.slice(idx), ...feedList.slice(0, idx)]);
-      setActiveSnapIndex(0);
-      requestAnimationFrame(() => flatListRef.current?.scrollToOffset({ offset: 0, animated: false }));
-      setHasMoreSnaps(feedRes.data?.hasMore !== false);
-      setSnapPage(1);
-      markSeen([snapId]);
-    } catch (e) {
-      // ignore
     }
-    setLoading(false);
-  };
-
+  }
   const loadMoreSnaps = () => {
-    if (!loading && hasMoreSnaps) loadSnaps(snapPage + 1, true);
+    if (!loading && hasMoreSnaps && snaps.length) loadSnaps(snapPage + 1, true);
   };
 
-  const handleLike = useCallback(async (postId: string | number) => {
-    if (!username) { Alert.alert('Sign in', 'Log in to like'); return; }
-    const wasLiked = !!snaps.find(p => p.id === postId)?.likes?.includes(username);
-    setSnaps(prev => prev.map(p => p.id === postId ? { ...p, likes: p.likes?.includes(username) ? p.likes.filter(u => u !== username) : [...(p.likes || []), username] } : p));
-    await likePostAPI(String(postId), username, wasLiked ? 'unlike' : 'like').catch(() => { });
-  }, [username, snaps]);
+  const pendingLikes = useRef(new Set<string>());
+  const handleLike = useCallback(async (id: Post['id'], wasLiked: boolean) => {
+    if (!username || pendingLikes.current.has(String(id))) return;
+    pendingLikes.current.add(String(id));
+    const update = (liked: boolean) => setSnaps(prev => prev.map(p => {
+      if (p.id !== id) return p;
+      const others = (p.likes || []).filter(u => u !== username);
+      return { ...p, likes: liked ? [...others, username] : others };
+    }));
+    update(!wasLiked);
+    try {
+      const result = await likePostAPI(String(id), username, wasLiked ? 'unlike' : 'like');
+      if (!result.ok) { update(wasLiked); Alert.alert('Could not update your like.'); }
+    } finally { pendingLikes.current.delete(String(id)); }
+  }, [username]);
 
-  const handleNegativeSignal = (postId: string, signalType: string, contentType: string) => {
-    if (!username) return;
-    setSnaps(prev => prev.filter(p => String(p.id) !== String(postId)));
-    apiPost('/negative-signal', { username, postId, signalType, contentType }).catch(() => {});
-  };
+  const handleNegativeSignal = useCallback(async (id: Post['id'], signalType: 'not_interested' | 'report') => {
+    const postId = String(id);
+    const res = await apiPost('/negative-signal', { username, postId, signalType, contentType: 'snap' });
+    if (!res.ok) { Alert.alert('Could not send feedback. Please try again.'); return; }
+    hidden.current.add(postId);
+    setSnaps(prev => prev.filter(p => String(p.id) !== postId));
+    setActiveIndex(index => Math.max(0, Math.min(index, snaps.length - 2)));
+    Alert.alert(signalType === 'report' ? 'Reported' : 'Got it', signalType === 'report' ? 'Thanks for reporting this snap.' : "You'll see fewer snaps like this.");
+  }, [username, snaps.length]);
 
   const handleReact = async (postId: string | number, emoji: string) => {
     if (!username) { Alert.alert('Sign in', 'Log in to react'); return; }
     setShowReactions(null);
     setReactingPost(postId);
-    await reactPostAPI(String(postId), username, emoji, emoji).catch(() => { });
+    const result = await reactPostAPI(String(postId), username, emoji, emoji);
     setReactingPost(null);
+    if (!result.ok) { Alert.alert('Could not save reaction'); return; }
     setSnaps(prev => prev.map(p => p.id === postId ? {
-      ...p, reactions: [...(p.reactions || []), { username, type: 'reaction', reaction: emoji }]
+      ...p, reactions: result.data?.reactions || [...(p.reactions || []).filter(r => r.username !== username), { username, type: 'reaction', reaction: emoji }]
     } : p));
   };
 
-  const handleComment = async (postId: string | number) => {
+  const handleComment = async (id: string | number) => {
+    const postId = snaps.find(p => String(p.id) === String(id))?.id;
+    if (postId == null) return;
     if (!username) { Alert.alert('Sign in', 'Log in to comment'); return; }
     const payload = withSticker(commentText, stickerUrl);
-    if (!payload) return;
+    if (!payload || commenting) return;
     // Optimistic: the old code only appended the comment after the API call
     // resolved, so stickers/text looked like they "did nothing" until then.
     const optimistic = { id: String(Date.now()), username: username || '', text: payload };
@@ -653,45 +535,43 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
     setCommenting(false);
   };
 
-  const handleSearchSnaps = async (q: string) => {
+  const searchVersion = useRef(0);
+  useEffect(() => {
+    if (!showSearch) return;
+    const version = ++searchVersion.current;
+    if (!searchSnapQuery.trim()) { setSearchSnapResults([]); setSearchingSnaps(false); return; }
+    setSearchingSnaps(true);
+    const timer = setTimeout(() => handleSearchSnaps(searchSnapQuery, version), 250);
+    return () => { searchVersion.current++; clearTimeout(timer); };
+  }, [showSearch, searchSnapQuery]);
+
+  const handleSearchSnaps = async (q: string, version: number) => {
     if (!q.trim()) { setSearchSnapResults([]); setSearchingSnaps(false); return; }
     setSearchingSnaps(true);
     try {
       const res = await apiGet(`/snaps-search?query=${encodeURIComponent(q.trim())}&limit=20`);
-      if (res.ok && res.data) {
+      if (version === searchVersion.current && res.ok && res.data) {
         const list = Array.isArray(res.data) ? res.data : (res.data.snaps || []);
         setSearchSnapResults(list);
       }
     } catch (e) { /* ignore */ } finally {
-      setSearchingSnaps(false);
+      if (version === searchVersion.current) setSearchingSnaps(false);
     }
   };
 
-  const handleSnapSearchPress = useCallback((snap: any) => {
+  const handleSnapSearchPress = useCallback((snap: Post) => {
     setShowSearch(false);
     setSearchSnapQuery('');
     setSearchSnapResults([]);
-    setSnaps(prev => {
-      const idx = prev.findIndex((s: any) => String(s.id) === String(snap.id));
-      if (idx >= 0) {
-        setTimeout(() => flatListRef.current?.scrollToIndex({ index: idx, animated: false }), 100);
-        return prev;
-      }
-      setTimeout(() => flatListRef.current?.scrollToIndex({ index: 0, animated: false }), 100);
-      return [snap, ...prev];
-    });
+    generation.current++;
+    appending.current = false;
+    setLoading(false);
+    setActiveIndex(0);
+    flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
+    setSnaps(prev => [snap, ...prev.filter(item => String(item.id) !== String(snap.id))]);
   }, []);
 
-  const handleShare = useCallback(async (item: Post) => {
-    try {
-      await Share.share({
-        message: `Check out this snap by @${item.username} on Textmob!\nhttps://textmob.web.app/snaps/${item.id}`,
-      });
-    } catch (error) {
-      if (error && (error as any).message !== 'User did not share') console.error(error);
-    }
-  }, []);
-
+  const handleShare = useCallback((item: Post) => share(postShare(item, true)), [share]);
 
   const getUploadAsset = (asset: any) => ({
     uri: asset.uri,
@@ -785,7 +665,6 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
     setWizardStep(1);
   }, [uploading]);
 
-  const isFocused = useIsFocused();
   const s = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
 
   const toggleSnapText = useCallback((id: string | number) => {
@@ -801,10 +680,12 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
     return (
       <SnapItemView
         item={item}
-        isActive={isFocused && !showCreateModal && !showUpload && !showSnapsCamera && index === activeIndex}
+        isActive={isFocused && index === activeIndex}
+        blocked={blocked && index === activeIndex}
+        onSignal={handleNegativeSignal}
         username={username}
         containerHeight={containerHeight}
-        muted={muted}
+        muted={index === activeIndex && muted}
         expanded={expanded}
         onLike={handleLike}
         onToggleText={toggleSnapText}
@@ -815,43 +696,25 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
         onShare={handleShare}
       />
     );
-  }, [activeIndex, isFocused, showCreateModal, showUpload, showSnapsCamera, muted, username, containerHeight, expandedText, handleLike, handleShare, toggleSnapText, openComments, openReactions, openGift, toggleMute]);
-
-  if (loading && !showUpload && !embedded) {
-    return (
-      <View style={{ flex: 1, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }}>
-        <ActivityIndicator size="large" color="#fff" />
-      </View>
-    );
-  }
+  }, [activeIndex, isFocused, blocked, handleNegativeSignal, muted, username, containerHeight, expandedText, handleLike, handleShare, toggleSnapText, openComments, openReactions, openGift, toggleMute]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: embedded ? insets.top : 0 }}>
-      {embedded && <FeedHeader snaps navigation={navigation} refresh={() => loadSnaps()} />}
-      <View style={{ flex: 1, backgroundColor: '#000' }}
-      onLayout={(e) => setContainerHeight(e.nativeEvent.layout.height)}
-    >
-      {/* Fixed header */}
-      <View style={[styles.header, { top: embedded ? 4 : insets.top + 8 }]}>
-        {!embedded && <Ripple onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={24} color="#fff" />
-        </Ripple>}
-        {embedded ? <View /> : <Text style={styles.headerTitle}>Snaps</Text>}
-        <View style={{ flexDirection: 'row', gap: 4 }}>
-          <Ripple style={styles.uploadBtn} onPress={() => setShowSearch(true)}>
-            <Ionicons name="search" size={22} color="#fff" />
-          </Ripple>
-          <Ripple style={styles.uploadBtn} onPress={() => { loadSnaps(); }}>
-            {loading ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="refresh" size={22} color="#fff" />}
-          </Ripple>
-          <Ripple style={styles.uploadBtn} onPress={() => setShowUpload(true)}>
-            <Ionicons name="cloud-upload-outline" size={24} color="#fff" />
-          </Ripple>
-        </View>
-      </View>
+    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, 8) }}>
+      <FeedHeader snaps navigation={navigation} refresh={() => loadSnaps()}
+        onPosts={() => embedded ? navigation.navigate('Home') : navigation.popTo('MainTabs', { screen: 'Home' })}>
+        <Dock route="Snaps" navigation={navigation} stacked={!embedded} snapTools={{
+          search: () => setShowSearch(true), refresh: () => loadSnaps(),
+          create: () => setShowUpload(true), onOpenChange: setMenuOpen,
+        }} />
+      </FeedHeader>
+      <View style={{ flex: 1, paddingHorizontal: 12, paddingTop: 8, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ width: '100%', maxWidth: 400, aspectRatio: 9 / 16, maxHeight: '100%', overflow: 'hidden',
+        borderRadius: 28, borderColor: colors.border, borderWidth: snaps.length ? 1 : 0, backgroundColor: snaps.length ? '#020617' : colors.background }}
+        >
 
       <FlatList
         ref={flatListRef}
+        onLayout={e => { if (e.nativeEvent.layout.height > 0) setContainerHeight(e.nativeEvent.layout.height); }}
         data={snaps}
         renderItem={renderItem}
         keyExtractor={(item) => String(item.id)}
@@ -862,7 +725,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
         decelerationRate="fast"
         onViewableItemsChanged={viewabilityConfigCallbackRef.current}
         viewabilityConfig={{ itemVisiblePercentThreshold: 50 }}
-        getItemLayout={(_, index) => ({ length: containerHeight, offset: containerHeight * index, index })}
+        getItemLayout={snapLayout}
         // Full-screen snap cells: the default window mounts ~10 of them, each
         // with a full-resolution decode. Keep the window tight around the one
         // the user is actually on.
@@ -872,17 +735,19 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
         refreshControl={<RefreshControl refreshing={loading} onRefresh={() => loadSnaps(1)} tintColor="#fff" />}
         onEndReached={loadMoreSnaps}
         onEndReachedThreshold={2}
-        ListEmptyComponent={loading ? <ActivityIndicator style={{ marginTop: 60 }} color="white" /> :
-          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: containerHeight * 0.4 }}>
-            <Text style={{ color: '#fff', fontSize: 16 }}>No snaps yet</Text>
-            <Ripple style={{ marginTop: 16, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 24, borderWidth: 1, borderColor: '#fff' }}
-              onPress={() => setShowUpload(true)}>
-              <Text style={{ color: '#fff', fontWeight: '600' }}>Upload your first snap</Text>
+        ListEmptyComponent={<View style={{ height: containerHeight, justifyContent: 'center', alignItems: 'center', gap: 12 }}>
+          {loading ? <ActivityIndicator color={colors.primary} /> : <>
+            <Ionicons name="videocam-outline" size={32} color={colors.primary} />
+            <Text style={{ color: colors.textPrimary, fontWeight: '800' }}>{error || 'No Snaps Yet'}</Text>
+            {!error && <Text style={{ color: colors.textSecondary }}>Be the first to share a moment</Text>}
+            <Ripple style={{ paddingHorizontal: 24, paddingVertical: 12, borderRadius: 24, backgroundColor: colors.brand }}
+              onPress={() => error ? loadSnaps(1, false, startSnapId) : setShowUpload(true)}>
+              <Text style={{ color: '#fff', fontWeight: '700' }}>{error ? 'Try again' : '✦ Create First Snap'}</Text>
             </Ripple>
-          </View>
-        }
+          </>}
+        </View>}
       />
-
+      </View>
       </View>
       {/* Search modal */}
       <Modal visible={showSearch} transparent animationType="slide" onRequestClose={() => { setShowSearch(false); setSearchSnapQuery(''); setSearchSnapResults([]); }}>
@@ -900,7 +765,7 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
               placeholder="Search snaps..."
               placeholderTextColor={colors.textSecondary}
               value={searchSnapQuery}
-              onChangeText={(t) => { setSearchSnapQuery(t); if (searchSnapTimer.current) clearTimeout(searchSnapTimer.current); searchSnapTimer.current = setTimeout(() => handleSearchSnaps(t), 300); }}
+              onChangeText={setSearchSnapQuery}
               autoFocus
             />
           </View>
@@ -982,13 +847,6 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
           )}
         </SafeAreaView>
       </Modal>
-
-      {/* Page counter */}
-      {snaps.length > 0 && (
-        <View style={styles.pageCounter}>
-          <Text style={styles.pageCounterText}>{activeIndex + 1} / {snaps.length}</Text>
-        </View>
-      )}
 
       {/* Upload modal */}
       <Modal visible={showUpload} transparent animationType="fade" onRequestClose={() => setShowUpload(false)}>
@@ -1192,10 +1050,10 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
               <View style={{ width: 40 }} />
             </View>
             <FlatList
-              data={snaps.find(p => p.id === showComments)?.comments || []}
+              data={snaps.find(p => String(p.id) === String(showComments))?.comments || []}
               keyExtractor={(item, i) => item.id || String(i)}
               renderItem={({ item: c }) => (
-                <CommentRow comment={c} snapUsername={snaps.find(p => p.id === showComments)?.username || ''} onPress={(u) => navigation.navigate('Profile', { username: u })} />
+                <CommentRow comment={c} snapUsername={snaps.find(p => String(p.id) === String(showComments))?.username || ''} onPress={(u) => { setShowComments(null); navigation.navigate('Profile', { username: u }); }} />
               )}
               ListEmptyComponent={
                 <View style={{ alignItems: 'center', paddingTop: 60 }}>
@@ -1258,16 +1116,17 @@ export default function SnapsScreen({ navigation, route }: { navigation: any; ro
 }
 
 const styles = StyleSheet.create({
-  snapContainer: { width: SCREEN_WIDTH, position: 'relative' },
+  snapContainer: { width: '100%', position: 'relative' },
+  authorRow: { position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  control: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   snapVideo: { width: '100%', height: '100%' },
   snapTextFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40 },
   snapFallbackText: { color: '#fff', fontSize: 18, textAlign: 'center', lineHeight: 26 },
-  snapGradient: { position: 'absolute', bottom: 0, left: 0, right: 0, height: '40%' },
-  rightActions: { position: 'absolute', right: 12, bottom: 180, alignItems: 'center', gap: 18, zIndex: 10 },
-  actionBtn: { alignItems: 'center', gap: 2, padding: 4 },
+  rightActions: { position: 'absolute', right: 9, alignItems: 'center', gap: 18, zIndex: 10 },
+  actionBtn: { alignItems: 'center', justifyContent: 'center', width: 42, minHeight: 40, gap: 2 },
   actionCount: { color: '#fff', fontSize: 11, fontWeight: '600' },
-  bottomInfo: { position: 'absolute', bottom: 116, left: 16, right: 60, zIndex: 10 },
-  miniAvatar: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  bottomInfo: { position: 'absolute', left: 16, right: 60, zIndex: 10 },
+  miniAvatar: { width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: '#fffd', alignItems: 'center', justifyContent: 'center' },
   miniAvatarImg: { width: 26, height: 26, borderRadius: 13 },
   miniAvatarImgBorder: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: 'rgba(255,255,255,0.8)' },
   miniAvatarText: { color: '#fff', fontSize: 11, fontWeight: '800' },
@@ -1278,10 +1137,6 @@ const styles = StyleSheet.create({
   followChipText: { color: '#fff', fontSize: 11, fontWeight: '600' },
   snapText: { color: 'rgba(255,255,255,0.9)', fontSize: 13, lineHeight: 18, marginTop: 6, textShadowColor: 'rgba(0,0,0,0.5)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 },
   seeMore: { color: 'rgba(255,255,255,0.7)', fontSize: 11, fontWeight: '600', marginTop: 2 },
-  reactionsBar: { position: 'absolute', top: 80, left: 16, flexDirection: 'row', gap: -4 },
-  header: { position: 'absolute', top: 50, left: 0, right: 0, zIndex: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16 },
-  headerTitle: { color: '#fff', fontSize: 20, fontWeight: '800' },
-  uploadBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
   modalBackdrop: { ...StyleSheet.absoluteFill },
   modalContent: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 40, gap: 12 },
@@ -1332,16 +1187,7 @@ const styles = StyleSheet.create({
   charCount: { fontSize: 11, textAlign: 'right', marginTop: 4, marginBottom: 12 },
   postSnapBtn: { backgroundColor: '#2B3EE8', paddingVertical: 14, borderRadius: 14, alignItems: 'center' },
   postSnapBtnText: { color: '#fff', fontSize: 16, fontWeight: '800' },
-  seekTapArea: { position: 'absolute', top: 0, bottom: 0, width: '35%', zIndex: 5 },
-  centerTapArea: { position: 'absolute', top: 0, bottom: 0, left: '35%', right: '35%', zIndex: 5 },
-  seekIndicatorContainer: { position: 'absolute', top: '45%', backgroundColor: 'rgba(0,0,0,0.6)', padding: 16, borderRadius: 30, alignItems: 'center', justifyContent: 'center', zIndex: 10 },
-  seekIndicatorText: { color: '#fff', fontSize: 12, fontWeight: '700', marginTop: 4 },
-  heartOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', zIndex: 10 },
   likeAnimFloat: { position: 'absolute', right: 65, bottom: 240, zIndex: 15, },
-  pauseOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.3)', zIndex: 10 },
-  pauseIconCircle: { width: 64, height: 64, borderRadius: 32, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
-  pageCounter: { position: 'absolute', bottom: 30, alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.5)', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 12, zIndex: 10 },
-  pageCounterText: { color: '#fff', fontSize: 12, fontWeight: '600' },
 });
 
 function makeStyles(colors: any, isDark: boolean) { return StyleSheet.create({ safe: { flex: 1 } }); }

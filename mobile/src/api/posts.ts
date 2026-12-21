@@ -9,6 +9,7 @@ export interface Post {
   parsed?: string;
   title?: string;
   type?: string;
+  video?: string;
   media?: string[];
   likes?: string[];
   like_count?: number;

@@ -1606,27 +1606,24 @@ export function LoudaStoreProvider({
           if (!data?.url) throw new Error('Upload failed');
           media.push({ type: data.type || kind, url: data.url });
         }
+        let queued = 0;
         for (const target of resolved) {
           const message = { text: shareText, media };
-          if (target.isGroup) {
-            emitLoudaSocket('send-group-message', {
-              groupId: target.id,
-              message,
-            });
-          } else {
-            emitLoudaSocket('send-message', {
-              chatId: target.chatId,
-              toUserId: target.id,
-              message,
-            });
+          const result = target.isGroup
+            ? emitLoudaSocket('send-group-message', { groupId: target.id, message })
+            : emitLoudaSocket('send-message', { chatId: target.chatId, toUserId: target.id, message });
+          if (result === 'dropped') {
+            loudaAlert({ title: 'Offline', message: 'Reconnect before sending.' });
+            return false;
           }
+          if (result === 'queued') { queued++; continue; }
           const notifyPayload = buildPushNotifyPayload(userRef.current, target, message);
           if (notifyPayload) api.notifyLoudaMessage(notifyPayload);
         }
         setSharePayload(null);
         loudaAlert({
-          title: 'Success',
-          message: `${validFiles.length ? 'Media' : 'Message'} sent to ${resolved.length} chat(s)!`,
+          title: queued ? 'Queued' : 'Success',
+          message: queued ? `${queued} waiting for connection` : `${validFiles.length ? 'Media' : 'Message'} sent to ${resolved.length} chat(s)!`,
         });
         return true;
       } catch (e) {

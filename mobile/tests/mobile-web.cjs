@@ -1,3 +1,4 @@
+// Set STRESS_LISTS=1 for repeated tab switches and long lists. SNAP_VIDEO adds playback from a local MP4.
 // With npm run web on port 3000, run npm run test:web after installing
 // Playwright Chromium and WebKit. All remote API and chat traffic is stubbed.
 const assert = require('node:assert/strict');
@@ -37,7 +38,7 @@ const screens = {
   '/': 'For You', '/feed': 'For You', '/auth': 'Welcome back', '/chats': 'Meet at seven?',
   '/activity': 'Notifications', '/connections': 'Friends', '/view': 'What song', '/post/:id': 'What song',
   '/menu': 'Switch Account', '/logout': 'Log out of', '/post-update': 'Edit Post', '/@(:username)': 'Gists',
-  '/wallet': 'Wallet & Earnings', '/snaps': 'No snaps yet', '/snaps/:id': 'What song', '/snap/:id': 'What song',
+  '/wallet': 'Wallet & Earnings', '/snaps': 'No Snaps Yet', '/snaps/:id': 'What song', '/snap/:id': 'What song',
   '/topsearch': 'Search', '/halloffame': 'Hall of Fame', '/tag/:hashtag': '#music', '/live/:postId': 'Coming soon',
   '/make-post/:quoteId': 'What song', '/make-post': 'Create Post', '/create-live': 'Coming soon',
   '/saved': 'No saved posts or snaps yet', '/discussions': 'Gists', '/discussions/:roomId': 'Campus life',
@@ -46,7 +47,9 @@ const screens = {
 const client = fs.readFileSync('../client/src/main.jsx', 'utf8');
 assert.deepEqual([...client.matchAll(/\{ path: '([^']+)'/g)].map(m => m[1]).sort(), Object.keys(screens).sort());
 
+const defaults = { ...fixtures };
 async function smoke(engine) {
+  Object.assign(fixtures, defaults);
   fixtures['/login'] = { user: me };
   const options = engine === 'chromium' && process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {};
   const browser = await pw[engine].launch(options);
@@ -56,6 +59,9 @@ async function smoke(engine) {
     colorScheme: iphone ? 'light' : 'dark', serviceWorkers: 'block',
   });
   const sent = [], errors = [], requests = [];
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async payload => { window.__shared = payload; } });
+  });
   page.setDefaultTimeout(15000);
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text().slice(0, 300)); });
@@ -84,6 +90,13 @@ async function smoke(engine) {
   const see = text => page.getByText(text).filter({visible:true}).first().waitFor({ timeout: 30000 });
   const tap = text => page.getByText(text, { exact: true }).filter({visible:true}).last().tap();
   const button = name => page.getByRole('button', { name, exact: true }).last().tap();
+  async function checkViewer() {
+    for (const name of ['Feed', 'Create', 'Messages', 'Menu']) {
+      assert.equal(await page.getByRole('button', { name, exact: true }).count(), 0, 'Unexpected footer on ' + page.url());
+    }
+    await button('Open menu'); await see('Search Snaps'); await see('Messages');
+    await button('Close menu');
+  }
   async function visit(path, marker) {
     await page.goto(base + path, { waitUntil: 'load', timeout: 90000 });
     await see(marker);
@@ -93,6 +106,70 @@ async function smoke(engine) {
   }
   try {
     await page.addInitScript(() => localStorage.setItem('textmob_feed_onboarded', '1'));
+    if (process.env.STRESS_LISTS) {
+      await page.addInitScript(() => localStorage.setItem('currentUser', 'luna'));
+      await visit('/', 'For You');
+      await see('What song');
+      for (let i = 0; i < 3; i++) {
+        await page.getByRole('button', { name: 'Snaps', exact: true }).first().tap();
+        await see('No Snaps Yet');
+        await button('Posts');
+        await see('For You');
+      }
+      assert.equal(requests.filter(([path]) => path === '/snaps-feed').length, 1);
+
+      async function scroll(row, steps, pixels) {
+        const list = await row.evaluateHandle(element => {
+          for (let n = element; n; n = n.parentElement) {
+            if (n.scrollHeight > n.clientHeight + 100 && /scroll|auto/.test(getComputedStyle(n).overflowY)) return n;
+          }
+        });
+        for (let i = 0; i < steps; i++) {
+          await list.evaluate((el, dy) => el.scrollTop += dy || el.clientHeight, pixels);
+          await page.waitForTimeout(160);
+        }
+        await list.dispose();
+      }
+      const posts = Array.from({ length: 80 }, (_, i) => ({
+        ...post, id: 'post' + i, text: 'Feed item ' + i + ' — enjoy your weekend!',
+      }));
+      fixtures['/get-posts'] = posts;
+      await visit('/', 'Feed item 0');
+      await scroll(page.getByText('Feed item 0').first(), 16, 440);
+      const rows = await page.getByText(/Feed item/).allInnerTexts();
+      assert(rows.length < 60 && rows.some(text => /Feed item [2-7][0-9]/.test(text)));
+
+      if (process.env.SNAP_VIDEO) {
+        fixtures['/snaps-feed'] = {
+          snaps: posts.map((p, i) => ({ ...p, type: 'snap', media: [base + '/sample.mp4?i=' + i] })),
+          hasMore: false,
+        };
+        await page.route('**/sample.mp4*', route => route.fulfill({ path: process.env.SNAP_VIDEO, contentType: 'video/mp4' }));
+        await visit('/snaps', 'Feed item 0');
+        await scroll(page.locator('video').first(), 6, 0);
+        await page.waitForFunction(() => {
+          const videos = document.querySelectorAll('video');
+          return videos.length === 1 && videos[0].src.endsWith('i=6') && !videos[0].paused;
+        });
+      }
+
+      fixtures['/api/chats/single/c1'] = {
+        messages: Array.from({ length: 160 }, (_, i) => ({ ...message, id: 'msg' + i, status: 'read', text: 'Message ' + i })),
+      };
+      await visit('/chats', 'Meet at seven?');
+      await tap('Remi');
+      await page.waitForFunction(() => {
+        const rect = document.getElementById('msg-msg159')?.getBoundingClientRect();
+        return rect && rect.bottom <= innerHeight && rect.top > 0;
+      });
+      await page.waitForTimeout(550);
+      await scroll(page.getByText('Message 159', { exact: true }).first(), 6, -300);
+      const bubbles = await page.getByText(/^Message [0-9]+$/).count();
+      assert(bubbles > 0 && bubbles < 160);
+      assert.deepEqual(errors, []);
+      console.log(engine, 'PASS mounted', rows.length, 'of 80 posts and', bubbles, 'of 160 messages');
+      return;
+    }
     await visit('/auth', screens['/auth']);
     await tap('Create account');
     await see('Your identity');
@@ -165,6 +242,16 @@ async function smoke(engine) {
       const path = pattern.replace('(:username)', 'remi').replace(':hashtag', 'music').replace(':roomId', 'room')
         .replace(/:(id|quoteId|postId)/, 'p1') + (pattern === '/view' ? '?id=p1' : pattern === '/post-update' ? '?id=mine' : '');
       await visit(path, marker);
+      if (pattern.startsWith('/snap')) {
+        await checkViewer();
+        if (pattern === '/snaps/:id') {
+          await button('Snap options'); await see('Not interested'); await see('Copy link');
+          await tap('Save snap'); await see('Saved'); await button('Unsave'); await see('Save');
+          await button('Share'); await see('WhatsApp'); await see('Telegram'); await see('Copy Link');
+          await button('More…');
+          await page.waitForFunction(() => window.__shared?.url === 'https://textmob.web.app/snaps/p1');
+        }
+      }
       if (pattern === '/chats') {
         await button('New message'); await see('Search Textmob');
       }
@@ -202,6 +289,32 @@ async function smoke(engine) {
       }
     }
     await visit('/?view=snaps&createSnap=1', 'Upload Video');
+    await visit('/?view=snaps', 'No Snaps Yet');
+    await checkViewer();
+    await visit('/', 'For You');
+    await button('Share post'); await see('Copy Link');
+    await button('Close share');
+    await visit('/snaps/p1', 'What song');
+    await button('Share'); await see('Send in Messages');
+    await button('Send in Messages');
+    await see('FORWARD TO...');
+    await tap('Remi');
+    await tap('FORWARD (1)');
+    await see('Message sent to 1 chat(s)!');
+    assert.equal(sent.at(-1).message.text, 'Snap by @remi\nhttps://textmob.web.app/snaps/p1');
+    assert.equal(sent.at(-1).toUserId, contact.id);
+    if (process.env.SNAP_VIDEO) {
+      fixtures['/get-snap/p1'] = { ...post, type: 'snap', media: [base + '/sample.mp4'] };
+      await page.route('**/sample.mp4', route => route.fulfill({ path: process.env.SNAP_VIDEO, contentType: 'video/mp4' }));
+      await visit('/snap/p1', 'What song');
+      await page.locator('video').waitFor();
+      await button('Mute'); await button('Unmute');
+      await button('Seek');
+      await button('Open menu'); await see('Search Snaps');
+      await page.waitForFunction(() => document.querySelector('video')?.paused);
+      await button('Close menu');
+      await button('Comments'); await see('Comments');
+    }
     for (const [tab, title] of Object.entries({
       home: 'Overview', analytics: 'Analytics', snaps: 'Snaps Studio', grow: 'Milestones',
       prefs: 'Theme', push: 'Push Notifications', leaderboard: 'Hall of Fame',

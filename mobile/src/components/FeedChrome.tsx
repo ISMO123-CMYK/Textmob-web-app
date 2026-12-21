@@ -37,31 +37,32 @@ export function FeedModes({ compact = false }: { compact?: boolean }) {
   );
 }
 
-export function FeedHeader({ navigation, refresh, snaps = false }: {
-  navigation: any; refresh: () => void; snaps?: boolean;
+export function FeedHeader({ navigation, refresh, snaps = false, children, onPosts }: {
+  navigation: any; refresh: () => void; snaps?: boolean; children?: React.ReactNode; onPosts?: () => void;
 }) {
   const { colors } = useTheme();
   return (
     <View style={{ paddingHorizontal: 12, paddingBottom: snaps ? 0 : 8, backgroundColor: colors.glass,
       borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
       <View style={s.top}>
-        <Ripple accessibilityLabel="Textmob home" onPress={snaps ? () => navigation.navigate('Home') : refresh}>
+        <Ripple accessibilityLabel="Textmob home" onPress={snaps ? onPosts : refresh}>
           <Text style={{ fontSize: 22, letterSpacing: -1.2, fontWeight: '900', color: colors.primary }}>textmob</Text>
         </Ripple>
-        <View style={[s.track, { backgroundColor: colors.track }]}>
+        <View style={[s.track, { backgroundColor: colors.track, marginLeft: 'auto' }]}>
           {(['Posts', 'Snaps'] as const).map(label => {
             const active = (label === 'Snaps') === snaps;
             const color = active ? '#fff' : colors.textSecondary;
             return (
               <Ripple key={label} accessibilityState={{ selected: active }} accessibilityLabel={label}
                 hitSlop={{ top: 6, bottom: 6 }} style={[s.choice, { paddingHorizontal: 12, height: 31 }, active && { backgroundColor: colors.brand }]}
-                onPress={() => active ? refresh() : navigation.navigate(snaps ? 'Home' : 'Snaps')}>
+                onPress={() => active ? refresh() : snaps ? onPosts?.() : navigation.navigate('Snaps')}>
                 <Ionicons name={label === 'Posts' ? 'list-outline' : 'play'} size={14} color={color} />
                 <Text style={[s.label, { color }]}>{label}</Text>
               </Ripple>
             );
           })}
         </View>
+        {children}
       </View>
       {!snaps && <FeedModes />}
     </View>
@@ -69,7 +70,7 @@ export function FeedHeader({ navigation, refresh, snaps = false }: {
 }
 
 const s = StyleSheet.create({
-  top: { height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 },
+  top: { height: 56, gap: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 },
   track: { flexDirection: 'row', padding: 2, gap: 2, borderRadius: 26 },
   choice: { borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   label: { fontSize: 11, fontWeight: '700' },

@@ -286,7 +286,7 @@ export default React.memo(function SafeHTML({ text, style }: { text: string; sty
       navigation.navigate('PostDetail', { postId: path.replace('/post/', '') });
     } else if (path.startsWith('/@')) {
       navigation.navigate('Profile', { username: path.replace('/@', '') });
-    } else if (path.startsWith('/snaps')) navigation.navigate('Snaps');
+    } else if (/^\/snaps?(?:\/|$)/.test(path)) navigation.navigate('Snaps', { startSnapId: path.split(/[/?#]/)[2] || undefined });
     else if (path.startsWith('/chats')) navigation.navigate('Chats');
     else if (path.startsWith('/halloffame')) navigation.navigate('HallOfFame');
     else if (path.startsWith('/wallet')) navigation.navigate('Wallet');

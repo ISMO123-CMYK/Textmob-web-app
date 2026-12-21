@@ -1,7 +1,7 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
 import {
   View, StyleSheet, Image, ScrollView,
-  Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
@@ -10,6 +10,7 @@ import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { File, Paths } from 'expo-file-system';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { StackActions } from '@react-navigation/native';
 import { navigationRef } from '../../navigation/navigationRef';
 import type { ShareIntent } from 'expo-share-intent';
 import { setPendingChatShare } from '../../louda/pendingShare';
@@ -73,15 +74,16 @@ async function downloadUrl(url: string): Promise<SharedItem | null> {
   if (!type) return null;
   const ext = urlExt(url) || (type === 'image' ? 'jpg' : 'mp4');
   const fileName = fileNameFromUrl(url, ext);
-  const file = await (File as any).downloadFileAsync(url, new File(Paths.cache, fileName));
+  const file = await (File as any).downloadFileAsync(url, new File(Paths.cache, 'share-' + Date.now() + '.' + ext));
   return {
     uri: file.uri,
     name: fileName,
+    size: file.size,
     mime: EXT_MIME[ext] || (type === 'image' ? 'image/jpeg' : 'video/mp4'),
   };
 }
 
-export default function ShareToTextmobScreen({ intent, onDone }: { intent: ShareIntent | null; onDone: () => void }) {
+export default function ShareToTextmobScreen({ intent, onDone, onLogin }: { intent: ShareIntent | null; onLogin: () => void; onDone: () => void }) {
   const { colors, isDark } = useTheme();
   const { user } = useAuth();
   const username = user?.username || null;
@@ -98,6 +100,8 @@ export default function ShareToTextmobScreen({ intent, onDone }: { intent: Share
       setUrlConvertFailed(false);
       return;
     }
+    setUrlMedia([]);
+    setUrlConvertFailed(false);
     let cancelled = false;
     downloadUrl(shareUrl!)
       .then((item) => {
@@ -132,9 +136,11 @@ export default function ShareToTextmobScreen({ intent, onDone }: { intent: Share
     const files = intent?.files || [];
     let fileIndex = 0;
     for (const f of files) {
-      const mime = f.mimeType || '';
-      const uri = Platform.OS === 'android' ? (f as any).filePath || (f as any).contentUri || f.path : f.path;
-      if (!uri) continue;
+      const path = f.path || (f as any).contentUri || (f as any).filePath;
+      if (!path) continue;
+      const uri = path.startsWith('/') ? 'file://' + path : path;
+      const ext = (f.fileName || uri).split(/[?#]/)[0].split('.').pop()?.toLowerCase();
+      const mime = (f.mimeType && f.mimeType !== 'application/octet-stream' ? f.mimeType : EXT_MIME[ext || '']) || '';
       const item: SharedItem = {
         uri,
         name: withExtension(f.fileName || `file_${Date.now()}_${fileIndex}`, mime, uri),
@@ -160,8 +166,10 @@ export default function ShareToTextmobScreen({ intent, onDone }: { intent: Share
   const hasOtherFiles = otherItems.length > 0;
   const hasAnything = hasText || hasAnyMedia || hasOtherFiles;
 
+  const converting = isMediaUrlShare && !urlConvertFailed && !urlMedia.length;
+  const visual = mediaItems.filter(item => /^(image|video)\//.test(item.mime));
   const canPost = hasText || images.length > 0 || videos.length > 0;
-  const canPostToSnaps = mediaItems.length === 1 && videos.length === 1;
+  const canPostToSnaps = mediaItems.length === 1 && videos.length === 1 && (videos[0].size ?? 0) <= 100 * 1024 * 1024;
 
   // Chat send limits (mirrored from the Louda store send path): 6 files,
   // 10 MB each — applied here so the user sees what gets dropped up front.
@@ -175,7 +183,7 @@ export default function ShareToTextmobScreen({ intent, onDone }: { intent: Share
   const goToChat = () => {
     if (!canSendChat) return;
     if (!username) {
-      navigationRef.navigate('Login');
+      onLogin();
       return;
     }
     setPendingChatShare({
@@ -189,32 +197,30 @@ export default function ShareToTextmobScreen({ intent, onDone }: { intent: Share
   const goToComposer = () => {
     if (!canPost) return;
     if (!username) {
-      navigationRef.navigate('Login');
+      onLogin();
       return;
     }
-    navigationRef.navigate('CreatePost', {
+    navigationRef.dispatch(StackActions.push('CreatePost', {
       sharedText: content.text,
-      sharedMedia: mediaItems.map(m => ({ uri: m.uri, name: m.name, type: m.mime })),
-    });
+      sharedMedia: visual.map(m => ({ uri: m.uri, name: m.name, type: m.mime })),
+    }));
     onDone();
   };
 
   const goToSnaps = () => {
     if (!canPostToSnaps || !videos[0]) return;
     if (!username) {
-      navigationRef.navigate('Login');
+      onLogin();
       return;
     }
-    navigationRef.navigate('Snaps', {
-      sharedVideo: { uri: videos[0].uri, name: videos[0].name, type: videos[0].mime },
+    navigationRef.dispatch(StackActions.push('Snaps', {
+      sharedVideo: { uri: videos[0].uri, name: videos[0].name, type: videos[0].mime, size: videos[0].size },
       sharedCaption: hasText ? content.text : undefined,
-    });
+    }));
     onDone();
   };
 
-  const handleLogin = () => {
-    navigationRef.navigate('Login');
-  };
+
 
   return (
     <View style={[styles.overlay, { backgroundColor: colors.background }]}>
@@ -234,13 +240,13 @@ export default function ShareToTextmobScreen({ intent, onDone }: { intent: Share
               <Text style={[styles.loginPromptText, { color: colors.textSecondary }]} numberOfLines={2}>
                 Log in to post this to your feed.
               </Text>
-              <Ripple style={styles.loginBtn} onPress={handleLogin}>
+              <Ripple style={styles.loginBtn} onPress={onLogin}>
                 <Text style={styles.loginBtnText}>Log in</Text>
               </Ripple>
             </View>
           )}
 
-          {!hasAnything ? (
+          {converting ? <ActivityIndicator color={colors.primary} /> : !hasAnything ? (
             <View style={styles.emptyState}>
               <Ionicons name="share-social-outline" size={40} color={colors.textSecondary} />
               <Text style={[styles.emptyText, { color: colors.textSecondary }]}>Nothing to share yet</Text>
@@ -298,7 +304,7 @@ export default function ShareToTextmobScreen({ intent, onDone }: { intent: Share
             </>
           )}
 
-          {hasAnything ? (
+          {hasAnything && !converting ? (
             <>
               <Text style={[styles.sectionLabel, { color: colors.textSecondary, marginTop: 20 }]}>SHARE AS</Text>
 
@@ -331,7 +337,7 @@ export default function ShareToTextmobScreen({ intent, onDone }: { intent: Share
                 {canSendChat && <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}
               </Ripple>
 
-              {/* Post as post */}
+              {/* Create Post */}
               <Ripple
                 style={[styles.optionCard, { backgroundColor: colors.card, borderColor: colors.border }]}
                 onPress={goToComposer}
@@ -341,7 +347,7 @@ export default function ShareToTextmobScreen({ intent, onDone }: { intent: Share
                   <Ionicons name="create-outline" size={20} color="#2B3EE8" />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.optionTitle, { color: colors.textPrimary }]}>Post as post</Text>
+                  <Text style={[styles.optionTitle, { color: colors.textPrimary }]}>Create Post</Text>
                   <Text style={[styles.optionSub, { color: colors.textSecondary }]}>
                     Add a caption and share it to your feed
                   </Text>
@@ -367,7 +373,7 @@ export default function ShareToTextmobScreen({ intent, onDone }: { intent: Share
                   <Text style={[styles.optionSub, { color: colors.textSecondary }]}>
                     {canPostToSnaps
                       ? 'Share this video as a Snap'
-                      : 'Snaps are for videos only — images and text aren’t supported'}
+                      : 'Select one video up to 100 MB'}
                   </Text>
                 </View>
                 {canPostToSnaps && <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />}

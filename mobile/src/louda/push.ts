@@ -5,6 +5,7 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { API_BASE_URL } from '../api/client';
 import { storage } from '../utils/storage';
+import { contentLink } from '../navigation/contentLinks';
 import { navigationRef } from '../navigation/navigationRef';
 import {
   getTextmobUser,
@@ -70,26 +71,28 @@ async function postToken(body: Record<string, unknown>, timeoutMs = 6000): Promi
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    await fetch(`${API_BASE_URL}/register-token`, {
+    const response = await fetch(`${API_BASE_URL}/register-token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    if (!response.ok) throw new Error('Token registration failed: ' + response.status);
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function registerToken(usernameOverride?: string): Promise<void> {
+async function registerToken(username: string): Promise<boolean> {
   try {
     const token = await getDeviceToken();
-    const username = usernameOverride || getTextmobUserSync() || (await getTextmobUser());
-    if (!token || !username) return;
+    if (!token || !username || username !== await getTextmobUser()) return false;
     const deviceId = await getDeviceId();
     await postToken({ username, token, deviceId, platform: Platform.OS });
+    return true;
   } catch (e) {
     console.warn('[Push] token registration failed', e);
+    return false;
   }
 }
 
@@ -148,15 +151,26 @@ export async function clearPushPreferences(): Promise<void> {
 export async function setPushEnabled(enabled: boolean): Promise<boolean> {
   permissionGranted = enabled;
   if (enabled) {
-    return registerForPushNotificationsAsync();
+    return registerForPushNotificationsAsync(true);
   }
   await unregisterToken();
   return false;
 }
 
 // Prompts for permission when needed, then registers the Expo push token.
-export async function registerForPushNotificationsAsync(): Promise<boolean> {
+export async function registerForPushNotificationsAsync(explicit = false): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
   try {
+    const username = await getTextmobUser();
+    if (!username) return false;
+    if (!explicit) {
+      const optIn = await storage.getStore(PUSH_OPT_IN_KEY);
+      if (optIn === 'false') return false;
+      if (optIn === null) {
+        const legacy = await storage.getStore(PUSH_LEGACY_PREF_KEY);
+        if (legacy && JSON.parse(legacy)?.enabled === false) return false;
+      }
+    }
     if (Platform.OS === 'android') {
       // Do NOT pass sound:'default' — SDK 57 treats any string as a custom
       // raw resource and logs "Custom sound 'default' not found in native app".
@@ -186,8 +200,7 @@ export async function registerForPushNotificationsAsync(): Promise<boolean> {
       granted = req?.granted === true || req?.status === 'granted';
     }
     permissionGranted = granted;
-    if (granted) await registerToken();
-    return granted;
+    return granted && registerToken(username);
   } catch (e) {
     console.warn('[Push] permission request failed', e);
     return false;
@@ -209,7 +222,7 @@ async function markPushOpened(pushId: string) {
 function whenNavigationReady(cb: () => void) {
   let attempts = 0;
   const go = () => {
-    if (!navigationRef.isReady()) {
+    if (!navigationRef.isReady() || !navigationRef.getRootState()?.routeNames.includes('MainTabs')) {
       if (++attempts < 25) setTimeout(go, 400); // cold start: container not mounted yet
       return;
     }
@@ -222,10 +235,17 @@ function whenNavigationReady(cb: () => void) {
 // Structured `data` (see server NOTIF_DATA_KEYS) wins over the link when both
 // are present, so a tap can land on the exact comment and pre-seed a reply.
 function routeTextmobNotification(data: any) {
-  const path = String(data.link || '');
+  const route = contentLink(String(data.link || ''));
   const kind = String(data.kind || data.notifType || '');
-  const postFromLink = path.startsWith('/post/') ? path.replace('/post/', '') : '';
-  const postId = String(data.postId || postFromLink || '');
+  if (route?.[0] === 'Snaps' || data.snapId || data.contentType === 'snap') {
+    const startSnapId = route?.[1].startSnapId || data.snapId || data.postId;
+    navigationRef.navigate('Snaps', {
+      startSnapId: startSnapId ? String(startSnapId) : undefined,
+      comments: ['comment', 'reply'].includes(kind) ? Date.now() : undefined,
+    });
+    return;
+  }
+  const postId = String(data.postId || route?.[1].postId || '');
 
   if (postId) {
     const replyable = data.replyable === true || data.replyable === 'true';
@@ -243,19 +263,8 @@ function routeTextmobNotification(data: any) {
     return;
   }
 
-  if (path.startsWith('/@')) navigationRef.navigate('Profile', { username: path.replace('/@', '') });
-  else if (path.startsWith('/snaps')) navigationRef.navigate('Snaps');
-  else if (path.startsWith('/chats')) navigationRef.navigate('Chats');
-  else if (path.startsWith('/halloffame')) navigationRef.navigate('HallOfFame');
-  else if (path.startsWith('/wallet')) navigationRef.navigate('Wallet');
-  else if (path.startsWith('/accountscenter')) navigationRef.navigate('AccountsCenter');
-  else if (path.startsWith('/search')) navigationRef.navigate('Search');
-  else if (path.startsWith('/make-post')) {
-    const quoteId = path.split('=')[1];
-    navigationRef.navigate('CreatePost', quoteId ? { quotePostId: quoteId } : undefined);
-  } else {
-    navigationRef.navigate('Activity'); // default: the notifications list
-  }
+  if (route) navigationRef.navigate(route[0], route[1]);
+  else navigationRef.navigate('Activity');
 }
 
 function handlePushOpen(raw: any) {
@@ -266,7 +275,7 @@ function handlePushOpen(raw: any) {
     if (data.type === 'louda') {
       whenNavigationReady(() => {
         navigationRef.navigate('Chats');
-        if (data.isGroup && data.peerId) openGroupChatWith(String(data.peerId));
+        if ((data.isGroup === true || data.isGroup === 'true') && data.peerId) openGroupChatWith(String(data.peerId));
         else if (data.peerUsername) openChatWith(String(data.peerUsername), { focusComposer: true });
       });
       return;
@@ -287,21 +296,19 @@ function handlePushOpen(raw: any) {
 
 // Call once from App.tsx after the app is ready.
 export function initPushNotifications() {
-  if (initialized) return;
+  if (initialized || Platform.OS === 'web') return;
   initialized = true;
-
-  Notifications.addNotificationResponseReceivedListener((resp) => {
-    handlePushOpen(resp.notification.request.content.data);
-  });
-  Notifications.getLastNotificationResponseAsync()
-    .then((resp) => {
-      if (resp) handlePushOpen(resp.notification.request.content.data);
-    })
-    .catch(() => {});
-
-  // Ask on app start: the OS dialog shows the first time (never again after
-  // grant/deny); if already granted it just re-registers the token silently.
-  // One token feeds BOTH Louda messages and Textmob activity pushes — the
-  // server keeps them in users.userType keyed by Textmob username.
-  registerForPushNotificationsAsync().catch(() => {});
+  // A cold launch can surface the same tap from both Expo APIs.
+  let lastResponse = '';
+  const receive = (response: Notifications.NotificationResponse) => {
+    const { request, date } = response.notification;
+    const key = request.identifier + ':' + date + ':' + response.actionIdentifier;
+    if (lastResponse === key) return;
+    lastResponse = key;
+    handlePushOpen(request.content.data);
+    Notifications.clearLastNotificationResponse();
+  };
+  Notifications.addNotificationResponseReceivedListener(receive);
+  const initial = Notifications.getLastNotificationResponse();
+  if (initial) receive(initial);
 }

@@ -9,7 +9,6 @@ import {
   View,
   FlatList,
   StyleSheet,
-  LayoutChangeEvent,
   Keyboard,
   Platform,
   Image,
@@ -124,10 +123,8 @@ export function ChatMessages({
   const [dropdownPos, setDropdownPos] = useState<{ x: number; y: number } | null>(null);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [showJump, setShowJump] = useState(false);
-  const [atTop, setAtTop] = useState(false);
 
   const scrollRef = useRef<FlatList<any>>(null);
-  const positionsRef = useRef<Map<string, number>>(new Map());
   const viewportH = useRef(1);
   const contentH = useRef(1);
   const offsetRef = useRef(0);
@@ -149,14 +146,13 @@ export function ChatMessages({
     chatChangedRef.current = chatId;
     initialDone.current = false;
     autoFollowRef.current = true;
-    positionsRef.current = new Map();
   }
 
   useEffect(() => {
     return () => {
       if (settleTimer.current) clearTimeout(settleTimer.current);
     };
-  }, []);
+  }, [chatId]);
 
   const toggleSelect = useCallback(
     (msgId: string, isLongPress?: boolean) => {
@@ -247,37 +243,37 @@ export function ChatMessages({
     });
   }, [messages, userId, isGroup]);
 
+  const pendingJump = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retries = useRef(0);
   const jumpToMessage = useCallback((id: string) => {
-    const y = positionsRef.current.get(id);
-    let jumped = false;
-    if (y != null) {
-      scrollRef.current?.scrollToOffset({
-        offset: Math.max(0, y - viewportH.current / 2),
-        animated: true,
-      });
-      jumped = true;
-    } else {
-      // Row isn't mounted (list is virtualized now) — no y to scroll to, so
-      // let FlatList bring the index into view instead of silently no-oping.
-      const index = messagesRef.current.findIndex((m: any) => m?.id === id);
-      if (index >= 0) {
-        scrollRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
-        jumped = true;
-      }
-    }
-    if (!jumped) return;
+    if (pendingJump.current) clearTimeout(pendingJump.current);
+    retries.current = 0;
+    // A bubble's layout.y is relative to its FlatList cell, not the list.
+    const index = messagesRef.current.findIndex((m: any) => m?.id === id);
+    if (index < 0) return;
+    autoFollowRef.current = false;
+    scrollRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0.5 });
     setHighlightId(id);
     setTimeout(() => setHighlightId((cur) => (cur === id ? null : cur)), 2000);
   }, []);
 
   // FlatList has no getItemLayout (bubbles are variable height), so it may
   // not know the offset of a far-away row yet. Scroll roughly, then retry.
-  const onScrollToIndexFailed = useCallback((info: any) => {
+  const onScrollToIndexFailed = useCallback((info: { index: number; averageItemLength: number }) => {
+    const target = messagesRef.current[info.index]?.id;
+    if (!target || retries.current >= 3) { retries.current = 0; return; }
+    retries.current++;
     scrollRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
-    setTimeout(() => {
-      scrollRef.current?.scrollToIndex({ index: info.index, animated: false, viewPosition: 0.5 });
-    }, 120);
+    if (pendingJump.current) clearTimeout(pendingJump.current);
+    pendingJump.current = setTimeout(() => {
+      const index = messagesRef.current.findIndex(m => m.id === target);
+      if (index >= 0) scrollRef.current?.scrollToIndex({ index, animated: false, viewPosition: 0.5 });
+    }, 150);
   }, []);
+  useEffect(() => () => {
+    if (pendingJump.current) clearTimeout(pendingJump.current);
+    retries.current = 0;
+  }, [chatId]);
 
   // Expose jump for pinned banner / InChatSearch (web scrollIntoView parity)
   useEffect(() => {
@@ -310,16 +306,6 @@ export function ChatMessages({
       if (initialDone.current) return;
       initialDone.current = true;
       if (firstUnreadIndex !== -1) {
-        const unreadId = messages[firstUnreadIndex]?.id;
-        const y = unreadId ? positionsRef.current.get(unreadId) : null;
-        if (y != null) {
-          autoFollowRef.current = false;
-          scrollRef.current?.scrollToOffset({
-            offset: Math.max(0, y - viewportH.current / 2),
-            animated: false,
-          });
-          return;
-        }
         // Unread row not mounted yet (virtualized list) — go by index.
         autoFollowRef.current = false;
         scrollRef.current?.scrollToIndex({
@@ -382,15 +368,13 @@ export function ChatMessages({
         offset: Math.max(0, h - viewportH.current),
         animated: false,
       });
-      if (settleTimer.current) clearTimeout(settleTimer.current);
-      settleTimer.current = setTimeout(() => {
-        autoFollowRef.current = false;
-      }, 400);
     }
   };
 
   // User grabbed the list — stop auto-following for good.
   const onScrollBeginDrag = () => {
+    if (pendingJump.current) clearTimeout(pendingJump.current);
+    retries.current = 0;
     autoFollowRef.current = false;
     if (settleTimer.current) clearTimeout(settleTimer.current);
   };
@@ -400,10 +384,9 @@ export function ChatMessages({
     offsetRef.current = contentOffset.y;
     contentH.current = contentSize.height;
     viewportH.current = layoutMeasurement.height;
-    if (contentOffset.y <= 4 && hasMore) triggerLoadMore();
+    if (!autoFollowRef.current && contentOffset.y <= 4 && hasMore) triggerLoadMore();
     const distFromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
     setShowJump(distFromBottom > 200);
-    setAtTop(contentOffset.y <= 4);
   };
 
   const singleSelectedMessage =
@@ -503,6 +486,14 @@ export function ChatMessages({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [singleSelectedMessage, onViewInfo, onEdit, userVoice, userId]);
 
+  // Slow batches can take longer than a fixed timeout. Start the grace
+  // period only when the final bubble actually reaches layout.
+  const onLastLayout = useCallback(() => {
+    if (!autoFollowRef.current) return;
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => { autoFollowRef.current = false; }, 400);
+  }, []);
+
   // Stable renderItem: an inline .map() handed every bubble a fresh element
   // on each store render, and mounted ALL of them at once. FlatList now only
   // builds the rows around the viewport; MessageBubble's React.memo does the
@@ -536,10 +527,8 @@ export function ChatMessages({
 
       return (
         <View
-          onLayout={(e: LayoutChangeEvent) => {
-            if (msg.id) positionsRef.current.set(msg.id, e.nativeEvent.layout.y);
-          }}
           style={{ marginBottom: isLastInGroup ? 6 : 1 }}
+          onLayout={i === msgs.length - 1 ? onLastLayout : undefined}
           ref={isUnreadStart ? unreadRef : undefined}
           nativeID={msg.id ? `msg-${msg.id}` : undefined}
         >
@@ -605,6 +594,7 @@ export function ChatMessages({
       onAddContact,
       user,
       showReadBy,
+      onLastLayout,
       toggleSelect,
       handleJumpReply,
       p,
@@ -751,9 +741,9 @@ export function ChatMessages({
           onContentSizeChange={onContentSizeChange}
           onScrollToIndexFailed={onScrollToIndexFailed}
           keyboardShouldPersistTaps="handled"
-          initialNumToRender={24}
-          maxToRenderPerBatch={12}
-          windowSize={15}
+          initialNumToRender={10}
+          maxToRenderPerBatch={6}
+          windowSize={5}
           updateCellsBatchingPeriod={50}
           removeClippedSubviews={false}
         />

@@ -1,3 +1,4 @@
+import { setPendingChatShare } from './pendingShare';
 // Port of client/src/bridge/connector.js — identity + intents (mobile RN version).
 // storage keys mirror web: localStorage 'currentUser' (Textmob) + 'userId' (Louda).
 import { getSecure, setSecure, removeSecure, getStore, setStore, removeStore } from '../utils/storage';
@@ -122,6 +123,7 @@ export async function clearLoudaSession() {
   identityVersion++;
   sessionPromise = null;
   pendingIntents.length = 0;
+  setPendingChatShare(null);
   clearTextmobUserCache();
   disconnectLoudaSocket();
   await removeStore(LOUDA_USER_ID_KEY);
