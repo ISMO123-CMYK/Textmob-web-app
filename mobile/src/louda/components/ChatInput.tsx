@@ -39,7 +39,7 @@ import {
 } from '../emojis';
 import { uploadFile, deleteUpload } from '../api';
 import { loudaAlert } from '../utils';
-import { CHAT_DOCUMENT_TYPES, withExtension } from '../../utils/media';
+import { withExtension } from '../../utils/media';
 import { getStore, setStore } from '../../utils/storage';
 import { useLoudaStore } from '../store';
 
@@ -514,7 +514,8 @@ export function ChatInput({
     const room = 6 - previewMedia.length;
     let list = assets.slice(0, Math.max(0, room));
     list = list.filter((a) => {
-      const isImg = (a.mimeType || '').startsWith('image/') || !a.mimeType;
+      const isImg = a.mimeType ? a.mimeType.startsWith('image/') : a.type === 'image';
+      if (!isImg && !(a.mimeType ? a.mimeType.startsWith('video/') : a.type === 'video')) return false;
       const size = (a.fileSize as number) || 0;
       const maxSize = isImg ? 20 * 1024 * 1024 : 90 * 1024 * 1024;
       if (size && size > maxSize) {
@@ -531,16 +532,12 @@ export function ChatInput({
     try {
       const media = [];
       for (const a of list) {
-        const mime = a.mimeType || '';
-        const kind = mime.startsWith('image/')
-          ? 'image'
-          : mime.startsWith('video/')
-            ? 'video'
-            : 'file';
+        const mime = a.mimeType || (a.type === 'video' ? 'video/mp4' : 'image/jpeg');
+        const kind = mime.startsWith('image/') ? 'image' : 'video';
         const data = await uploadFile({
           uri: a.uri,
           name: withExtension(a.fileName, mime, a.uri),
-          type: mime || (kind === 'image' ? 'image/jpeg' : kind === 'video' ? 'video/mp4' : 'application/octet-stream'),
+          type: mime,
           kind,
         });
         if (!data?.url) throw new Error('Upload failed');
@@ -575,7 +572,7 @@ export function ChatInput({
     });
   };
 
-  const pickFiles = async (documents = false) => {
+  const pickAudio = async () => {
     const room = 6 - previewMedia.length;
     if (uploading) return;
     if (room < 1) {
@@ -584,7 +581,7 @@ export function ChatInput({
     }
     try {
       const res = await DocumentPicker.getDocumentAsync({
-        type: documents ? CHAT_DOCUMENT_TYPES : ['audio/*'],
+        type: ['audio/*'],
         multiple: true,
         copyToCacheDirectory: true,
       });
@@ -596,21 +593,21 @@ export function ChatInput({
       setUploading(true);
       for (const asset of res.assets) {
         const mime = asset.mimeType || '';
-        if (documents ? !CHAT_DOCUMENT_TYPES.includes(mime) : !mime.startsWith('audio/')) {
+        if (!mime.startsWith('audio/')) {
           loudaAlert({ title: 'Unsupported file', message: asset.name });
           continue;
         }
-        const limit = documents ? 10 : 90;
+        const limit = 90;
         if ((asset.size || 0) > limit * 1024 * 1024) {
           loudaAlert({ title: 'File too large', message: asset.name + ' exceeds ' + limit + ' MB.' });
           continue;
         }
-        const kind = documents ? 'file' : 'voice';
+        const kind = 'voice';
         const data = await uploadFile({
           uri: asset.uri, name: withExtension(asset.name, mime, asset.uri), type: mime, kind,
         });
         if (!data?.url) throw new Error('Upload failed');
-        appendUploaded([{ type: documents ? 'file' : data.type || kind, url: data.url, name: asset.name }], 6);
+        appendUploaded([{ type: data.type || kind, url: data.url, name: asset.name }], 6);
       }
     } catch (err: any) {
       loudaAlert({ title: 'Could not attach file', message: err?.message || 'Please try again.' });
@@ -893,13 +890,7 @@ export function ChatInput({
               icon: <Icons.audio size={24} color="#ea580c" />,
               label: 'Audio',
               bg: '#ffedd5',
-              onClick: () => pickFiles(),
-            },
-            {
-              icon: <Icons.file size={24} color="#2563eb" />,
-              label: 'Document',
-              bg: '#dbeafe',
-              onClick: () => pickFiles(true),
+              onClick: pickAudio,
             },
           ].map((item) => (
             <Ripple
@@ -1016,7 +1007,7 @@ export function ChatInput({
                         {m.type === 'video' ? (
                           <Icons.video size={22} color="#6b7280" />
                         ) : (
-                          m.type === 'file' ? <Icons.file size={22} color="#6b7280" /> : <Icons.mic size={22} color="#6b7280" />
+                          <Icons.mic size={22} color="#6b7280" />
                         )}
                       </View>
                     )}

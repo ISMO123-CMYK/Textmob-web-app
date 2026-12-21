@@ -41,33 +41,9 @@
       [
         "expo-share-intent",
         {
-          "androidIntentFilters": [
-            "text/*",
-            "image/*",
-            "video/*",
-            "audio/*",
-            "application/pdf",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-          ],
-          "androidMultiIntentFilters": [
-            "image/*",
-            "video/*",
-            "audio/*",
-            "application/pdf",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-          ],
-          "iosActivationRules": {
-            "NSExtensionActivationSupportsText": true,
-            "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
-            "NSExtensionActivationSupportsWebPageWithMaxCount": 1,
-            "NSExtensionActivationSupportsImageWithMaxCount": 10,
-            "NSExtensionActivationSupportsMovieWithMaxCount": 1,
-            "NSExtensionActivationSupportsFileWithMaxCount": 6
-          }
+          "androidIntentFilters": ["text/plain", "image/*", "video/*", "audio/*"],
+          "androidMultiIntentFilters": ["image/*", "video/*", "audio/*"],
+          "iosActivationRules": "SUBQUERY(extensionItems, $item, $item.attachments.@count > 0 AND SUBQUERY($item.attachments, $attachment, ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO 'public.image' OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO 'public.movie' OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO 'public.audio' OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO 'public.plain-text' OR (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO 'public.url' AND NOT (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO 'public.file-url'))).@count == $item.attachments.@count).@count > 0"
         }
       ],
       "expo-audio",

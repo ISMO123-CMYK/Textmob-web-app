@@ -118,8 +118,10 @@ for (const os of ['ios', 'android']) {
     assert(large[0].disabled && large[2].disabled);
     buttons({ text: 'https://example.org', webUrl: 'https://example.org' })[0].onPress();
     assert.equal(payloads.at(-1).text, 'https://example.org');
-    buttons({ files: [{ path: '/cache/notes.pdf', mimeType: 'application/pdf', fileName: 'notes.pdf' }] })[0].onPress();
-    assert.equal(payloads.at(-1).files[0].name, 'notes.pdf');
+    const pdf = { path: '/cache/notes.pdf', mimeType: 'application/pdf', fileName: 'notes.pdf' };
+    assert.equal(buttons({ files: [pdf] }).length, 0);
+    buttons({ files: [pdf, video] })[0].onPress();
+    assert.deepEqual(payloads.at(-1).files.map(file => file.name), ['file.mp4']);
   });
 }
 
@@ -218,4 +220,18 @@ test('a quick release during camera startup waits for video mode and frames', as
   await Promise.resolve();
   assert.equal(camera.stops, 1);
   assert.equal(captures[0].type, 'video');
+});
+
+test('Louda rejects documents before building an upload', async () => {
+  const media = load('src/utils/media.ts', { 'react-native': { Platform: { OS: 'android' } } });
+  for (const mime of ['image/png', 'audio/mp4', 'video/mp4']) assert(media.isChatMedia(mime));
+  let attempted = false;
+  const { uploadFile } = load('src/louda/api.ts', {
+    '../utils/media': { ...media, appendMedia: () => { attempted = true; } },
+    './constants': {}, '../api/client': {}, '../utils/multipart': {},
+  });
+  for (const type of ['application/pdf', 'text/csv', 'text/plain', 'application/octet-stream', undefined]) {
+    await assert.rejects(uploadFile({ uri: 'file:///cache/notes', type }), /Only photos/);
+  }
+  assert.equal(attempted, false);
 });

@@ -192,17 +192,10 @@ async function smoke(engine) {
       assert.equal(sent.at(-1).groupId, group.id);
       assert.equal(sent.at(-1).message.text.trim(), 'Hi @remi');
 
-      fixtures['/api/upload'] = { url: 'https://example.org/notes.pdf', type: 'file' };
       await button('Attachments');
-      const picker = page.waitForEvent('filechooser');
-      await tap('Document');
-      await (await picker).setFiles(Array.from({ length: 6 }, (_, i) => ({
-        name: 'notes' + i + '.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4'),
-      })));
-      await button('Send message'); await see('notes5.pdf');
-      assert.equal(sent.at(-1).message.media.length, 6);
-      assert.equal(sent.at(-1).groupId, group.id);
-      assert.equal(sent.at(-1).message.media[0].name, 'notes0.pdf');
+      await see('Photos & Videos'); await see('Audio'); await see('Camera');
+      assert.equal(await page.getByText('Document', { exact: true }).count(), 0);
+      await button('Attachments');
 
       const snap = { ...post, id: 's2', type: 'post', post_type: 'snap', text: 'Weekend snap' };
       fixtures['/general/search'] = [snap, { ...post, type: 'post' }];

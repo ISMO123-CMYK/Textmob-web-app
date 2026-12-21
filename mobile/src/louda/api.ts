@@ -1,4 +1,4 @@
-import { appendMedia } from '../utils/media';
+import { appendMedia, isChatMedia } from '../utils/media';
 // Louda REST API — exact endpoints used by web LoudaApp.jsx + bridge/connector.js.
 import { LOUDA_API_URL, LOUDA_PROD_URL } from './constants';
 import { API_BASE_URL as TEXMOB_API_URL } from '../api/client';
@@ -188,13 +188,16 @@ async function loudaUpload(path: string, form: FormData, timeoutMs: number) {
 }
 
 export const uploadFile = async (file: { uri: string; name?: string; type?: string; kind?: string }): Promise<any> => {
+  if (!isChatMedia(file.type || '') || file.kind === 'file') {
+    throw new Error('Only photos, videos and audio can be uploaded.');
+  }
   const form = new FormData();
   await appendMedia(form, 'file', {
     uri: file.uri,
     name: file.name || 'upload.jpg',
     type: file.type || 'image/jpeg',
   });
-  // Web sends an explicit `type` form field (image|video|file|voice) — LoudaApp.jsx:3389
+  // Web sends an explicit `type` form field (image|video|voice) — LoudaApp.jsx:3389
   if (file.kind) form.append('type', file.kind);
   const res = await loudaUpload('/api/upload', form, 120000);
   if (!res.ok) throw new Error(res.data?.error || 'Upload failed');

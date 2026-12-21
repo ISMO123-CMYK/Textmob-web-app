@@ -33,7 +33,7 @@ import {
   subscribeTyping,
 } from './socket';
 import { formatTimeAgo, loudaAlert, translateMessage } from './utils';
-import { CHAT_DOCUMENT_TYPES, withExtension } from '../utils/media';
+import { isChatMedia, withExtension } from '../utils/media';
 import { Icons } from './icons';
 
 // ─── dedupe helpers ───
@@ -1548,7 +1548,7 @@ export function LoudaStoreProvider({
 
       const supportedFiles = rawFiles.filter((f: any) => {
         const mime = typeof f.type === 'string' ? f.type : '';
-        return mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/') || CHAT_DOCUMENT_TYPES.includes(mime);
+        return isChatMedia(mime);
       });
       if (supportedFiles.length < rawFiles.length) {
         loudaAlert({ title: 'Notice', message: 'Some file types cannot be sent.' });
@@ -1595,7 +1595,7 @@ export function LoudaStoreProvider({
             ? 'image'
             : f.type.startsWith('video/')
               ? 'video'
-              : f.type.startsWith('audio/') ? 'voice' : 'file';
+              : 'voice';
           const data = await api.uploadFile({
             uri: f.uri,
             // Web appends a `type` field on every upload (LoudaApp.jsx:3480);
@@ -1606,7 +1606,7 @@ export function LoudaStoreProvider({
             kind,
           });
           if (!data?.url) throw new Error('Upload failed');
-          media.push({ type: kind === 'file' ? 'file' : data.type || kind, url: data.url, name: f.name });
+          media.push({ type: data.type || kind, url: data.url, name: f.name });
         }
         let queued = 0;
         for (const target of resolved) {
