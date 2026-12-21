@@ -5,6 +5,8 @@ import {
   KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { Alert } from './Alerts';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { shareImage } from '../utils/shareImage';
 import { Text } from './Text';
 import { Ripple } from './Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
@@ -330,6 +332,7 @@ function VideoThumbnail({ uri, aspectRatio, noMargin, onPress }: { uri: string; 
   const cover = posterUrlFor(uri) || uri;
   return (
     <Ripple
+      accessibilityLabel="Open video"
       onPress={onPress}
       activeOpacity={0.9}
       style={{ width: '100%', aspectRatio, maxHeight: SCREEN_HEIGHT * 0.75, borderRadius: noMargin ? 0 : 12, overflow: 'hidden', marginBottom: noMargin ? 0 : 10 }}
@@ -361,13 +364,13 @@ function ActiveFullscreenPlayer({ uri, onClose }: { uri: string; onClose: () => 
   const player = useVideoPlayer(uri, p => { p.loop = false; p.muted = false; });
   useEffect(() => {
     player.play();
-    return () => { player.pause(); };
+    // useVideoPlayer releases the native object on unmount. No later pause is safe.
   }, [player]);
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: '#000' }}>
         <VideoView player={player} style={{ flex: 1 }} nativeControls contentFit="contain" />
-        <Ripple onPress={onClose} style={{ position: 'absolute', top: 50, right: 16, width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' }}>
+        <Ripple accessibilityLabel="Close video" onPress={onClose} style={{ position: 'absolute', top: 50, right: 16, width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' }}>
           <Ionicons name="close" size={22} color="#fff" />
         </Ripple>
       </View>
@@ -408,7 +411,7 @@ function SingleImage({ src, onOpenLightbox }: { src: string; onOpenLightbox?: (i
   }, [displaySrc]);
 
   return (
-    <Ripple onPress={() => onOpenLightbox?.(0)} style={{ marginBottom: 10 }}>
+    <Ripple accessibilityLabel="Open image" onPress={() => onOpenLightbox?.(0)} style={{ marginBottom: 10 }}>
       <Image source={{ uri: displaySrc }} style={{ width: '100%', aspectRatio, borderRadius: 12 }} resizeMode="contain" />
     </Ripple>
   );
@@ -505,6 +508,8 @@ function ZoomableImage({ uri }: { uri: string }) {
 }
 
 function MediaLightbox({ media, startIndex, onClose }: { media: string[]; startIndex: number; onClose: () => void }) {
+  const { top } = useSafeAreaInsets();
+  const [sharing, setSharing] = useState(false);
   const [idx, setIdx] = useState(startIndex);
   const src = media[idx];
   const isVid = isVideo(src);
@@ -512,12 +517,22 @@ function MediaLightbox({ media, startIndex, onClose }: { media: string[]; startI
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: '#000' }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: top + 12, paddingBottom: 12 }}>
           <Ripple onPress={onClose} style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' }}>
             <Ionicons name="close" size={20} color="#fff" />
           </Ripple>
           {media.length > 1 && <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13, fontWeight: '600' }}>{idx + 1} / {media.length}</Text>}
-          <View style={{ width: 36 }} />
+          {isVid ? <View style={{ width: 36 }} /> : (
+            <Ripple accessibilityLabel="Share image" disabled={sharing} style={{ padding: 8 }} onPress={async () => {
+              setSharing(true);
+              try { await shareImage(src); }
+              catch (error: any) {
+                if (error?.name !== 'AbortError') Alert.alert('Could not share', error.message || 'Try again.');
+              } finally { setSharing(false); }
+            }}>
+              {sharing ? <ActivityIndicator color="#fff" /> : <Ionicons name="share-outline" size={21} color="#fff" />}
+            </Ripple>
+          )}
         </View>
         <View style={{ flex: 1 }}>
           {isVid ? (
@@ -867,7 +882,7 @@ function SnapEmbed({ post, authorProfile, handleLike, liked, navigate, isActive 
   const { colors, isDark } = useTheme();
   const navigation = useNavigation<any>();
   const mediaUrl = post.video || post.media?.[0] || '';
-  const isVid = !!post.video || (mediaUrl && isVideo(mediaUrl));
+  const isVid = !!post.video || isVideo(mediaUrl);
   const [muted, setMuted] = useState(true);
 
   const share = useShare();
@@ -887,6 +902,10 @@ function SnapEmbed({ post, authorProfile, handleLike, liked, navigate, isActive 
         </View>
       )}
 
+      <Ripple accessibilityLabel="Open snap" onPress={() => navigation.navigate('Snaps', { startSnapId: String(post.id) })}
+        style={{ position: 'absolute', top: 64, left: 12, padding: 8, borderRadius: 20, backgroundColor: '#0008', zIndex: 10 }}>
+        <Ionicons name="expand-outline" size={20} color="white" />
+      </Ripple>
       {/* Top Overlay Header */}
       <View style={{ position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', zIndex: 10 }}>
         <Ripple style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }} onPress={() => navigate(`/@${post.username}`)}>

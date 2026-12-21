@@ -33,7 +33,7 @@ import {
   subscribeTyping,
 } from './socket';
 import { formatTimeAgo, loudaAlert, translateMessage } from './utils';
-import { withExtension } from '../utils/media';
+import { CHAT_DOCUMENT_TYPES, withExtension } from '../utils/media';
 import { Icons } from './icons';
 
 // ─── dedupe helpers ───
@@ -1354,8 +1354,10 @@ export function LoudaStoreProvider({
         });
         if (data?.error) throw new Error(data.error);
         setShowCreateGroup(false);
-        loadGroups(userIdRef.current);
-        loudaAlert({ title: 'Success', message: 'Group created' });
+        setActiveTab('chats');
+        setSearchQuery('');
+        if (data?.group?.id) setSelectedChat({ name, description, ...data.group, isGroup: true });
+        void loadGroups(userIdRef.current);
       } catch (e: any) {
         console.error('[Louda] create group failed', e);
         loudaAlert({ title: 'Error', message: e.message });
@@ -1546,10 +1548,10 @@ export function LoudaStoreProvider({
 
       const supportedFiles = rawFiles.filter((f: any) => {
         const mime = typeof f.type === 'string' ? f.type : '';
-        return mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/');
+        return mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/') || CHAT_DOCUMENT_TYPES.includes(mime);
       });
       if (supportedFiles.length < rawFiles.length) {
-        loudaAlert({ title: 'Notice', message: 'Documents and unsupported files cannot be sent. Use photos, videos, or audio.' });
+        loudaAlert({ title: 'Notice', message: 'Some file types cannot be sent.' });
       }
       let files = supportedFiles;
       if (files.length > 6) {
@@ -1593,7 +1595,7 @@ export function LoudaStoreProvider({
             ? 'image'
             : f.type.startsWith('video/')
               ? 'video'
-              : 'voice';
+              : f.type.startsWith('audio/') ? 'voice' : 'file';
           const data = await api.uploadFile({
             uri: f.uri,
             // Web appends a `type` field on every upload (LoudaApp.jsx:3480);
@@ -1604,7 +1606,7 @@ export function LoudaStoreProvider({
             kind,
           });
           if (!data?.url) throw new Error('Upload failed');
-          media.push({ type: data.type || kind, url: data.url });
+          media.push({ type: kind === 'file' ? 'file' : data.type || kind, url: data.url, name: f.name });
         }
         let queued = 0;
         for (const target of resolved) {

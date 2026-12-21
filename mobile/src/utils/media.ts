@@ -93,3 +93,10 @@ export async function appendMedia(form: FormData, key: string, file: { uri: stri
     form.append(key, { ...file, name } as any);
   }
 }
+
+export const CHAT_DOCUMENT_TYPES = [
+  'application/pdf', 'text/plain', 'text/csv',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+];

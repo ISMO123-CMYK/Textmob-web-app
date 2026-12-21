@@ -248,6 +248,9 @@ export const StatusViewer = memo(function StatusViewer({
     return () => sub.remove();
   }, [videoPlayer, goToNextStatus]);
 
+  // Release manually-created players after their listeners are removed.
+  useEffect(() => () => videoPlayer?.release?.(), [videoPlayer]);
+
   const sendReply = () => {
     if (!replyText.trim()) return;
     if (currentStatus) {

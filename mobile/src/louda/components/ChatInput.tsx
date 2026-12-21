@@ -39,7 +39,7 @@ import {
 } from '../emojis';
 import { uploadFile, deleteUpload } from '../api';
 import { loudaAlert } from '../utils';
-import { withExtension } from '../../utils/media';
+import { CHAT_DOCUMENT_TYPES, withExtension } from '../../utils/media';
 import { getStore, setStore } from '../../utils/storage';
 import { useLoudaStore } from '../store';
 
@@ -60,6 +60,23 @@ function haptic(style: 'light' | 'success' | 'warning') {
   }
 }
 
+// Keep level samples isolated from the composer and message list.
+function VoiceMeter({ recorder, color }: { recorder: ReturnType<typeof useAudioRecorder>; color: string }) {
+  const [bars, setBars] = useState(() => Array<number>(32).fill(3));
+  useEffect(() => {
+    const tick = setInterval(() => {
+      try {
+        const db = recorder.getStatus().metering ?? -60;
+        setBars(old => [...old.slice(1), Math.max(3, Math.min(24, 24 + db * 0.4))]);
+      } catch { clearInterval(tick); }
+    }, 120);
+    return () => clearInterval(tick);
+  }, [recorder]);
+  return <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 2, overflow: 'hidden' }}>
+    {bars.map((height, i) => <View key={i} style={{ height, width: 3, borderRadius: 2, backgroundColor: color }} />)}
+  </View>;
+}
+
 // Port of ChatInput (LoudaApp.jsx:3178-3875)
 export function ChatInput({
   onSend,
@@ -67,7 +84,8 @@ export function ChatInput({
   onTyping,
   userId: _userId,
   chatId: _chatId,
-  isGroup: _isGroup,
+  isGroup,
+  members,
   replyTo,
   onCancelReply,
   editingMessage,
@@ -81,6 +99,7 @@ export function ChatInput({
   userId?: string;
   chatId?: string;
   isGroup?: boolean;
+  members?: { user_id: string; username?: string; nickname?: string; real_name?: string }[];
   replyTo?: any;
   onCancelReply?: () => void;
   editingMessage?: any;
@@ -118,7 +137,7 @@ export function ChatInput({
   const stickerCache = useRef<Record<string, any[]>>({});
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<any>(null);
-  const isCancelledRef = useRef(false);
+  const disposed = useRef(false);
 
 
   // Refs prevent duplicate recording starts while permissions are pending.
@@ -134,7 +153,7 @@ export function ChatInput({
     return () => clearTimeout(t);
   }, [focusComposer]);
 
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
 
   // Home-indicator clearance only while the keyboard is closed — while it is
   // open the KeyboardAvoidingView already lifts the input.
@@ -317,13 +336,22 @@ export function ChatInput({
       setShowAttachMenu(false);
       setShowEmojiPicker(false);
       const perm = await requestRecordingPermissionsAsync();
+      if (disposed.current) return;
       if (!perm.granted) {
         loudaAlert({ title: 'Microphone required', message: 'Allow microphone access to record a voice note.' });
         return;
       }
-      isCancelledRef.current = false;
       await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
+      if (disposed.current) {
+        await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
+        return;
+      }
       await recorder.prepareToRecordAsync();
+      if (disposed.current) {
+        await recorder.stop().catch(() => {});
+        await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
+        return;
+      }
       recorder.record();
       recordingRef.current = true;
       recStartRef.current = Date.now();
@@ -340,6 +368,7 @@ export function ChatInput({
       recordingRef.current = false;
       setIsRecording(false);
       await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
+      if (disposed.current) return;
       const message = error && /permission|denied/i.test(String(error.message || ''))
         ? 'Please allow microphone access in your device settings.'
         : 'Could not start voice recording. Please try again.';
@@ -354,34 +383,36 @@ export function ChatInput({
     if (maxTimerRef.current) { clearTimeout(maxTimerRef.current); maxTimerRef.current = null; }
     setIsRecording(false);
     if (!started) return;
-    isCancelledRef.current = cancelled;
-    try {
-      await recorder.stop();
-    } catch {
-      /* noop */
-    }
-    await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
-    if (cancelled || isCancelledRef.current) {
-      haptic('warning');
-      return;
-    }
-    const uri = recorder.uri;
     const elapsedMs = Date.now() - recStartRef.current;
     const duration = Math.round(elapsedMs / 1000);
-    if (!uri || elapsedMs < MIN_RECORD_MS) {
-      haptic('warning');
-      showRecordHint();
-      return;
-    }
     setUploading(true);
     try {
+      try {
+        await recorder.stop();
+      } finally {
+        await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
+      }
+      if (disposed.current || cancelled) return;
+      const uri = recorder.uri;
+      if (!uri || elapsedMs < MIN_RECORD_MS) {
+        haptic('warning');
+        showRecordHint();
+        return;
+      }
+      const webm = Platform.OS === 'web' && MediaRecorder.isTypeSupported('audio/webm');
       const data = await uploadFile({
         uri,
-        name: 'voice-note.m4a',
-        type: 'audio/mp4',
+        name: webm ? 'voice-note.webm' : 'voice-note.m4a',
+        type: webm ? 'audio/webm' : 'audio/mp4',
         kind: 'voice',
       });
       if (!data?.url) throw new Error('Upload failed');
+      // The store sends to the currently selected chat. A slow upload may
+      // finish after the user has already switched to another conversation.
+      if (disposed.current) {
+        void deleteUpload({ url: data.url }).catch(() => {});
+        return;
+      }
       const payload: any = {
         text: '',
         media: [{ type: 'voice', url: data.url, duration: duration || 0 }],
@@ -393,11 +424,14 @@ export function ChatInput({
           from: replyTo.from,
           fromName: replyTo.fromName,
         };
+      if (!onSend(payload)) {
+        setPreviewMedia(payload.media);
+        return;
+      }
       haptic('success');
-      onSend(payload);
       onCancelReply?.();
     } catch (err: any) {
-      loudaAlert({ title: 'Error', message: err?.message || 'Upload failed' });
+      if (!disposed.current && !cancelled) loudaAlert({ title: 'Voice note not sent', message: err?.message || 'Try recording again.' });
     } finally {
       setUploading(false);
     }
@@ -417,13 +451,15 @@ export function ChatInput({
 
   // Stop a recording cleanly when the composer leaves the screen.
   useEffect(() => {
+    disposed.current = false;
     return () => {
+      disposed.current = true;
       if (maxTimerRef.current) clearTimeout(maxTimerRef.current);
       if (timerRef.current) clearInterval(timerRef.current);
       if (recordHintTimerRef.current) clearTimeout(recordHintTimerRef.current);
       if (recordingRef.current) {
         recordingRef.current = false;
-        try { recorder.stop(); } catch {}
+        try { void recorder.stop().catch(() => {}); } catch {}
         void setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
       }
     };
@@ -539,55 +575,45 @@ export function ChatInput({
     });
   };
 
-  const pickFiles = async () => {
+  const pickFiles = async (documents = false) => {
+    const room = 6 - previewMedia.length;
+    if (uploading) return;
+    if (room < 1) {
+      loudaAlert({ title: 'Attachment limit', message: 'Send or remove a file before adding more.' });
+      return;
+    }
     try {
-      // Photos and videos use the media library; this picker is audio-only.
       const res = await DocumentPicker.getDocumentAsync({
-        type: ['audio/*'],
+        type: documents ? CHAT_DOCUMENT_TYPES : ['audio/*'],
         multiple: true,
         copyToCacheDirectory: true,
       });
       if (res.canceled) return;
-      const assets = (res.assets || []).map((a) => ({
-        uri: a.uri,
-        name: a.name,
-        mimeType: a.mimeType || '',
-        fileSize: a.size,
-      })) as any;
-      const audioAssets = assets.filter((asset: any) => asset.mimeType.startsWith('audio/'));
-      if (audioAssets.length < assets.length) {
-        loudaAlert({ title: 'Unsupported item', message: 'Only audio files can be attached here. Photos and videos use the media picker.' });
+      if (res.assets.length > room) {
+        loudaAlert({ title: 'Attachment limit', message: 'Choose up to ' + room + ' more files.' });
+        return;
       }
-      if (previewMedia.length + audioAssets.length > 6) {
-        loudaAlert({ title: 'Notice', message: 'Maximum 6 media files allowed.' });
-      }
-      const room = 6 - previewMedia.length;
-      const list = audioAssets.slice(0, Math.max(0, room));
-      if (!list.length) return;
       setUploading(true);
-      const media = [];
-      for (const a of list) {
-        const size = a.fileSize || 0;
-        if (size && size > 90 * 1024 * 1024) {
-          loudaAlert({ title: 'File Too Large', message: `${a.name} exceeds the 90MB limit.` });
+      for (const asset of res.assets) {
+        const mime = asset.mimeType || '';
+        if (documents ? !CHAT_DOCUMENT_TYPES.includes(mime) : !mime.startsWith('audio/')) {
+          loudaAlert({ title: 'Unsupported file', message: asset.name });
           continue;
         }
-        try {
-          const data = await uploadFile({
-            uri: a.uri,
-            name: withExtension(a.name, a.mimeType, a.uri),
-            type: a.mimeType || 'audio/mpeg',
-            kind: 'voice',
-          });
-          if (!data?.url) throw new Error('Upload failed');
-          media.push({ type: data.type || 'voice', url: data.url });
-        } catch (err: any) {
-          loudaAlert({ title: 'Error', message: err?.message || 'Upload failed' });
+        const limit = documents ? 10 : 90;
+        if ((asset.size || 0) > limit * 1024 * 1024) {
+          loudaAlert({ title: 'File too large', message: asset.name + ' exceeds ' + limit + ' MB.' });
+          continue;
         }
+        const kind = documents ? 'file' : 'voice';
+        const data = await uploadFile({
+          uri: asset.uri, name: withExtension(asset.name, mime, asset.uri), type: mime, kind,
+        });
+        if (!data?.url) throw new Error('Upload failed');
+        appendUploaded([{ type: documents ? 'file' : data.type || kind, url: data.url, name: asset.name }], 6);
       }
-      appendUploaded(media, 6);
     } catch (err: any) {
-      loudaAlert({ title: 'Error', message: err?.message || 'Failed to pick audio' });
+      loudaAlert({ title: 'Could not attach file', message: err?.message || 'Please try again.' });
     } finally {
       setUploading(false);
     }
@@ -612,6 +638,13 @@ export function ChatInput({
     setShowEmojiPicker((v) => !v);
   };
 
+  const mention = isGroup && !isRecording ? text.match(/(?:^|\s)@([^\s@]*)$/)?.[1] : undefined;
+  const suggestions = useMemo(() => {
+    if (mention === undefined || !members) return [];
+    const query = mention.toLowerCase();
+    return members.filter(m => String(m.user_id) !== String(_userId) &&
+      [m.username, m.nickname, m.real_name].some(name => name?.toLowerCase().includes(query))).slice(0, 5);
+  }, [mention, members, _userId]);
   const accent = p.bubbleSent;
 
   return (
@@ -860,7 +893,13 @@ export function ChatInput({
               icon: <Icons.audio size={24} color="#ea580c" />,
               label: 'Audio',
               bg: '#ffedd5',
-              onClick: pickFiles,
+              onClick: () => pickFiles(),
+            },
+            {
+              icon: <Icons.file size={24} color="#2563eb" />,
+              label: 'Document',
+              bg: '#dbeafe',
+              onClick: () => pickFiles(true),
             },
           ].map((item) => (
             <Ripple
@@ -894,6 +933,20 @@ export function ChatInput({
         </View>
       )}
 
+      {suggestions.length > 0 && (
+        <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false}
+          style={{ maxHeight: 50 }} contentContainerStyle={{ gap: 8, paddingBottom: 8 }}>
+          {suggestions.map(m => {
+            const handle = (m.username || m.nickname || m.real_name || '').trim().replace(/^@/, '');
+            return <Ripple key={m.user_id} onPress={() => {
+              handleChange(text.slice(0, text.lastIndexOf('@')) + '@' + handle + ' ');
+              mainInputRef.current?.focus();
+            }} style={{ borderRadius: 18, padding: 10, backgroundColor: p.accentSoft }}>
+              <Text style={{ color: p.accent, fontWeight: '700' }}>@{handle}</Text>
+            </Ripple>;
+          })}
+        </ScrollView>
+      )}
       {/* ─── Main input bar ─── */}
       <View style={s.bar}>
         {isRecording ? (
@@ -905,29 +958,20 @@ export function ChatInput({
               { backgroundColor: p.card, borderColor: '#fecaca' },
             ]}
           >
-            <View style={[s.recDot, { backgroundColor: '#ef4444' }]} />
-            <Text style={[s.recTime, { color: p.text, flex: 0 }]}>
-              {Math.floor(recordingTime / 60)}:
-              {String(recordingTime % 60).padStart(2, '0')}
-            </Text>
-            <Text numberOfLines={1} style={s.recHint}>
-              Tap send to finish recording
-            </Text>
-            <Ripple onPress={() => finishRecording(true)} style={s.recCancel}>
-              <Text
-                style={{
-                  color: '#6b7280',
-                  fontWeight: '800',
-                  fontSize: 14,
-                }}
-              >
-                Cancel
-              </Text>
+            <Ripple accessibilityLabel="Discard voice message" onPress={() => finishRecording(true)} style={s.recCancel}>
+              <Icons.trash size={19} color="#ef4444" />
             </Ripple>
+            <View style={s.recDot} />
+            <Text numberOfLines={1} style={[s.recTime, { color: p.text }]}>
+              {Math.floor(recordingTime / 60)}:{String(recordingTime % 60).padStart(2, '0')}
+            </Text>
+            <VoiceMeter recorder={recorder} color={accent} />
           </View>
         ) : (
         <View style={[s.inputShell, { backgroundColor: p.card, borderColor: p.border }]}>
           <Ripple
+            accessibilityLabel="Attachments"
+            disabled={uploading}
             onPress={() => {
               setShowEmojiPicker(false);
               setShowAttachMenu((v) => !v);
@@ -972,7 +1016,7 @@ export function ChatInput({
                         {m.type === 'video' ? (
                           <Icons.video size={22} color="#6b7280" />
                         ) : (
-                          <Icons.mic size={22} color="#6b7280" />
+                          m.type === 'file' ? <Icons.file size={22} color="#6b7280" /> : <Icons.mic size={22} color="#6b7280" />
                         )}
                       </View>
                     )}
@@ -1038,7 +1082,7 @@ export function ChatInput({
           <Ripple
             activeOpacity={0.85}
             disabled={uploading}
-            accessibilityLabel={editingMessage ? 'Save edit' : 'Send message'}
+            accessibilityLabel={isRecording ? 'Send voice message' : editingMessage ? 'Save edit' : 'Send message'}
             onPress={() => isRecording ? finishRecording(false) : send()}
             style={[
               s.sendBtn,
@@ -1279,13 +1323,14 @@ const s = StyleSheet.create({
   attachMenu: {
     position: 'absolute',
     bottom: '100%',
-    left: 16,
+    left: 8,
+    right: 8,
     marginBottom: 8,
     borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
-    padding: 16,
+    padding: 10,
     flexDirection: 'row',
-    gap: 24,
+    gap: 4,
     zIndex: 50,
     shadowColor: '#000',
     shadowOpacity: 0.2,
@@ -1293,7 +1338,7 @@ const s = StyleSheet.create({
     shadowOffset: { width: 0, height: -4 },
     elevation: 12,
   },
-  attachItem: { alignItems: 'center', gap: 8, width: 68 },
+  attachItem: { alignItems: 'center', gap: 8, flex: 1 },
   attachIcon: {
     width: 56,
     height: 56,
@@ -1304,19 +1349,8 @@ const s = StyleSheet.create({
   attachLabel: { fontSize: 11, fontWeight: '600', textAlign: 'center' },
   // Inline recording pill (replaces the old absolute recordingBar that
   // overflowed past the home-indicator inset).
-  recShell: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    gap: 12,
-  },
-  recDot: { width: 12, height: 12, borderRadius: 6 },
-  recTime: { flex: 1, fontSize: 15, fontFamily: 'monospace', fontWeight: '600' },
-  recHint: { flex: 1, fontSize: 12, marginHorizontal: 8 },
-  recCancel: {
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
+  recShell: { height: 44, alignItems: 'center', paddingVertical: 0, paddingRight: 14, gap: 6 },
+  recDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#ef4444' },
+  recTime: { fontSize: 14, fontVariant: ['tabular-nums'], fontWeight: '600', flexShrink: 0 },
+  recCancel: { height: 44, width: 40, justifyContent: 'center', alignItems: 'center' },
 });

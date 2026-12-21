@@ -19,6 +19,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 import { useLoudaTheme } from './primitives';
 import { Icons } from '../icons';
+import { shareImage } from '../../utils/shareImage';
 import { AudioPlayer } from './AudioPlayer';
 import { VideoPlayer } from './VideoPlayer';
 import { getOptimizedMediaUrl } from '../utils';
@@ -44,7 +45,6 @@ export const MediaViewer = memo(function MediaViewer({
   const [showUI, setShowUI] = useState(true);
   const [showMenu, setShowMenu] = useState(false);
   const [zoom, setZoom] = useState(1);
-  const [index, setIndex] = useState(0);
   const scrollRef = useRef<ScrollView>(null);
   const lastTapRef = useRef(0);
   const zoomRef = useRef(1);
@@ -83,15 +83,16 @@ export const MediaViewer = memo(function MediaViewer({
     } else if (messages) {
       allMedia = messages
         .filter((m) => m.media && m.media.length > 0)
-        .flatMap((m) => m.media.map((media: any) => ({ url: media.url, type: media.type })));
+        .flatMap((m) => m.media.map((media: any) => ({ url: media.url, type: media.type })))
+        .filter(m => m.type !== 'file' && m.type !== 'document');
     }
     if (!allMedia.find((m) => m.url === src)) allMedia.unshift({ url: src, type });
     return allMedia;
   }, [messages, src, type, explicitMediaList]);
 
+  const [index, setIndex] = useState(() => Math.max(0, mediaList.findIndex(m => m.url === src)));
   useEffect(() => {
-    const i = Math.max(0, mediaList.findIndex((m) => m.url === src));
-    setIndex(i);
+    const i = index;
     requestAnimationFrame(() =>
       scrollRef.current?.scrollTo({ x: i * width, animated: false }),
     );
@@ -114,13 +115,18 @@ export const MediaViewer = memo(function MediaViewer({
 
   const handleShare = async () => {
     try {
+      if (current.type === 'image' || current.type?.startsWith('image/') || /\.(png|jpe?g|gif|webp|heic|avif)([?#]|$)/i.test(current.url)) {
+        await shareImage(current.url);
+        return;
+      }
       await Share.share({
         title: 'Shared from Textmob',
         message: 'Check out this media from Textmob!\n' + current.url,
         url: current.url,
       });
-    } catch {
-      /* user dismissed */
+    } catch (error: any) {
+      if (error?.name !== 'AbortError') Alert.alert('Could not share', error.message || 'Try again.');
+
     }
   };
 
@@ -270,7 +276,7 @@ export const MediaViewer = memo(function MediaViewer({
                     ? panResponder.panHandlers
                     : {})}
                 >
-                  {m.type === 'video' ? (
+                  {Math.abs(i - index) > 1 ? null : m.type === 'video' ? (
                     <View
                       style={{
                         width,
@@ -278,7 +284,7 @@ export const MediaViewer = memo(function MediaViewer({
                         transform: [{ scale: zoom }],
                       }}
                     >
-                      <VideoPlayer src={m.url} autoPlay={i === index} style={{ width, height }} />
+                      {i === index && <VideoPlayer src={m.url} autoPlay style={{ width, height }} />}
                     </View>
                   ) : m.type === 'audio' || m.type === 'voice' ? (
                     <View style={s.audioCard}>
@@ -289,7 +295,7 @@ export const MediaViewer = memo(function MediaViewer({
                           <Icons.audio size={34} color="#fff" />
                         )}
                       </View>
-                      <AudioPlayer src={m.url} />
+                      {i === index && <AudioPlayer src={m.url} />}
                       <Text style={s.audioLabel}>
                         {m.type === 'voice' ? 'Voice Message' : 'Audio Track'}
                       </Text>

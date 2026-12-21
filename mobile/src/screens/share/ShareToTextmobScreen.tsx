@@ -1,6 +1,6 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
 import {
-  View, StyleSheet, Image, ScrollView,
+  View, StyleSheet, Image, ScrollView, Modal,
   ActivityIndicator,
 } from 'react-native';
 import { Text } from '../../components/Text';
@@ -14,7 +14,7 @@ import { StackActions } from '@react-navigation/native';
 import { navigationRef } from '../../navigation/navigationRef';
 import type { ShareIntent } from 'expo-share-intent';
 import { setPendingChatShare } from '../../louda/pendingShare';
-import { withExtension } from '../../utils/media';
+import { CHAT_DOCUMENT_TYPES, withExtension } from '../../utils/media';
 
 interface SharedItem {
   uri: string;
@@ -148,7 +148,7 @@ export default function ShareToTextmobScreen({ intent, onDone, onLogin }: { inte
         size: f.size ?? (f as any).fileSize ?? null,
       };
       fileIndex++;
-      if (mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/')) items.push(item);
+      if (mime.startsWith('image/') || mime.startsWith('video/') || mime.startsWith('audio/') || CHAT_DOCUMENT_TYPES.includes(mime)) items.push(item);
       else otherItems.push(item);
     }
     items.push(...urlMedia);
@@ -159,6 +159,7 @@ export default function ShareToTextmobScreen({ intent, onDone, onLogin }: { inte
   const otherItems = content.otherItems;
   const images = mediaItems.filter(i => i.mime.startsWith('image/'));
   const videos = mediaItems.filter(i => i.mime.startsWith('video/'));
+  const documents = mediaItems.filter(i => CHAT_DOCUMENT_TYPES.includes(i.mime));
   const audios = mediaItems.filter(i => i.mime.startsWith('audio/'));
 
   const hasText = content.text.trim().length > 0;
@@ -223,6 +224,7 @@ export default function ShareToTextmobScreen({ intent, onDone, onLogin }: { inte
 
 
   return (
+    <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onDone}>
     <View style={[styles.overlay, { backgroundColor: colors.background }]}>
       <SafeAreaView style={{ flex: 1 }}>
         {/* Header */}
@@ -278,6 +280,12 @@ export default function ShareToTextmobScreen({ intent, onDone, onLogin }: { inte
                     </View>
                   </View>
                 ))}
+                {documents.map((doc, i) => (
+                  <View key={i} style={styles.fileRow}>
+                    <Ionicons name="document-text-outline" size={20} color={colors.primary} />
+                    <Text numberOfLines={1} style={[styles.fileName, { color: colors.textPrimary, flex: 1 }]}>{doc.name}</Text>
+                  </View>
+                ))}
                 {audios.map((audio, i) => (
                   <View key={`a${i}`} style={styles.fileRow}>
                     <View style={[styles.fileIcon, { backgroundColor: isDark ? '#27345a' : '#eef0ff' }]}>
@@ -296,7 +304,7 @@ export default function ShareToTextmobScreen({ intent, onDone, onLogin }: { inte
                     </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={[styles.fileName, { color: colors.textPrimary }]}>Some items aren't supported</Text>
-                      <Text style={[styles.fileMeta, { color: colors.textSecondary }]}>Share photos, videos, audio, or text instead of documents.</Text>
+                      <Text style={[styles.fileMeta, { color: colors.textSecondary }]}>Choose media, text, PDF, CSV or Office documents.</Text>
                     </View>
                   </View>
                 )}
@@ -383,6 +391,7 @@ export default function ShareToTextmobScreen({ intent, onDone, onLogin }: { inte
         </ScrollView>
       </SafeAreaView>
     </View>
+    </Modal>
   );
 }
 

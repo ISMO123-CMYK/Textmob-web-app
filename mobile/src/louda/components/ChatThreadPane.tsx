@@ -102,10 +102,14 @@ export function ChatThreadPane() {
 
   const typingArr = chat ? typingRegistry[chat.id] : undefined;
   const isTyping = !!typingArr?.length;
+  const isAdmin = !!chat?.isGroup && !!user?.id && (
+    String(chat.admin_id) === String(user.id) ||
+    !!chat.members?.some((m: any) => String(m.user_id) === String(user.id) && m.role === 'admin')
+  );
   const adminOnly =
     !!chat?.isGroup &&
     !!chat?.settings?.admin_only &&
-    String(chat.admin_id) !== String(user?.id);
+    !isAdmin;
 
   const visibleMessages = useMemo(
     () => messages.filter((m: any) => !blockedUsers.includes(String(m.from))),
@@ -268,7 +272,7 @@ export function ChatThreadPane() {
         membersMap={chat.membersMap}
         userId={user?.id}
         isGroup={!!chat.isGroup}
-        isAdmin={String(chat.admin_id) === String(user?.id)}
+        isAdmin={isAdmin}
         chatId={chatKey}
         onDeleteMessage={onDeleteMessage}
         typingUsers={typingArr}
@@ -299,6 +303,7 @@ export function ChatThreadPane() {
       ) : (
         <ChatInput
           key={(chat.isGroup ? 'group:' : 'dm:') + chat.id}
+          members={chat.members}
           draftKey={(chat.isGroup ? 'group:' : 'dm:') + chat.id}
           onSend={handleSend}
           onTyping={handleTyping}

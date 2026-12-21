@@ -1,3 +1,4 @@
+// Set SOCIAL_FLOWS=1 for groups and sharing, or VOICE_TEST=1 for the recording controls.
 // Set STRESS_LISTS=1 for repeated tab switches and long lists. SNAP_VIDEO adds playback from a local MP4.
 // With npm run web on port 3000, run npm run test:web after installing
 // Playwright Chromium and WebKit. All remote API and chat traffic is stubbed.
@@ -60,6 +61,7 @@ async function smoke(engine) {
   });
   const sent = [], errors = [], requests = [];
   await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'canShare', { configurable: true, value: data => !!data.files });
     Object.defineProperty(navigator, 'share', { configurable: true, value: async payload => { window.__shared = payload; } });
   });
   page.setDefaultTimeout(15000);
@@ -71,6 +73,12 @@ async function smoke(engine) {
       if (m.startsWith('40')) ws.send('40{"sid":"fake"}');
       if (!m.startsWith('42')) return;
       const [event, payload] = JSON.parse(m.slice(2));
+      if (event === 'send-group-message') {
+        sent.push(payload);
+        ws.send('42' + JSON.stringify(['new-group-message', { groupId: payload.groupId,
+          message: { ...payload.message, from: 'me', id: 'gmsg' + sent.length, timestamp: now } }]));
+        return;
+      }
       if (event !== 'send-message') return;
       sent.push(payload);
       ws.send('42' + JSON.stringify(['new-message', { chatId: 'c1', message: { ...payload.message, from: 'me', id: 'msg2', timestamp: now } }]));
@@ -106,6 +114,132 @@ async function smoke(engine) {
   }
   try {
     await page.addInitScript(() => localStorage.setItem('textmob_feed_onboarded', '1'));
+    if (process.env.VOICE_TEST) {
+      await page.addInitScript(() => {
+        localStorage.setItem('currentUser', 'luna');
+        // Linux WebKit lacks MediaRecorder. Exercise the UI and upload bridge
+        // with a fake recorder there. Chromium encodes the actual test tone.
+        if (!window.MediaRecorder) {
+          Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: Object.assign(new EventTarget(), {
+            enumerateDevices: async () => [], getUserMedia: async () => ({ getTracks: () => [] }),
+          }) });
+          window.AudioContext = class {
+            createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+            createAnalyser() { return { frequencyBinCount: 8, disconnect() {}, getFloatTimeDomainData: a => a.fill(0.1) }; }
+          };
+          window.MediaRecorder = class extends EventTarget {
+            static isTypeSupported() { return true; }
+            start() { this.state = 'recording'; this.dispatchEvent(new Event('start')); }
+            stop() {
+              const data = new Blob(['voice'], { type: 'audio/mp4' });
+              this.dispatchEvent(new MessageEvent('dataavailable', { data }));
+              this.dispatchEvent(new Event('stop'));
+            }
+          };
+          return;
+        }
+        navigator.mediaDevices.getUserMedia = async () => {
+          const ctx = new AudioContext();
+          const target = ctx.createMediaStreamDestination();
+          const tone = ctx.createOscillator();
+          tone.connect(target);
+          tone.start();
+          void ctx.resume().catch(() => {});
+          return target.stream;
+        };
+      });
+      fixtures['/api/upload'] = { url: 'https://example.org/voice.m4a', type: 'voice' };
+      await visit('/chats', 'Meet at seven?');
+      await tap('Remi');
+      await button('Record voice message');
+      await see('0:01');
+      const discard = await page.getByRole('button', { name: 'Discard voice message' }).boundingBox();
+      const send = await page.getByRole('button', { name: 'Send voice message' }).boundingBox();
+      assert(discard.x >= 0 && send.x + send.width <= page.viewportSize().width);
+      assert(discard.x + discard.width < send.x && Math.abs(discard.y - send.y) < 5);
+      await button('Discard voice message');
+      await page.waitForTimeout(500);
+      assert.equal(sent.length, 0);
+      await button('Record voice message');
+      await see('0:01');
+      await button('Send voice message');
+      await page.waitForTimeout(1000);
+      assert.equal(sent[0].message.media[0].type, 'voice');
+      assert.equal(sent[0].toUserId, contact.id);
+      assert.deepEqual(errors, []);
+      console.log(engine, 'PASS voice record, compact layout, discard, send');
+      return;
+    }
+    if (process.env.SOCIAL_FLOWS) {
+      await page.addInitScript(() => localStorage.setItem('currentUser', 'luna'));
+      const group = { id: 'g1', name: 'Weekend crew', admin_id: 'me',
+        members: [{ user_id: 'me', username: 'luna' }, { user_id: contact.id, username: 'remi', real_name: 'Remi' }] };
+      fixtures['/api/groups/create'] = { group };
+      fixtures['/api/groups/single/g1'] = { ...group, messages: [] };
+      await visit('/chats', 'Meet at seven?');
+      await tap('Groups'); await see('No conversations found');
+      await button('New group');
+      await page.getByPlaceholder('e.g. Family Chat').fill(group.name);
+      await page.getByPlaceholder('Search contacts...').fill('Remi');
+      await tap('Remi'); await button('Remove Remi');
+      await tap('Remi'); await tap('Create Group (2 members)');
+      await see(group.name);
+      const creation = requests.find(([path]) => path === '/api/groups/create');
+      assert.deepEqual(JSON.parse(creation[1]).memberIds, [contact.id]);
+      const input = page.getByPlaceholder('Message', { exact: true });
+      await input.fill('Hi @re'); await tap('@remi');
+      await button('Send message'); await see('Hi @remi');
+      assert.equal(sent.at(-1).groupId, group.id);
+      assert.equal(sent.at(-1).message.text.trim(), 'Hi @remi');
+
+      fixtures['/api/upload'] = { url: 'https://example.org/notes.pdf', type: 'file' };
+      await button('Attachments');
+      const picker = page.waitForEvent('filechooser');
+      await tap('Document');
+      await (await picker).setFiles(Array.from({ length: 6 }, (_, i) => ({
+        name: 'notes' + i + '.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4'),
+      })));
+      await button('Send message'); await see('notes5.pdf');
+      assert.equal(sent.at(-1).message.media.length, 6);
+      assert.equal(sent.at(-1).groupId, group.id);
+      assert.equal(sent.at(-1).message.media[0].name, 'notes0.pdf');
+
+      const snap = { ...post, id: 's2', type: 'post', post_type: 'snap', text: 'Weekend snap' };
+      fixtures['/general/search'] = [snap, { ...post, type: 'post' }];
+      await visit('/topsearch', 'Search');
+      const search = page.getByPlaceholder('Search people, posts, topics…');
+      await search.fill('Weekend'); await search.press('Enter'); await see(snap.text);
+      await page.getByRole('button', { name: 'Open snap' }).waitFor();
+      await see('What song');
+      fixtures['/get-posts-by-ids'] = [{ ...snap, type: 'snap' }, post];
+      await page.evaluate(() => localStorage.setItem('textmob_saved_posts', '["s2","p1"]'));
+      await visit('/saved', snap.text);
+      await page.getByRole('button', { name: 'Open snap' }).waitFor();
+      await see('What song');
+      await page.getByRole('button', { name: 'Remove from saved' }).first().tap();
+      await page.waitForFunction(() => localStorage.getItem('textmob_saved_posts') === '["p1"]');
+      if (process.env.SNAP_VIDEO) {
+        fixtures['/get-posts'] = [{ ...post, media: [base + '/sample.mp4'] }];
+        await page.route('**/sample.mp4', route => route.fulfill({ path: process.env.SNAP_VIDEO, contentType: 'video/mp4' }));
+        await visit('/', 'What song');
+        for (let i = 0; i < 3; i++) {
+          await button('Open video');
+          await page.waitForFunction(() => document.querySelector('video')?.paused === false);
+          await button('Close video');
+          await page.locator('video').waitFor({ state: 'detached' });
+        }
+      }
+      const photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+      fixtures['/get-posts'] = [{ ...post, media: [photo] }];
+      await visit('/', 'What song');
+      await button('Open image'); await button('Share image');
+      await page.waitForFunction(() => window.__shared?.files?.[0] instanceof File);
+      assert.equal(await page.evaluate(() => window.__shared.files[0].type), 'image/png');
+      assert.equal(await page.evaluate(() => window.__shared.files[0].size), Buffer.from(photo.split(',')[1], 'base64').length);
+      assert.deepEqual(errors, []);
+      console.log(engine, 'PASS group creation, mentions, group delivery, Search and Saved');
+      return;
+    }
     if (process.env.STRESS_LISTS) {
       await page.addInitScript(() => localStorage.setItem('currentUser', 'luna'));
       await visit('/', 'For You');
@@ -342,6 +476,7 @@ async function smoke(engine) {
     await visit('/menu', 'Switch Account');
     await tap('Switch Account'); await tap('Tap to switch');
     await page.waitForFunction(() => localStorage.getItem('currentUser') === 'nova');
+    await see('@nova');
     await visit('/menu', '@nova');
     await tap('Log Out'); await see('Are you sure you want to log out?');
     await tap('Log Out'); await see('Welcome back');

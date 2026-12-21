@@ -57,7 +57,7 @@ function ReactionPicker({
 }
 
 // Port of ChatMessages (LoudaApp.jsx:1807-2179)
-export function ChatMessages({
+export const ChatMessages = React.memo(function ChatMessages({
   messages,
   userId,
   isGroup,
@@ -773,7 +773,7 @@ export function ChatMessages({
       />
     </>
   );
-}
+});
 
 const s = StyleSheet.create({
   selectionBar: {

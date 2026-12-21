@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useMemo } from 'react';
+﻿import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   TextInput,
@@ -46,6 +46,8 @@ export function ChatListPane() {
   const { p } = useLoudaTheme();
   const { width } = useWindowDimensions();
 
+  const [chosen, setFilter] = useState<'All' | 'Unread' | 'Groups'>('All');
+  const filter = st.activeTab === 'chats' ? chosen : 'All';
   const title =
     st.activeTab === 'chats'
       ? 'Messages'
@@ -57,18 +59,31 @@ export function ChatListPane() {
   // store render, and a fresh array reference meant the FlatList below saw
   // new data each time.
   const filtered = useMemo(
-    () =>
-      st.memoizedChats.filter((c) => {
-        if (!st.searchQuery.trim()) return true;
-        const q = st.searchQuery.trim().toLowerCase();
+    () => {
+      const q = st.searchQuery.trim().toLowerCase();
+      return st.memoizedChats.filter((c) => {
+        if (st.activeTab === 'chats') {
+          if (filter === 'Groups' && !c.isGroup) return false;
+          if (filter === 'Unread' && !c.unreadCount && !c.unread_count) return false;
+        }
+        if (!q) return true;
         return (
           (c.name || '').toLowerCase().includes(q) ||
           String(c.lastMessage || c.lastMessageText || '').toLowerCase().includes(q) ||
           String(c.username || '').toLowerCase().includes(q.replace(/^@/, ''))
         );
-      }),
-    [st.memoizedChats, st.searchQuery],
+      });
+    },
+    [st.memoizedChats, st.searchQuery, filter, st.activeTab],
   );
+
+  const emptyAction = st.searchQuery
+    ? { label: 'Clear search', run: () => st.setSearchQuery('') }
+    : filter === 'Groups'
+      ? { label: 'Create group', run: () => st.setShowCreateGroup(true) }
+      : filter === 'Unread'
+        ? { label: 'Show all', run: () => setFilter('All') }
+        : { label: 'Start a conversation', run: () => st.setShowAddContact(true) };
 
   // One grouped map per statuses change instead of a .filter() per row per
   // render — rows then receive a stable reference.
@@ -209,6 +224,20 @@ export function ChatListPane() {
               style={[s.searchInput, { backgroundColor: p.cardMuted, color: p.text }]}
             />
           </View>
+          {st.activeTab === 'chats' && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              {(['All', 'Unread', 'Groups'] as const).map(label => (
+                <Ripple key={label} accessibilityState={{ selected: filter === label }} onPress={() => setFilter(label)}
+                  style={{ backgroundColor: filter === label ? p.accent : p.cardMuted, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20 }}>
+                  <Text style={{ color: filter === label ? '#fff' : p.text, fontWeight: '700', fontSize: 13 }}>{label}</Text>
+                </Ripple>
+              ))}
+              <Ripple accessibilityLabel="New group" onPress={() => st.setShowCreateGroup(true)}
+                style={{ marginLeft: 'auto', padding: 7, borderRadius: 18, backgroundColor: p.accentSoft }}>
+                <Icons.users size={19} color={p.accent} />
+              </Ripple>
+            </View>
+          )}
         </View>
       )}
 
@@ -229,16 +258,15 @@ export function ChatListPane() {
                 <Text style={{ fontSize: 28 }}>💬</Text>
               </View>
               <Text style={[s.emptyTitle, { color: p.textMuted }]}>No conversations found</Text>
-              <Ripple onPress={() => st.searchQuery ? st.setSearchQuery('') : st.setShowAddContact(true)}
-                style={{ borderRadius: 24, backgroundColor: p.accentSoft, padding: 14 }}>
-                <Text style={{ color: p.accent, fontWeight: '700' }}>{st.searchQuery ? 'Clear search' : 'Start a conversation'}</Text>
+              <Ripple onPress={emptyAction.run} style={{ borderRadius: 24, backgroundColor: p.accentSoft, padding: 14 }}>
+                <Text style={{ color: p.accent, fontWeight: '700' }}>{emptyAction.label}</Text>
               </Ripple>
             </View>
           )
         }
-        initialNumToRender={12}
-        maxToRenderPerBatch={12}
-        windowSize={7}
+        initialNumToRender={9}
+        maxToRenderPerBatch={5}
+        windowSize={5}
         updateCellsBatchingPeriod={50}
       />
 

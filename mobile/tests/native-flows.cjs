@@ -77,7 +77,7 @@ for (const os of ['ios', 'android']) {
 
   test(os + ' incoming share destinations and limits', () => {
     const routes = [], payloads = [];
-    const native = { Platform: { OS: os }, StyleSheet: { create: v => v } };
+    const native = { Modal: 'Modal', Platform: { OS: os }, StyleSheet: { create: v => v } };
     const screen = load('src/screens/share/ShareToTextmobScreen.tsx', {
       'react-native': native, react: { useState: v => [v], useEffect() {}, useMemo: fn => fn() },
       '../../components/Text': { Text: 'Text' }, '../../components/Ripple': { Ripple: 'Ripple' },
@@ -96,7 +96,10 @@ for (const os of ['ios', 'android']) {
         if (element.type === 'Ripple') rows.push(element.props);
         React.Children.forEach(element.props.children, visit);
       }
-      visit(screen({ intent, onDone() {} }));
+      const overlay = screen({ intent, onDone() {} });
+      assert.equal(overlay.type, 'Modal');
+      assert.equal(overlay.props.visible, true);
+      visit(overlay);
       return rows.slice(1);
     }
     const path = os === 'ios' ? '/cache/file.mp4' : 'content://media/file.mp4';
@@ -115,5 +118,104 @@ for (const os of ['ios', 'android']) {
     assert(large[0].disabled && large[2].disabled);
     buttons({ text: 'https://example.org', webUrl: 'https://example.org' })[0].onPress();
     assert.equal(payloads.at(-1).text, 'https://example.org');
+    buttons({ files: [{ path: '/cache/notes.pdf', mimeType: 'application/pdf', fileName: 'notes.pdf' }] })[0].onPress();
+    assert.equal(payloads.at(-1).files[0].name, 'notes.pdf');
   });
 }
+
+for (const os of ['android', 'ios']) {
+  test(os + ' shares image bytes using a local file and rejects error pages', async () => {
+    const shared = [];
+    const files = new Map();
+    const image = Buffer.from([137, 80, 78, 71]);
+    const { shareImage } = load('src/utils/shareImage.ts', {
+      'react-native': { Platform: { OS: os }, Share: { share: ({ url }) => shared.push(url) } },
+      'expo-modules-core': { requireOptionalNativeModule: () => ({}) },
+      'expo-sharing': { shareAsync: (url, options) => {
+        assert.equal(options.mimeType, 'image/png');
+        shared.push(url);
+      } },
+      'expo-file-system/legacy': {
+        cacheDirectory: 'file:///cache/',
+        async downloadAsync(url, path) {
+          files.set(path, image);
+          return { status: 200, mimeType: url.endsWith('bad') ? 'text/html' : 'image/png' };
+        },
+        async moveAsync({ from, to }) { files.set(to, files.get(from)); files.delete(from); },
+        async deleteAsync(path) { files.delete(path); },
+      },
+    });
+    await shareImage('https://example.org/image?id=42');
+    assert.match(shared[0], /^file:\/\/\/cache\/textmob-\d+\.png$/);
+    assert.deepEqual(files.get(shared[0]), image);
+    await assert.rejects(() => shareImage('https://example.org/bad'));
+    assert.equal(shared.length, 1);
+  });
+}
+
+test('a quick release during camera startup waits for video mode and frames', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 5000 });
+  const hooks = [];
+  let index = 0;
+  const effects = [];
+  const camera = {
+    starts: 0, stops: 0,
+    recordAsync() { this.starts++; return new Promise(resolve => { this.finish = resolve; }); },
+    stopRecording() { this.stops++; this.finish({ uri: 'file:///clip.mp4' }); },
+  };
+  const captures = [];
+  const { InAppCamera } = load('src/louda/components/InAppCamera.tsx', {
+    react: {
+      useState(value) {
+        const i = index++;
+        if (!(i in hooks)) hooks[i] = value;
+        return [hooks[i], next => { hooks[i] = next; }];
+      },
+      useRef(value) { return hooks[index++] ??= { current: value }; },
+      useCallback: fn => fn,
+      useEffect(fn, deps) {
+        // Run the effect that starts a queued capture after the preview mounts.
+        if (deps.includes('picture') || deps.includes('video')) effects.push(fn);
+      },
+    },
+    'react-native': { StyleSheet: { create: v => v }, View: 'View' },
+    'expo-camera': {
+      CameraView: 'Camera', useCameraPermissions: () => [{ granted: true }],
+      useMicrophonePermissions: () => [{ granted: true }],
+    },
+    '../../components/Text': { Text: 'Text' }, '../../components/Ripple': { Ripple: 'Ripple' },
+    '../icons': { Icons: { x: 'x', refresh: 'refresh' } },
+  });
+  function render() {
+    index = 0;
+    let preview, shutter;
+    function visit(node) {
+      if (!React.isValidElement(node)) return;
+      if (node.type === 'Camera') preview = node.props;
+      if (node.props.onPressIn) shutter = node.props;
+      React.Children.forEach(node.props.children, visit);
+    }
+    visit(InAppCamera({ onCapture: value => captures.push(value), onCancel() {} }));
+    preview.ref.current = camera;
+    effects.splice(0).forEach(fn => fn());
+    return { preview, shutter };
+  }
+  const first = render();
+  assert.equal(first.preview.mode, 'picture');
+  first.preview.onCameraReady();
+  render().shutter.onPressIn();
+  t.mock.timers.tick(310);
+  const waiting = render();
+  assert.equal(waiting.preview.mode, 'video');
+  waiting.shutter.onPressOut();
+  assert.equal(camera.starts, 0);
+  waiting.preview.onCameraReady();
+  render();
+  assert.equal(camera.starts, 1);
+  t.mock.timers.tick(500);
+  assert.equal(camera.stops, 0);
+  t.mock.timers.tick(600);
+  await Promise.resolve();
+  assert.equal(camera.stops, 1);
+  assert.equal(captures[0].type, 'video');
+});

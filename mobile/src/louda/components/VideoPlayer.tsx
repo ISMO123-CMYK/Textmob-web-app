@@ -1,7 +1,7 @@
 ﻿import React, { memo, useEffect, useRef, useState } from 'react';
 import {
   View,
-  Pressable,
+  Pressable, Image,
   StyleSheet,
   LayoutChangeEvent,
 } from 'react-native';
@@ -14,6 +14,7 @@ import {
 } from 'expo-video';
 import { useLoudaTheme } from './primitives';
 import { Icons } from '../icons';
+import { posterUrlFor } from '../../utils/cloudinary';
 import { getOptimizedMediaUrl } from '../utils';
 
 const fmt = (s: number) => {
@@ -70,6 +71,7 @@ export const VideoPlayer = memo(function VideoPlayer({
   }, [playing, previewMode]);
 
   useEffect(() => {
+    if (previewMode) return;
     const pl = createVideoPlayer(getOptimizedMediaUrl(src, 'video'));
     playerRef.current = pl;
     pl.muted = muted;
@@ -91,27 +93,22 @@ export const VideoPlayer = memo(function VideoPlayer({
       }),
     ];
     setPlayer(pl);
-    if (autoPlay && !previewMode) {
-      try {
-        pl.play();
-      } catch {
-        setPlaying(false);
-      }
-    }
     return () => {
       subs.forEach((sub) => sub.remove());
+      pl.timeUpdateEventInterval = 0;
       pl.pause();
+      pl.release?.();
       setPlayer(null);
       playerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src]);
+  }, [src, previewMode]);
 
   // React to autoPlay prop changes (LoudaApp.jsx:209-224 deps) — plays the
   // page the user swiped to and pauses the one they left
   useEffect(() => {
-    const pl = playerRef.current;
-    if (!pl || previewMode) return;
+    const pl = player;
+    if (!pl || pl !== playerRef.current || previewMode) return;
     if (autoPlay) {
       try {
         pl.play();
@@ -171,11 +168,13 @@ export const VideoPlayer = memo(function VideoPlayer({
     bumpControls();
   };
 
+  const poster = previewMode ? posterUrlFor(src) : null;
   return (
     <Pressable
       onPress={previewMode ? onPress : togglePlay}
       style={[s.wrap, style]}
     >
+      {poster && <Image source={{ uri: poster }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
       {player ? (
         <VideoView
           player={player}

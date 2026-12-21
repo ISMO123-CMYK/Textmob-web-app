@@ -15,7 +15,7 @@ import { Post } from '../../api/posts';
 import { apiGet, clearApiCache } from '../../api/client';
 import { storage, KEYS } from '../../utils/storage';
 import { useNavigation } from '@react-navigation/native';
-import PostCard from '../../components/PostCard';
+import PostResults, { normalizeResult } from '../../components/PostResults';
 import { imageUrl } from '../../utils/cloudinary';
 
 const DEFAULT_PIC = 'https://api.dicebear.com/10.x/adventurer-neutral/png?seed=textmob&backgroundColor=18181b';
@@ -115,7 +115,7 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
         const posts = data.filter((r: any) => r.type === 'post' || r.type === 'snap' || r.type === 'event' || r.type === 'live' || r.type === 'live_ended');
         const discussions = data.filter((r: any) => r.type === 'discussion');
         setSearchResults(users);
-        setPostsResults(posts);
+        setPostsResults(posts.map(normalizeResult));
         setDiscussionsResults(discussions);
         setActiveTab(users.length ? 'people' : discussions.length ? 'discussions' : 'posts');
       }
@@ -308,10 +308,6 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
     </Ripple>
   );
 
-  const renderPost = ({ item }: { item: Post }) => (
-    <PostCard post={item} />
-  );
-
   const s = makeStyles(colors, isDark);
   const showExplore = !searched && !query.trim();
 
@@ -431,17 +427,8 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
               }
             />
           ) : (
-            <FlatList
-              data={postsResults}
-              renderItem={renderPost}
-              keyExtractor={(item) => String(item.id)}
-              contentContainerStyle={s.listContent}
-              keyboardShouldPersistTaps="handled"
-              initialNumToRender={6}
-              maxToRenderPerBatch={6}
-              windowSize={7}
-              removeClippedSubviews
-              ListEmptyComponent={
+            <PostResults posts={postsResults} style={s.listContent}
+              empty={
                 <View style={s.emptyState}>
                   <Ionicons name="document-text-outline" size={40} color={colors.textSecondary} />
                   <Text style={[s.emptyLabel, { color: colors.textSecondary }]}>No posts found</Text>

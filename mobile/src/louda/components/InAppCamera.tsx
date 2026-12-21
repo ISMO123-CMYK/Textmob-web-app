@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { Icons } from '../icons';
 
 // Reusable in-app camera (extracted from StatusCamera) replacing the system
@@ -29,7 +29,7 @@ export type InAppCapture = {
 
 const HOLD_TO_RECORD_MS = 300;
 // CameraX drops the recording entirely if we stop it before ~0.45s of frames.
-const MIN_RECORD_MS = 450;
+const MIN_RECORD_MS = 1000;
 
 export function InAppCamera({
   mode = 'both',
@@ -47,6 +47,13 @@ export function InAppCamera({
   onCancel: () => void;
 }) {
   const [permission, requestPermission] = useCameraPermissions();
+  const [mic, requestMic] = useMicrophonePermissions();
+  const [captureMode, setCaptureMode] = useState<'picture' | 'video'>(mode === 'video' ? 'video' : 'picture');
+  const [ready, setReady] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const pendingVideo = useRef(false);
+  const released = useRef(false);
+  const alive = useRef(true);
   const cameraRef = useRef<CameraView>(null);
   const [facing, setFacing] = useState<'back' | 'front'>('back');
   const [recording, setRecording] = useState(false);
@@ -89,7 +96,9 @@ export function InAppCamera({
 
   const startRecording = useCallback(async () => {
     const cam = cameraRef.current;
-    if (!cam || recordingRef.current || finishedRef.current) return;
+    if (!cam || !ready || captureMode !== 'video' || recordingRef.current || finishedRef.current) return;
+    pendingVideo.current = false;
+    setFeedback('');
     recordingRef.current = true;
     recordStartAt.current = Date.now();
     setRecording(true);
@@ -98,9 +107,9 @@ export function InAppCamera({
       const opts: any = {};
       if (maxVideoSeconds) opts.maxDuration = maxVideoSeconds;
       const video = await cam.recordAsync(opts);
-      recordingRef.current = false;
-      setRecording(false);
-      if (video?.uri) {
+      if (!alive.current) return;
+      if (!video?.uri) throw Error('No video data');
+      if (video.uri) {
         finish({
           uri: video.uri,
           fileName: `${filePrefix}_${Date.now()}.mp4`,
@@ -109,11 +118,17 @@ export function InAppCamera({
         });
       }
     } catch (e) {
-      console.warn('InAppCamera video record failed', e);
+      if (alive.current && !finishedRef.current) setFeedback('Video wasn’t saved. Try a longer recording.');
+    } finally {
+      if (stopTimer.current) clearTimeout(stopTimer.current);
+      stopTimer.current = null;
       recordingRef.current = false;
-      setRecording(false);
+      if (alive.current) {
+        setRecording(false);
+        if (mode === 'both') { setReady(false); setCaptureMode('picture'); }
+      }
     }
-  }, [finish, filePrefix, maxVideoSeconds]);
+  }, [finish, filePrefix, maxVideoSeconds, ready, captureMode, mode]);
 
   const stopRecording = useCallback(() => {
     // recordAsync's promise resolves in startRecording, which finishes the flow.
@@ -126,16 +141,17 @@ export function InAppCamera({
       if (stopTimer.current) clearTimeout(stopTimer.current);
       stopTimer.current = setTimeout(() => {
         stopTimer.current = null;
-        cameraRef.current?.stopRecording();
+        if (alive.current && recordingRef.current) cameraRef.current?.stopRecording();
       }, wait + 30);
       return;
     }
+    if (stopTimer.current) return;
     cam.stopRecording();
   }, []);
 
   const takePhoto = useCallback(async () => {
     const cam = cameraRef.current;
-    if (!cam || busy || finishedRef.current) return;
+    if (!cam || !ready || captureMode !== 'picture' || busy || finishedRef.current) return;
     setBusy(true);
     try {
       const photo = await cam.takePictureAsync({ quality: 0.8 });
@@ -152,43 +168,70 @@ export function InAppCamera({
     } finally {
       setBusy(false);
     }
-  }, [busy, finish, filePrefix]);
+  }, [ready, captureMode, busy, finish, filePrefix]);
 
-  // 'both': hold threshold separates photo (early release) from video.
-  const onPressIn = useCallback(() => {
-    if (mode !== 'both' || finishedRef.current || busy) return;
-    if (holdTimer.current) clearTimeout(holdTimer.current);
+  // CameraX binds either image capture or video capture. Wait for the
+  // video preview before starting the timer, even when a hold ends early.
+  useEffect(() => {
+    if (ready && captureMode === 'video' && pendingVideo.current) {
+      void startRecording();
+      if (released.current) stopRecording();
+    }
+  }, [ready, captureMode, startRecording, stopRecording]);
+
+  const beginVideo = async () => {
+    if (!ready || recordingRef.current || pendingVideo.current || busy) return;
+    released.current = false;
+    pendingVideo.current = true;
+    setFeedback('');
+    if (!mic?.granted && mic?.canAskAgain !== false) {
+      const result = await requestMic().catch(() => null);
+      if (!alive.current || !result?.granted || released.current) {
+        pendingVideo.current = false;
+        if (alive.current) setFeedback(result?.granted ? 'Hold again to record' : 'Microphone access needed for video');
+        return;
+      }
+    } else if (!mic?.granted) {
+      pendingVideo.current = false;
+      setFeedback('Enable microphone access in Settings for video');
+      return;
+    }
+    if (captureMode === 'video') void startRecording();
+    else { setReady(false); setCaptureMode('video'); }
+  };
+
+  const onPressIn = () => {
+    if (!ready || busy || pendingVideo.current || recordingRef.current) return;
     holdTimer.current = setTimeout(() => {
       holdTimer.current = null;
-      startRecording();
+      void beginVideo();
     }, HOLD_TO_RECORD_MS);
-  }, [mode, busy, startRecording]);
-
-  const onPressOut = useCallback(() => {
+  };
+  const onPressOut = () => {
     if (holdTimer.current) {
       clearTimeout(holdTimer.current);
       holdTimer.current = null;
-      takePhoto(); // released before the hold threshold → still photo
-      return;
+      void takePhoto();
+    } else {
+      released.current = true;
+      stopRecording();
     }
+  };
+  const onVideoPress = () => {
     if (recordingRef.current) stopRecording();
-  }, [stopRecording, takePhoto]);
+    else void beginVideo();
+  };
 
-  // 'video': tap toggles record on/off (no hold needed).
-  const onVideoPress = useCallback(() => {
-    if (finishedRef.current || busy) return;
-    if (recordingRef.current) stopRecording();
-    else startRecording();
-  }, [busy, startRecording, stopRecording]);
-
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      pendingVideo.current = false;
       if (holdTimer.current) clearTimeout(holdTimer.current);
       if (stopTimer.current) clearTimeout(stopTimer.current);
       if (recordingRef.current) cameraRef.current?.stopRecording();
-    },
-    [],
-  );
+    };
+  }, []);
 
   // ─── Permission states ───
   if (!permission) {
@@ -230,7 +273,7 @@ export function InAppCamera({
       : mode === 'photo'
         ? { onPress: takePhoto }
         : { onPressIn, onPressOut };
-  const hintText = hint
+  const hintText = feedback || (!ready ? 'Preparing camera…' : hint
     ? hint
     : recording
       ? mode === 'video'
@@ -240,11 +283,12 @@ export function InAppCamera({
         ? 'Tap to take photo'
         : mode === 'video'
           ? 'Tap to start recording'
-          : 'Tap to take photo · Hold for video';
+          : 'Tap to take photo · Hold for video');
 
   return (
     <View style={s.fill}>
-      <CameraView ref={cameraRef} style={s.fill} facing={facing} animateShutter />
+      <CameraView key={captureMode + facing} mode={captureMode} onCameraReady={() => setReady(true)}
+        onMountError={() => setFeedback('Camera unavailable. Close and try again.')} ref={cameraRef} style={s.fill} facing={facing} animateShutter />
 
       {/* Top bar */}
       <View style={s.topBar} pointerEvents="box-none">
@@ -260,7 +304,12 @@ export function InAppCamera({
         </Ripple>
         <View style={{ flex: 1 }} />
         <Ripple
-          onPress={() => setFacing((f) => (f === 'back' ? 'front' : 'back'))}
+          disabled={busy || recording || !ready}
+          onPress={() => {
+            if (pendingVideo.current || holdTimer.current) return;
+            setReady(false);
+            setFacing(f => f === 'back' ? 'front' : 'back');
+          }}
           style={s.topBtn}
           hitSlop={10}
           activeOpacity={0.7}
@@ -289,7 +338,7 @@ export function InAppCamera({
             activeOpacity={0.9}
             {...shutterHandler}
             style={[s.shutter, recording && s.shutterRec]}
-            disabled={busy}
+            disabled={busy || (!ready && mode !== 'both')}
           >
             <View style={[s.shutterInner, recording && s.shutterInnerRec]} />
           </Ripple>

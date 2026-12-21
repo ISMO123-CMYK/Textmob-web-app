@@ -1,90 +1,48 @@
-﻿import React, { useState, useEffect } from 'react';
-import { View, FlatList, StyleSheet, Image } from 'react-native';
+﻿import React, { useState, useCallback } from 'react';
+import { View, StyleSheet } from 'react-native';
 import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { apiPost } from '../../api/client';
-import { imageUrl, posterUrlFor } from '../../utils/cloudinary';
+import PostResults, { normalizeResult } from '../../components/PostResults';
+import type { Post } from '../../api/posts';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const SAVED_KEY = 'textmob_saved_posts';
-const DEFAULT_PIC = 'https://api.dicebear.com/10.x/adventurer-neutral/png?seed=textmob&backgroundColor=18181b';
-const TIME_AGO = (d: string) => {
-  if (!d) return '';
-  const diff = Date.now() - new Date(d).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return mins + 'm';
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return hrs + 'h';
-  const days = Math.floor(hrs / 24);
-  return days + 'd';
-};
 
 export default function SavedPostsScreen() {
-  const { colors, isDark } = useTheme();
+  const { colors } = useTheme();
   const navigation = useNavigation<any>();
-  const [posts, setPosts] = useState<any[]>([]);
+  const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    loadSaved();
-  }, []);
-
-  const loadSaved = async () => {
-    try {
-      const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+  useFocusEffect(useCallback(() => {
+    let cancelled = false;
+    async function load() {
       const raw = await AsyncStorage.getItem(SAVED_KEY);
-      const ids: string[] = raw ? JSON.parse(raw) : [];
-      if (!Array.isArray(ids) || ids.length === 0) {
-        setPosts([]);
-        setLoading(false);
-        return;
-      }
+      const ids = JSON.parse(raw || '[]');
+      if (!Array.isArray(ids) || !ids.length) return [];
       const res = await apiPost('/get-posts-by-ids', { ids: ids.map(String), lite: 1 });
-      if (res && res.ok && Array.isArray(res.data)) setPosts(res.data);
-      else setPosts([]);
-    } catch { setPosts([]); }
-    setLoading(false);
-  };
+      return res.ok && Array.isArray(res.data) ? res.data.map(normalizeResult) : [];
+    }
+    load().catch(() => []).then(items => {
+      if (!cancelled) { setPosts(items); setLoading(false); }
+    });
+    return () => { cancelled = true; };
+  }, []));
 
-  const removeSaved = async (postId: string) => {
+  const removeSaved = useCallback(async (postId: string) => {
     try {
-      const AsyncStorage = require('@react-native-async-storage/async-storage').default;
       const raw = await AsyncStorage.getItem(SAVED_KEY);
       let ids: string[] = raw ? JSON.parse(raw) : [];
       ids = ids.filter(id => String(id) !== String(postId));
       await AsyncStorage.setItem(SAVED_KEY, JSON.stringify(ids));
       setPosts(prev => prev.filter(p => String(p.id) !== String(postId)));
     } catch {}
-  };
-
-  const renderPost = ({ item }: { item: any }) => (
-    <Ripple
-      style={[styles.postCard, { backgroundColor: colors.card, borderColor: colors.border }]}
-      accessibilityRole="link" activeOpacity={0.7}
-      onPress={() => item.type === 'snap' ? navigation.navigate('Snaps', { startSnapId: String(item.id) }) : navigation.navigate('PostDetail', { postId: String(item.id) })}
-    >
-      <View style={styles.postHeader}>
-        <Image source={{ uri: imageUrl(item.profile_pic, 128) || DEFAULT_PIC }} style={styles.avatar} />
-        <View style={styles.postHeaderInfo}>
-          <Text style={[styles.username, { color: colors.textPrimary }]} numberOfLines={1}>
-            @{item.username}
-          </Text>
-          <Text style={[styles.timeAgo, { color: colors.textSecondary }]}>{TIME_AGO(item.created_at)}</Text>
-        </View>
-        <Ripple onPress={() => removeSaved(item.id)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-          <Ionicons name="bookmark" size={20} color={colors.primary} />
-        </Ripple>
-      </View>
-      {item.text ? <Text style={[styles.postText, { color: colors.textPrimary }]} numberOfLines={4}>{item.text}</Text> : null}
-      {item.media && item.media.length > 0 && (
-        <Image source={{ uri: item.type === 'snap' ? posterUrlFor(item.media[0]) || undefined : item.media[0] }} style={styles.postImage} resizeMode="cover" />
-      )}
-    </Ripple>
-  );
+  }, []);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
@@ -107,13 +65,7 @@ export default function SavedPostsScreen() {
           <Text style={[styles.emptySub, { color: colors.textSecondary }]}>Tap the bookmark icon on a post or snap to save it here</Text>
         </View>
       ) : (
-        <FlatList
-          data={posts}
-          keyExtractor={item => String(item.id)}
-          renderItem={renderPost}
-          contentContainerStyle={styles.list}
-          showsVerticalScrollIndicator={false}
-        />
+        <PostResults posts={posts} style={styles.list} remove={removeSaved} />
       )}
     </SafeAreaView>
   );
@@ -129,14 +81,6 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 16, fontWeight: '700' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
   list: { padding: 16, gap: 12 },
-  postCard: { borderRadius: 16, padding: 14, borderWidth: 1 },
-  postHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
-  avatar: { width: 36, height: 36, borderRadius: 18 },
-  postHeaderInfo: { flex: 1 },
-  username: { fontSize: 13, fontWeight: '700' },
-  timeAgo: { fontSize: 11 },
-  postText: { fontSize: 14, lineHeight: 20, marginBottom: 8 },
-  postImage: { width: '100%', height: 180, borderRadius: 12, marginTop: 4 },
   emptyText: { fontSize: 15, fontWeight: '600', marginTop: 8 },
   emptySub: { fontSize: 12, marginTop: 2 },
 });

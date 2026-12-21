@@ -127,6 +127,7 @@ export const StatusCreator = memo(function StatusCreator({
       return () => {
         try {
           pl.pause();
+          pl.release?.();
         } catch {}
         previewPlayerRef.current = null;
         setPreviewPlayer(null);

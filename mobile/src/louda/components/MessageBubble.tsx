@@ -4,8 +4,9 @@ import {
   Image,
   StyleSheet,
   Animated,
-  PanResponder,
+  PanResponder, Linking,
 } from 'react-native';
+import { Alert } from '../../components/Alerts';
 import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useLoudaTheme } from './primitives';
@@ -21,24 +22,6 @@ import { RichText } from './RichText';
 
 const EMOJI_ONLY_RE =
   /^(?:(?:\ud83c[\udde6-\uddff]){2}|[\ud800-\udbff][\udc00-\udfff]|[\u2700-\u27bf]|[\u2600-\u26ff]|\u2b50|\u2b55|\u200d|\ufe0f|\s)+$/;
-
-function gridItems(count: number) {
-  const n = Math.min(count, 4);
-  if (n === 1) return [{ w: 250, h: 250 }];
-  if (n === 2) return [{ w: 124, h: 124 }, { w: 124, h: 124 }];
-  if (n === 3)
-    return [
-      { w: 124, h: 250 },
-      { w: 124, h: 124 },
-      { w: 124, h: 124 },
-    ];
-  return [
-    { w: 124, h: 124 },
-    { w: 124, h: 124 },
-    { w: 124, h: 124 },
-    { w: 124, h: 124 },
-  ];
-}
 
 // Port of MessageBubble (LoudaApp.jsx:1534-1805)
 export const MessageBubble = memo(function MessageBubble({
@@ -330,9 +313,11 @@ export const MessageBubble = memo(function MessageBubble({
                 !onlyVoice && { maxWidth: 250, marginBottom: 4, borderRadius: 12, overflow: 'hidden' },
               ]}
             >
-              {media.slice(0, 4).map((m: any, i: number) => {
+              {media.slice(0, 6).map((m: any, i: number) => {
                 const isLazy = lazyLoadEnabled && !revealedMedia[i];
-                const dims = gridItems(Math.min(media.length, 4))[i];
+                const document = m.type === 'file' || m.type === 'document';
+                const wide = media.length === 1 || (media.length === 3 && i === 0);
+                const dims = document ? { w: 250, h: 56 } : wide ? { w: 250, h: 220 } : { w: 124, h: 124 };
                 if (m.type === 'voice' || m.type === 'audio') {
                   if (isLazy) return <RevealButton key={i} label="Show Audio" onReveal={() => setRevealedMedia((s) => ({ ...s, [i]: true }))} />;
                   return (
@@ -344,7 +329,7 @@ export const MessageBubble = memo(function MessageBubble({
                     </View>
                   );
                 }
-                if (isLazy)
+                if (isLazy && !document)
                   return (
                     <RevealButton
                       key={i}
@@ -358,12 +343,16 @@ export const MessageBubble = memo(function MessageBubble({
                   <Ripple
                     key={i}
                     activeOpacity={0.85}
-                    onPress={() => onViewMedia?.({ src: m.url, type: m.type })}
+                    onPress={() => {
+                      if (!document) return onViewMedia?.({ src: m.url, type: m.type });
+                      if (!/^https:\/\//i.test(m.url)) return Alert.alert('Cannot open document', 'Invalid file link.');
+                      void Linking.openURL(m.url).catch(() => Alert.alert('Cannot open document', 'Try again later.'));
+                    }}
                     style={[dims && { width: dims.w, height: dims.h }, s.mediaItem]}
                   >
                     {m.type === 'video' ? (
                       <VideoPlayer src={m.url} previewMode onPress={() => onViewMedia?.({ src: m.url, type: m.type })} />
-                    ) : m.type === 'file' || m.type === 'document' ? (
+                    ) : document ? (
                       <View style={s.fileItem}>
                         <Icons.file size={28} color="#2B3EE8" />
                         <Text numberOfLines={1} style={s.fileName}>
@@ -596,6 +585,7 @@ const s = StyleSheet.create({
     overflow: 'hidden',
   },
   fileItem: {
+    flexDirection: 'row',
     width: '100%',
     height: '100%',
     alignItems: 'center',
@@ -603,7 +593,7 @@ const s = StyleSheet.create({
     backgroundColor: '#eff6ff',
     padding: 12,
   },
-  fileName: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase', color: '#2B3EE8', paddingHorizontal: 8 },
+  fileName: { flex: 1, fontSize: 13, fontWeight: '600', color: '#2B3EE8', paddingHorizontal: 8 },
   reveal: {
     alignItems: 'center',
     justifyContent: 'center',

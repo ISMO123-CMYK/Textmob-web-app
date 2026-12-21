@@ -1,5 +1,5 @@
 ﻿import React, { useState } from 'react';
-import { View, Image, StyleSheet, TextInput } from 'react-native';
+import { View, Image, StyleSheet, TextInput, ScrollView } from 'react-native';
 import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import { useLoudaTheme, LoudaModal, Button, Input } from './primitives';
@@ -13,7 +13,7 @@ export function CreateGroupModal({
   contacts,
 }: {
   onClose: () => void;
-  onCreate: (name: string, description: string, memberIds: string[]) => void;
+  onCreate: (name: string, description: string, memberIds: string[]) => Promise<void>;
   contacts: any[];
 }) {
   const { p } = useLoudaTheme();
@@ -22,6 +22,14 @@ export function CreateGroupModal({
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
 
+  const [creating, setCreating] = useState(false);
+  const [limit, setLimit] = useState(20);
+  const create = async () => {
+    if (creating || !groupName.trim()) return;
+    setCreating(true);
+    try { await onCreate(groupName.trim(), groupDescription.trim(), selectedMembers); }
+    finally { setCreating(false); }
+  };
   const toggleMember = (contactId: string) => {
     setSelectedMembers((prev) =>
       prev.includes(contactId) ? prev.filter((id) => id !== contactId) : [...prev, contactId],
@@ -29,11 +37,11 @@ export function CreateGroupModal({
   };
 
   const filteredContacts = contacts.filter((c) => {
-    if (c.id === '22222222-2222-2222-2222-222222222222' || c.number === 'support') return false;
+    if (c.is_system || c.id === '22222222-2222-2222-2222-222222222222' || c.number === 'support') return false;
     if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().replace(/^@/, '').toLowerCase();
     return (
-      (c.name || '').toLowerCase().includes(q) || (c.number || '').toLowerCase().includes(q)
+      (c.name || '').toLowerCase().includes(q) || String(c.number || '').toLowerCase().includes(q) || (c.username || '').toLowerCase().includes(q)
     );
   });
 
@@ -45,10 +53,10 @@ export function CreateGroupModal({
       footer={
         <Button
           style={{ width: '100%' }}
-          disabled={!groupName.trim()}
-          onPress={() => onCreate(groupName, groupDescription, selectedMembers)}
+          disabled={creating || !groupName.trim()}
+          onPress={create}
         >
-          {selectedMembers.length === 0
+          {creating ? 'Creating…' : selectedMembers.length === 0
             ? 'Create Solo Group'
             : `Create Group (${selectedMembers.length + 1} members)`}
         </Button>
@@ -74,14 +82,26 @@ export function CreateGroupModal({
             <Icons.search size={15} color={p.textMuted} />
             <TextInput
               value={searchQuery}
-              onChangeText={setSearchQuery}
+              onChangeText={v => { setSearchQuery(v); setLimit(20); }}
               placeholder="Search contacts..."
               placeholderTextColor={p.textMuted}
               style={[s.searchInput, { color: p.text }]}
             />
           </View>
-          <View style={{ maxHeight: 300, gap: 8 }}>
-            {filteredContacts.map((c) => {
+          {!!selectedMembers.length && (
+            <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 6, paddingBottom: 12 }}>
+              {contacts.filter(c => selectedMembers.includes(c.id)).map(c => (
+                <Ripple key={c.id} accessibilityLabel={'Remove ' + c.name} onPress={() => toggleMember(c.id)}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 20, padding: 9, backgroundColor: p.accentSoft }}>
+                  <Text style={{ color: p.accent, fontWeight: '700' }}>{c.name}</Text>
+                  <Icons.x size={14} color={p.accent} />
+                </Ripple>
+              ))}
+            </ScrollView>
+          )}
+          <View style={{ gap: 8 }}>
+            {filteredContacts.slice(0, limit).map((c) => {
               const checked = selectedMembers.includes(c.id);
               return (
                 <Ripple
@@ -111,6 +131,11 @@ export function CreateGroupModal({
                 </Ripple>
               );
             })}
+            {filteredContacts.length > limit && (
+              <Ripple onPress={() => setLimit(n => n + 20)} style={{ padding: 12 }}>
+                <Text style={{ color: p.accent }}>Show more contacts</Text>
+              </Ripple>
+            )}
             {filteredContacts.length === 0 && (
               <Text style={[s.noContacts, { color: p.textMuted }]}>No contacts found</Text>
             )}
