@@ -188,7 +188,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (isDisabledUser(u)) {
           return {
             success: false,
-            error: 'Your account has been disabled for violating our Terms of Service.',
+            error: 'This account is disabled.',
           };
         }
         await cleanup.current;

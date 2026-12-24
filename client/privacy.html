@@ -1,214 +1,51 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Privacy Policy: Textmob</title>
-  <meta name="description" content="Textmob Privacy Policy. Understand what data we collect, how we handle MobCoins payouts information, and our account data wiping guarantee.">
-  <link rel="canonical" href="https://textmob.web.app/privacy.html">
-  <link rel="icon" href="https://res.cloudinary.com/dtln8gnxh/image/upload/v1789326672/profile-pictures/hjpbzboieesk1jfb6jrh.png">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Privacy Policy · Textmob</title>
+  <link rel="stylesheet" href="/legal.css">
   
-  <!-- JSON-LD Structured Data -->
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "Organization",
-        "@id": "https://textmob.web.app/#organization",
-        "name": "Textmob",
-        "url": "https://textmob.web.app",
-        "logo": "https://res.cloudinary.com/dtln8gnxh/image/upload/v1789326672/profile-pictures/hjpbzboieesk1jfb6jrh.png"
-      },
-      {
-        "@type": "WebPage",
-        "@id": "https://textmob.web.app/privacy.html#webpage",
-        "url": "https://textmob.web.app/privacy.html",
-        "name": "Privacy Policy: Textmob",
-        "isPartOf": { "@id": "https://textmob.web.app/#website" },
-        "description": "Textmob Privacy Policy. Understand what data we collect, how we handle MobCoins payouts information, and our account data wiping guarantee.",
-        "breadcrumb": { "@id": "https://textmob.web.app/#breadcrumb" },
-        "inLanguage": "en"
-      },
-      {
-        "@type": "BreadcrumbList",
-        "@id": "https://textmob.web.app/#breadcrumb",
-        "itemListElement": [
-          {
-            "@type": "ListItem",
-            "position": 1,
-            "name": "Home",
-            "item": "https://textmob.web.app/"
-          },
-          {
-            "@type": "ListItem",
-            "position": 2,
-            "name": "Privacy Policy",
-            "item": "https://textmob.web.app/privacy.html"
-          }
-        ]
-      }
-    ]
-  }
-  </script>
-  
-  <!-- Fonts: Space Grotesk + Inter -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-
-  <style>
-    :root {
-      --blue: #2B3EE8;
-      --blue-hover: #2130CB;
-      --ink: #0f172a;
-      --ink-secondary: #475569;
-      --ink-muted: #94a3b8;
-      --milk: #f8fafc;
-      --white: #ffffff;
-      --line: #e2e8f0;
-      --font-display: 'Space Grotesk', sans-serif;
-      --font-body: 'Outfit', -apple-system, sans-serif;
-      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
-    body {
-      font-family: var(--font-body);
-      color: var(--ink);
-      background: var(--milk);
-      line-height: 1.7;
-      -webkit-font-smoothing: antialiased;
-    }
-    a { text-decoration: none; color: inherit; }
-    
-    /* ── Header ──────────────────────────────────────────────────────── */
-    header {
-      position: fixed; top: 0; left: 0; right: 0; z-index: 50;
-      background: #fff;
-      border-bottom: 1.5px solid var(--line);
-      height: 72px; display: flex; align-items: center;
-    }
-    .header-wrap {
-      width: 100%; max-width: 800px; margin: 0 auto; padding: 0 24px;
-      display: flex; justify-content: space-between; align-items: center;
-    }
-    .logo {
-      font-family: var(--font-display); font-size: 22px; font-weight: 700;
-      color: var(--blue); letter-spacing: -0.03em;
-    }
-    .btn-back {
-      font-family: var(--font-display); font-size: 13px; font-weight: 600;
-      padding: 8px 16px; border: 1.5px solid var(--line); border-radius: 8px;
-      transition: all 0.25s var(--ease-out);
-    }
-    .btn-back:hover { border-color: var(--blue); color: var(--blue); }
-
-    /* ── Layout ──────────────────────────────────────────────────────── */
-    main { max-width: 800px; margin: 120px auto 80px; padding: 0 24px; }
-    
-    /* ── Typography ──────────────────────────────────────────────────── */
-    h1 {
-      font-family: var(--font-display); font-size: clamp(32px, 5vw, 56px);
-      font-weight: 700; line-height: 1.1; letter-spacing: -0.03em;
-      margin-bottom: 8px;
-    }
-    .last-updated {
-      font-size: 13px; color: var(--ink-muted); margin-bottom: 48px;
-      font-family: var(--font-display); font-weight: 500;
-    }
-    h2 {
-      font-family: var(--font-display); font-size: 20px; font-weight: 700;
-      letter-spacing: -0.02em; margin: 40px 0 16px; padding-bottom: 8px;
-      border-bottom: 1.5px solid var(--line);
-    }
-    p { margin-bottom: 16px; color: var(--ink-secondary); font-size: 15px; }
-    ul, ol { margin-bottom: 20px; padding-left: 20px; color: var(--ink-secondary); font-size: 15px; }
-    li { margin-bottom: 8px; }
-
-    /* ── Highlight Box ───────────────────────────────────────────────── */
-    .box {
-      background: var(--white); border: 1.5px solid var(--line);
-      border-radius: 12px; padding: 20px; margin: 24px 0;
-    }
-    .box p:last-child { margin-bottom: 0; }
-    .box-title {
-      font-family: var(--font-display); font-size: 14px; font-weight: 700;
-      color: var(--blue); text-transform: uppercase; letter-spacing: 0.08em;
-      margin-bottom: 8px;
-    }
-
-    /* ── Footer ──────────────────────────────────────────────────────── */
-    footer {
-      border-t: 1.5px solid var(--line); padding: 40px 24px;
-      text-align: center; font-size: 12px; color: var(--ink-muted);
-      background: var(--white); border-top: 1.5px solid var(--line);
-    }
-    footer p { font-size: 12px; color: var(--ink-muted); }
-  </style>
 </head>
 <body>
+<header><a href="/">textmob</a><a href="/">Open Textmob</a></header>
+<main>
+<h1>Privacy Policy</h1>
+<small>Last updated 24 December 2026</small>
+<p>This policy explains how the Textmob team handles personal data on our website, Android and iOS apps, and Louda messaging features. It covers visitors, individual accounts and people who manage organisations.</p>
+<aside><strong>Your choices</strong><p>You can edit your profile, manage notifications and privacy settings in Accounts Center, revoke device permissions, or <a href="/delete">request account deletion</a>. The deletion process has a 30-day recovery period.</p></aside>
+<h2>What we collect and why</h2>
+<ul>
+<li><strong>Account and profile.</strong> Your name, username, account ID, password, email and phone number let us register you, check your identity and help you regain access. You can add photos, a bio, interests, links, a location, public contact details and organisation information.</li>
+<li><strong>Social activity.</strong> We process friends, followers, people you follow or block, group membership, posts, Snaps, stories, polls, reactions, comments, reports, views, searches and feed preferences. We use them to display content, recommend accounts, rank your feed, calculate rewards and moderate abuse.</li>
+<li><strong>Louda.</strong> We process contact relationships, participants, messages, media, voice notes, timestamps, delivery and read status, and presence information to deliver chats, synchronise conversations and show activity. Notification previews may include sender names and message content.</li>
+<li><strong>Photos, video and audio.</strong> We process files you choose or capture, including filenames and upload metadata. Camera and microphone access lets you take photos, record clips and send voice notes. Media permissions support selecting, sharing and saving content. You can change access in device settings.</li>
+<li><strong>Device and usage.</strong> We receive IP addresses, operating system and version, screen size, language where available, time zone, visits, session length, scrolling and feature interactions. We use time zone to estimate country or region. Installation IDs and notification tokens route alerts to your devices. We use these signals for analytics, reliability and security.</li>
+<li><strong>Wallet and verification.</strong> We process MobCoin balances, gifts, transfers, verification requests, membership status, transaction records and payout details. Cash requests can include a bank name, account holder and account number. Airtime requests include a phone number and network. We use them to check eligibility, fulfil requests and investigate fraud.</li>
+<li><strong>Optional tools and support.</strong> We process prompts, content you submit to writing tools, bug reports and support correspondence to provide assistance. Avoid entering confidential information in prompts or reports.</li>
+</ul>
+<h2>Who can see your information?</h2>
+<p>Your profile and published content may be visible to other users or the public, depending on the feature and your settings. Group members and chat recipients can save or forward what you send. Blocking someone cannot retrieve copies they already have.</p>
+<p>We use infrastructure and delivery providers including Google Firebase, Render, Backblaze B2, Supabase, Cloudinary and Expo. They process relevant account data, files, network requests or notification payloads to provide hosting, storage, messaging and delivery. Payment and airtime providers receive details needed for transactions. Email providers deliver account notices. If you open WhatsApp for verification, the details you send there are also subject to WhatsApp’s policies.</p>
+<p>We may share relevant information with service providers for features you request, including AI assistance, or where necessary to comply with law, respond to lawful requests or protect people from harm. We do not sell personal information. Providers may process data outside Nigeria. You may ask us about particular providers and international transfer safeguards.</p>
+<h2>Legal grounds and controls</h2>
+<p>We process information to provide services you request, meet legal obligations and pursue legitimate interests such as protecting accounts, preventing abuse and improving reliability, subject to your rights. Where consent is required, you can withdraw it for future processing. Turning off notifications or media permissions may limit the corresponding features.</p>
+<h2>Security and local storage</h2>
+<p>Textmob uses HTTPS to protect traffic to its production API in transit. Our services process readable content to deliver messages and posts. Do not assume that Louda chats are end-to-end encrypted. The dedicated recovery archive for a deletion request uses AES-256-GCM encryption. That protection applies to this archive only.</p>
+<p>Our current sign-in system can process and store passwords in readable form. Use a unique password. Browser storage may contain saved sign-in credentials, usernames, preferences and cached content. Mobile devices also use local storage and platform credential storage where available. Remove saved accounts from shared devices. Clearing local data does not close your account.</p>
+<h2>Retention and deletion</h2>
+<p>We keep active account information while providing the service. Content may remain until removed or the relevant feature expires. Financial, safety and dispute records may be needed for legal obligations or resolving claims. We have no single expiry period for every record.</p>
+<p>Visit <a href="/delete">textmob.web.app/delete</a> and confirm with your username and password. After acceptance, the account is disabled. The account and an encrypted recovery copy are retained for 30 days. Contact support before the deadline to request cancellation. Once the period ends, the service schedules permanent removal of the account, its profile and wallet, verification and redemption requests, posts, Snaps, Sparks, feed feedback, authored discussion rooms and messages, and the dedicated recovery copy. Processing may be delayed during outages.</p>
+<p>Some information can remain longer, including other people’s copies, replies and reactions on shared posts, Louda conversations, group records, hosted files, analytics, and separate database snapshots or historical storage versions. These do not have a guaranteed 30-day expiry. Contact us about any remaining personal data we control, including Louda data.</p>
+<h2>Your rights</h2>
+<p>Depending on applicable law, including the Nigeria Data Protection Act 2023, you may request access, correction, deletion, restriction or portability, object to processing, withdraw consent or ask for review of a decision affecting you. We may need to verify your identity. You may also complain to the <a href="https://ndpc.gov.ng/">Nigeria Data Protection Commission</a> or your local data protection authority.</p>
+<h2>Young people and policy changes</h2>
+<p>You must be at least 13 and meet any higher local age requirement. Where required, a parent or guardian must consent. Contact us if you believe an underage child has an account. We publish changes here with the revision date and provide additional notice where required.</p>
 
-  <header>
-    <div class="header-wrap">
-      <a href="/" class="logo">textmob</a>
-      <a href="/" class="btn-back">Go to App</a>
-    </div>
-  </header>
-
-  <main>
-    <h1>Privacy Policy</h1>
-    <div class="last-updated">Last Updated: June 13, 2026</div>
-
-    <section>
-      <p>At Textmob, we take your privacy seriously. This Privacy Policy details the types of personal information we collect, how we use it, how we safeguard it, and the absolute control you have over your profile data.</p>
-      
-      <h2>1. Information We Collect</h2>
-      <p>We collect information to run and customize our services, process creator earnings, and improve community experience.</p>
-      <ul>
-        <li><strong>Profile Data</strong>: Username, display name (fullname), email address, phone number, profile photo, biography, and account type choice.</li>
-        <li><strong>Content Creation</strong>: Media uploads (photos, videos, Snaps, live stream parameters), posts, replies, reactions, polls, and instant messaging chats (DMs and group chats).</li>
-        <li><strong>Financial & Payout Data</strong>: Transaction logs relating to MobCoins monetization, verification invoice details, and mobile operator contacts (MTN, Airtel, Glo, 9mobile) or banking credentials required to process cash payouts.</li>
-      </ul>
-
-      <h2>2. How We Use Your Data</h2>
-      <p>Your data is processed to deliver a reliable social experience, specifically:</p>
-      <ul>
-        <li>Configuring and verifying your profile credentials.</li>
-        <li>Aggregating and serving feed content, Snaps, live feeds, and trending topics.</li>
-        <li>Tracking in-app activity to credit and calculate MobCoins rewards.</li>
-        <li>Processing verified blue tick monthly subscriptions.</li>
-        <li>Resolving payout transactions through mobile operators and payment partners.</li>
-      </ul>
-
-      <h2>3. Data Sharing & Security</h2>
-      <p>Textmob does not sell or trade your private information. We only share details with trusted third parties to process payment transactions (such as verifying a subscription or delivering an airtime payout). All communications with our servers are encrypted via HTTPS (SSL/TLS).</p>
-
-      <h2>4. Your Right to Delete (Wiping Your Data)</h2>
-      <div class="box">
-        <div class="box-title">Full Wiping Control Guarantee</div>
-        <p>Textmob believes in absolute data sovereignty. If you choose to leave the platform, we do not lock or cache your content indefinitely. <strong>Inside the Accounts Center, you can trigger our deactivation tools to instantly and permanently wipe all your profile details, publications, followers, coins, and transaction history from our active databases.</strong></p>
-      </div>
-
-      <h2>5. Cookies & Local Storage</h2>
-      <p>We use local storage keys (such as <code>currentUser</code> and saved session arrays) in your browser to keep you logged in and preserve active feed status. Cookies are used to optimize media deliveries and analytics.</p>
-
-      <h2>6. Children's Privacy</h2>
-      <p>Textmob is not designed to target or intentionally collect personal information from children under 13. If we discover that a user under 13 has registered without verified parental permission, we will terminate the account and purge their associated files immediately.</p>
-
-      <h2>7. Contact Us</h2>
-      <p>If you have any questions about this Privacy Policy, your monetization logs, or to request manual account updates, contact us at:</p>
-      <ul>
-        <li>Support: <a href="mailto:sharpbrainspublishers@gmail.com" style="color: var(--blue);">sharpbrainspublishers@gmail.com</a></li>
-        <li>Developer Team: <a href="mailto:gidadoismail24@gmail.com" style="color: var(--blue);">gidadoismail24@gmail.com</a></li>
-      </ul>
-    </section>
-  </main>
-
-  <footer>
-    <p>&copy; 2026 Textmob. All rights reserved. Built for Africa, by Africa.</p>
-  </footer>
-
+<h2>Need help?</h2>
+<p>Email <a href="mailto:sharpbrainspublishers@gmail.com">sharpbrainspublishers@gmail.com</a> or <a href="mailto:gidadoismail24@gmail.com">gidadoismail24@gmail.com</a>. Include your username and the issue. Never send passwords, one-time codes or bank PINs.</p>
+</main>
+<footer><a href="/privacy.html">Privacy Policy</a><a href="/terms.html">Terms of Service</a><a href="/delete">Delete account</a></footer>
 </body>
 </html>

@@ -51,7 +51,8 @@ export default function AccountsCenterScreen({ navigation, route }: any) {
   }, [username]);
 
   const handleNav = (key: string) => {
-    if (key === 'reportbug') setActiveSub('report');
+    if (key === 'deleteWeb') Linking.openURL('https://textmob.web.app/delete').catch(() => Alert.alert('Open textmob.web.app/delete in your browser'));
+    else if (key === 'reportbug') setActiveSub('report');
     else if (key === 'monetize' || key === 'wallet') navigation.navigate('Wallet');
     else if (key === 'leaderboard') navigation.navigate('HallOfFame');
     else if (key === 'composer') navigation.navigate('CreatePost');
@@ -142,6 +143,7 @@ export default function AccountsCenterScreen({ navigation, route }: any) {
         { key: 'profile', label: 'Edit Profile', icon: 'person-outline' as const },
         { key: 'prefs', label: 'Preferences', icon: 'settings-outline' as const },
         { key: 'report', label: 'Report a bug', icon: 'bug-outline' as const },
+        { key: 'deleteWeb', label: 'Delete account on web', icon: 'open-outline' as const },
         { key: 'logout', label: 'Log Out', icon: 'log-out-outline' as const },
       ],
     },

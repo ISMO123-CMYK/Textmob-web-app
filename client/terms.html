@@ -1,225 +1,49 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Terms of Service: Textmob</title>
-  <meta name="description" content="Textmob Terms of Service and user agreement. Learn about account types, MobCoins monetization rules, vertical video Snaps guidelines, and verified badges.">
-  <link rel="canonical" href="https://textmob.web.app/terms.html">
-  <link rel="icon" href="https://res.cloudinary.com/dtln8gnxh/image/upload/v1789326672/profile-pictures/hjpbzboieesk1jfb6jrh.png">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Terms of Service · Textmob</title>
+  <link rel="stylesheet" href="/legal.css">
   
-  <!-- JSON-LD Structured Data -->
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "Organization",
-        "@id": "https://textmob.web.app/#organization",
-        "name": "Textmob",
-        "url": "https://textmob.web.app",
-        "logo": "https://res.cloudinary.com/dtln8gnxh/image/upload/v1789326672/profile-pictures/hjpbzboieesk1jfb6jrh.png"
-      },
-      {
-        "@type": "WebPage",
-        "@id": "https://textmob.web.app/terms.html#webpage",
-        "url": "https://textmob.web.app/terms.html",
-        "name": "Terms of Service: Textmob",
-        "isPartOf": { "@id": "https://textmob.web.app/#website" },
-        "description": "Textmob Terms of Service and user agreement. Learn about account rules, MobCoins, verified badges, and vertical video Snaps policies.",
-        "breadcrumb": { "@id": "https://textmob.web.app/#breadcrumb" },
-        "inLanguage": "en"
-      },
-      {
-        "@type": "BreadcrumbList",
-        "@id": "https://textmob.web.app/#breadcrumb",
-        "itemListElement": [
-          {
-            "@type": "ListItem",
-            "position": 1,
-            "name": "Home",
-            "item": "https://textmob.web.app/"
-          },
-          {
-            "@type": "ListItem",
-            "position": 2,
-            "name": "Terms of Service",
-            "item": "https://textmob.web.app/terms.html"
-          }
-        ]
-      }
-    ]
-  }
-  </script>
-  
-  <!-- Fonts: Space Grotesk + Inter -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-
-  <style>
-    :root {
-      --blue: #2B3EE8;
-      --blue-hover: #2130CB;
-      --ink: #0f172a;
-      --ink-secondary: #475569;
-      --ink-muted: #94a3b8;
-      --milk: #f8fafc;
-      --white: #ffffff;
-      --line: #e2e8f0;
-      --font-display: 'Space Grotesk', sans-serif;
-      --font-body: 'Outfit', -apple-system, sans-serif;
-      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-    }
-
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
-    body {
-      font-family: var(--font-body);
-      color: var(--ink);
-      background: var(--milk);
-      line-height: 1.7;
-      -webkit-font-smoothing: antialiased;
-    }
-    a { text-decoration: none; color: inherit; }
-    
-    /* ── Header ──────────────────────────────────────────────────────── */
-    header {
-      position: fixed; top: 0; left: 0; right: 0; z-index: 50;
-      background: #fff;
-      border-bottom: 1.5px solid var(--line);
-      height: 72px; display: flex; align-items: center;
-    }
-    .header-wrap {
-      width: 100%; max-width: 800px; margin: 0 auto; padding: 0 24px;
-      display: flex; justify-content: space-between; align-items: center;
-    }
-    .logo {
-      font-family: var(--font-display); font-size: 22px; font-weight: 700;
-      color: var(--blue); letter-spacing: -0.03em;
-    }
-    .btn-back {
-      font-family: var(--font-display); font-size: 13px; font-weight: 600;
-      padding: 8px 16px; border: 1.5px solid var(--line); border-radius: 8px;
-      transition: all 0.25s var(--ease-out);
-    }
-    .btn-back:hover { border-color: var(--blue); color: var(--blue); }
-
-    /* ── Layout ──────────────────────────────────────────────────────── */
-    main { max-width: 800px; margin: 120px auto 80px; padding: 0 24px; }
-    
-    /* ── Typography ──────────────────────────────────────────────────── */
-    h1 {
-      font-family: var(--font-display); font-size: clamp(32px, 5vw, 56px);
-      font-weight: 700; line-height: 1.1; letter-spacing: -0.03em;
-      margin-bottom: 8px;
-    }
-    .last-updated {
-      font-size: 13px; color: var(--ink-muted); margin-bottom: 48px;
-      font-family: var(--font-display); font-weight: 500;
-    }
-    h2 {
-      font-family: var(--font-display); font-size: 20px; font-weight: 700;
-      letter-spacing: -0.02em; margin: 40px 0 16px; padding-bottom: 8px;
-      border-bottom: 1.5px solid var(--line);
-    }
-    p { margin-bottom: 16px; color: var(--ink-secondary); font-size: 15px; }
-    ul, ol { margin-bottom: 20px; padding-left: 20px; color: var(--ink-secondary); font-size: 15px; }
-    li { margin-bottom: 8px; }
-
-    /* ── Highlight Box ───────────────────────────────────────────────── */
-    .box {
-      background: var(--white); border: 1.5px solid var(--line);
-      border-radius: 12px; padding: 20px; margin: 24px 0;
-    }
-    .box p:last-child { margin-bottom: 0; }
-    .box-title {
-      font-family: var(--font-display); font-size: 14px; font-weight: 700;
-      color: var(--blue); text-transform: uppercase; letter-spacing: 0.08em;
-      margin-bottom: 8px;
-    }
-
-    /* ── Footer ──────────────────────────────────────────────────────── */
-    footer {
-      border-t: 1.5px solid var(--line); padding: 40px 24px;
-      text-align: center; font-size: 12px; color: var(--ink-muted);
-      background: var(--white); border-top: 1.5px solid var(--line);
-    }
-    footer p { font-size: 12px; color: var(--ink-muted); }
-  </style>
 </head>
 <body>
+<header><a href="/">textmob</a><a href="/">Open Textmob</a></header>
+<main>
+<h1>Terms of Service</h1>
+<small>Last updated 24 December 2026</small>
+<p>These terms apply when you use Textmob’s website, apps and connected features, including Louda, Snaps, discussions and MobCoins. Read the <a href="/privacy.html">Privacy Policy</a> to understand how we handle your information.</p>
+<h2>1. Who can use Textmob</h2>
+<p>You must be at least 13, meet any higher minimum age in your country and have parental or guardian permission where required. Use accurate registration details. If you manage an organisation account, you must have authority to represent it.</p>
+<p>Keep your credentials private, choose a unique password and contact us promptly if someone else gains access. Do not impersonate anyone, sell access to your account or use another person’s account without permission.</p>
+<h2>2. Your posts, chats and creative work</h2>
+<p>You retain ownership of your original content. Only share material you own or have permission to use, including music, images and other people’s personal information. Respect the intended audience of private chats and groups.</p>
+<p>When you publish content, you grant Textmob a worldwide, non-exclusive, royalty-free licence to store, reproduce, format, display, translate and distribute it to operate the service and promote public content. We can allow service providers to do this work for us. Private messages are processed for delivery, safety and support. This licence ends when content is removed, subject to existing shares, backup retention and legal obligations.</p>
+<h2>3. Keeping the community safe</h2>
+<ul>
+<li>Do not harass, threaten, bully or target people with hate, incite violence, publish private information without permission or share intimate images without consent.</li>
+<li>Child sexual abuse and exploitation are prohibited. Never create, request, distribute or link to child sexual abuse material, groom a minor, solicit sexual contact with children or engage in sexual extortion.</li>
+<li>Do not scam people, send spam, distribute malware, manipulate engagement, evade restrictions or interfere with accounts, payments, systems or APIs.</li>
+<li>Do not violate copyright, privacy or other legal rights. Tell support which content is involved and why you believe it infringes your rights.</li>
+</ul>
+<aside><strong>Report a safety concern</strong><p>Use the report option on a post or profile, block the account, or email <a href="mailto:sharpbrainspublishers@gmail.com">sharpbrainspublishers@gmail.com</a>. For child safety concerns, include usernames, links and dates. Do not download or forward abusive images. Contact local emergency services if someone is in immediate danger.</p></aside>
+<p>We may review reports, remove content, restrict features, suspend accounts or refer concerns to authorities where appropriate. To appeal, send your username, the decision and relevant context to support. An account can also be disabled at its owner’s request.</p>
+<h2>4. MobCoins and payouts</h2>
+<p>MobCoins are in-app rewards used for eligible interactions, gifts and transfers. A displayed balance alone does not guarantee a payout. Check the recipient, amount, conversion rate and applicable limits before confirming a transaction.</p>
+<p>Redemption currently requires an Organisation account, active verified Textmob Plus membership, sufficient balance and a minimum request of 2,000 MobCoins. Pending requests and a seven-day request limit apply. Bank or airtime delivery depends on valid payout details and provider availability. Contact support about incorrect or unauthorised transactions.</p>
+<p>Fake engagement, bots, duplicate account farms, collusion and fraudulent transfers are prohibited. We may investigate suspicious activity, withhold or reverse invalid rewards and suspend accounts. You remain responsible for any taxes that apply to your earnings.</p>
+<h2>5. Textmob Plus and verification</h2>
+<p>The web verification offer currently lists ₦1,000 for 30 days. Check the price, eligibility and activation instructions shown before paying. Manual verification may involve contacting our team on WhatsApp. Membership does not guarantee reach, earnings or endorsement. We may revoke verification for fraud or violations. For billing disputes or refunds, contact the payment provider or our support team. Mandatory consumer rights still apply.</p>
+<h2>6. Closing your account</h2>
+<p>Resolve outstanding payouts before requesting deletion. Visit <a href="/delete">Delete account</a> and enter your username and password. Acceptance disables access immediately. You have 30 days to contact support about recovery before permanent deletion is scheduled. Your wallet balance and account records are included. The <a href="/privacy.html">Privacy Policy</a> explains which records and copies may remain longer.</p>
+<h2>7. Service limits and disputes</h2>
+<p>Features can change or become unavailable. Check information from users and automated tools before relying on it. To the extent permitted by law, we do not guarantee uninterrupted access or accept liability for indirect losses from use of the service. Nothing here excludes liability or rights that cannot legally be excluded.</p>
+<p>Contact us first if you need help resolving a dispute. These terms are subject to Nigerian law and any mandatory protections that apply where you live. You can exercise your rights before a competent court or regulator. We publish revisions here and provide notice or seek consent when required by law.</p>
 
-  <header>
-    <div class="header-wrap">
-      <a href="/" class="logo">textmob</a>
-      <a href="/" class="btn-back">Go to App</a>
-    </div>
-  </header>
-
-  <main>
-    <h1>Terms of Service</h1>
-    <div class="last-updated">Last Updated: June 13, 2026</div>
-
-    <section>
-      <p>Welcome to Textmob. Please read these Terms of Service ("Terms") carefully. By accessing or using Textmob (whether via website, mobile application, or API), you agree to be bound by these Terms and our Privacy Policy.</p>
-      
-      <h2>1. The Platform</h2>
-      <p>Textmob is a social network built around African conversations, designed primarily for African communities across the continent and the diaspora. The platform enables users to share thoughts, videos, live streams, watch Snaps, manage personal or organizational profiles, and participate in the MobCoins economy.</p>
-
-      <h2>2. Account Registration & Safety</h2>
-      <ul>
-        <li>You must be at least 13 years of age to create an account on Textmob.</li>
-        <li>You are responsible for keeping your credentials secure. Any activity that happens under your account is your responsibility.</li>
-        <li>You must provide accurate information when registering and verify your account parameters when requested.</li>
-      </ul>
-
-      <h2>3. Account Types</h2>
-      <p>We provide two distinct account types to match user needs:</p>
-      <ul>
-        <li><strong>Individual Accounts</strong>: Intended for personal use, branding, social connection, content creation, and general participation in the monetization loop.</li>
-        <li><strong>Organisation Accounts</strong>: For businesses, institutions, non-profits, and verified brands. These come equipped with custom professional analytics and identity management metrics.</li>
-      </ul>
-
-      <h2>4. The MobCoins Economy</h2>
-      <p>Textmob operates an in-app reward structure called MobCoins to incentivize active content contribution and direct creator support.</p>
-      <div class="box">
-        <div class="box-title">Important Monetization Safeguards</div>
-        <p>MobCoins are reward tokens issued to users based on creative engagement, live streaming activity, and follower gifts. <strong>MobCoins can be redeemed for airtime or local bank payouts once the platform minimum balance threshold is met.</strong></p>
-        <p>Textmob strictly prohibits gaming, scripting, duplicate account farms, or automation to generate artificial MobCoins. Any user found utilizing system vulnerabilities or bots to harvest coins will face permanent deactivation and forfeit all outstanding earnings.</p>
-      </div>
-
-      <h2>5. Get Verified (Blue Tick Subscriptions)</h2>
-      <p>Textmob offers a monthly subscription plan for account verification badges:</p>
-      <ul>
-        <li><strong>Cost</strong>: ₦1000 per month (or currency equivalent).</li>
-        <li><strong>Requirements</strong>: In addition to the fee, accounts must have successfully published a minimum of 50 high-quality posts and have completed profile setup. Organisation accounts must also provide corporate identity references.</li>
-        <li><strong>Revocation</strong>: Violation of community guidelines will result in immediate loss of verification status without a refund.</li>
-      </ul>
-
-      <h2>6. Acceptable Use Policy</h2>
-      <p>You agree not to publish content or perform actions that:</p>
-      <ul>
-        <li>Are abusive, harassing, defamatory, or hateful toward any individual or group.</li>
-        <li>Promote fraud, security breaches, or distribute malware.</li>
-        <li>Infringe on third-party intellectual property or privacy rights.</li>
-        <li>Attempt to overload, bypass, or compromise the system APIs.</li>
-      </ul>
-
-      <h2>7. Content Ownership & License</h2>
-      <p>You retain full ownership of the text, images, and video content you publish to Textmob. However, by publishing content, you grant Textmob a worldwide, royalty-free, non-exclusive, sublicensable license to host, distribute, display, modify, and translate your content for the sole purpose of operating and promoting the platform.</p>
-
-      <h2>8. Limitation of Liability</h2>
-      <p>Textmob is provided "as is" without warranties of any kind. We do not guarantee uninterrupted access, secure payment transfers under poor network conditions, or the accuracy of user-generated listings. In no event shall Textmob or its founders, Ismail Gidado and Ibrahim Gidado, be liable for any lost profits, lost data, or subsequent damages.</p>
-
-      <h2>9. Modifications</h2>
-      <p>We reserve the right to modify these Terms at any time. Changes take effect immediately upon publication. Your continued use of the platform constitutes agreement to the updated Terms.</p>
-    </section>
-  </main>
-
-  <footer>
-    <p>&copy; 2026 Textmob. All rights reserved. Built for Africa, by Africa.</p>
-  </footer>
-
+<h2>Need help?</h2>
+<p>Email <a href="mailto:sharpbrainspublishers@gmail.com">sharpbrainspublishers@gmail.com</a> or <a href="mailto:gidadoismail24@gmail.com">gidadoismail24@gmail.com</a>. Include your username and the issue. Never send passwords, one-time codes or bank PINs.</p>
+</main>
+<footer><a href="/privacy.html">Privacy Policy</a><a href="/terms.html">Terms of Service</a><a href="/delete">Delete account</a></footer>
 </body>
 </html>

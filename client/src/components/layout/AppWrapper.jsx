@@ -77,7 +77,7 @@ function DisabledScreen() {
           <div style={STYLES.icon}>&#128274;</div>
           <div style={STYLES.headerTitle}>Account Disabled</div>
           <div style={STYLES.headerSub}>
-            Your account has been disabled for violating our Terms of Service.
+            Access to this account is restricted.
           </div>
         </div>
 
@@ -85,12 +85,7 @@ function DisabledScreen() {
           <div style={STYLES.section}>
             <div style={STYLES.sectionTitle}>Why this happened</div>
             <p style={STYLES.paragraph}>
-              After a recent review, we determined that your account activity did not comply with our{' '}
-              <a href="https://textmob.web.app/terms.html" target="_blank" rel="noreferrer" style={STYLES.link}>
-                Terms and Conditions
-              </a>.
-              As a result, your access has been restricted.
-            </p>
+              This can happen after a deletion request or a moderation decision.</p>
             <p style={STYLES.paragraph}>
               You are no longer able to post, like, comment, or interact with content on Textmob.
             </p>

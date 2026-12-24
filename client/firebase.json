@@ -21,6 +21,7 @@
       }
     ],
     "rewrites": [
+      { "source": "/delete", "destination": "/delete.html" },
       {
         "source": "**",
         "destination": "/index.html"

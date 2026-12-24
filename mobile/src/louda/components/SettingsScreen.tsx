@@ -665,7 +665,7 @@ export function SettingsScreen({
                 <Section title="Identity">
                   <View style={{ gap: 8 }}>
                     {[
-                      { label: 'Privacy First', desc: 'End-to-end privacy controls' },
+                      { label: 'Privacy First', desc: 'Manage your messaging preferences' },
                       { label: 'No Language Left Behind', desc: 'Yoruba, Igbo, Hausa & more' },
                       { label: 'Low Data Friendly', desc: 'Built for African networks' },
                       { label: 'Accessible', desc: 'Read aloud, font scaling, voice notes' },

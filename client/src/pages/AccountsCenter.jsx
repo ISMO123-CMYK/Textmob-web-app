@@ -79,7 +79,7 @@ const NAV = [
       { key: 'profile', label: 'Edit Profile', icon: K.Profile },
       { key: 'prefs', label: 'Preferences', icon: K.Prefs },
       { key: 'reportbug', label: 'Report a bug', icon: K.Danger },
-      { key: 'danger', label: 'Log Out', icon: K.Logout },
+      { key: 'danger', label: 'Account & logout', icon: K.Logout },
     ]
   },
 ];
@@ -3007,6 +3007,7 @@ function DangerTab() {
         </div>
         <button onClick={handleLogout} className="h-9 px-4 rounded-lg bg-gray-100 text-sm font-medium text-gray-700 hover:bg-gray-200 transition-colors">Log out</button>
       </div>
+      <a href="/delete" data-no-lexum="true" className="block rounded-lg border border-red-200 bg-white p-4 font-semibold text-red-700">Delete account</a>
     </div>
   );
 }

@@ -191,6 +191,8 @@ async function verifyPhoneWithAPI(phone) {
 // ffmpeg-static exports the path string directly in recent versions
 ffmpeg.setFfmpegPath(ffmpegPath);
 const app = express();
+// A credential can authorize account deletion. Never serialize it in an API response.
+app.set('json replacer', (key, value) => key === 'password' ? undefined : value);
 // gzip every JSON response — this is the single largest bytes-on-the-wire win
 // (compression was never installed before, so every API payload went out raw).
 app.use(compression());
@@ -1327,6 +1329,32 @@ const devpay = new DevPay({
 app.use(express.json());
 // Must run before every route below it (Express resolves the stack in order).
 app.use(guardDisabled);
+require('./server/accountDeletion')({
+  app, db: supabase, textDb,
+  invalidate(username) {
+    invalidateDisabledCache(username);
+    authorMobcoinsCache.delete(username);
+    tatuLocationMap.delete(username);
+    tatuDeviceMap.delete(username);
+    delete tatuCurrentSession[username];
+    for (const [id, session] of tatuSessions) if (session.username === username) tatuSessions.delete(id);
+    for (let i = tatuEvents.length - 1; i >= 0; i--) {
+      if (tatuEvents[i].username === username) tatuEvents.splice(i, 1);
+    }
+  },
+  notify(email, date) {
+    sendNotificationEmail(email, 'Textmob account deletion scheduled',
+      '<p>Your account has been disabled. Deletion is scheduled for ' + date +
+      '. If you did not request this, contact sharpbrainspublishers@gmail.com immediately. Never send your password.</p>');
+  },
+  async cleanup(profile, records) {
+    const media = new Set([profile.profile_pic_public_id]);
+    for (const post of records.Posts || []) {
+      if (Array.isArray(post.media_public_ids)) for (const id of post.media_public_ids) media.add(id);
+    }
+    for (const id of media) if (typeof id === 'string' && id) await destroyMedia(id);
+  },
+});
 
 // ---------------------------------------------------------------------------
 // POST /api/louda/status-notify
@@ -1583,6 +1611,10 @@ app.post("/login", async (req, res) => {
       return res.status(400).json({ error: "Invalid identifier or password" });
     }
 
+    if (user.deletion_request && String(user.disabled) === 'true') {
+      return res.status(403).json({ error: 'Account scheduled for deletion. Contact Textmob support for help.' });
+    }
+
     console.log(`[LOGIN SUCCESS] User: "${user.username}"`);
 
     Promise.resolve(
@@ -1600,7 +1632,8 @@ app.post("/login", async (req, res) => {
       )
     ).catch(e => console.error("Email notification failed:", e));
 
-    res.json({ message: "Login successful", user });
+    const { password: ignoredPassword, ...profile } = user;
+    res.json({ message: "Login successful", user: profile });
   } catch (error) {
     console.error("[LOGIN CRITICAL ERROR]:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -15335,7 +15368,7 @@ app.post("/api/admin/user/toggle-status", async (req, res) => {
     if (fetchErr) throw fetchErr;
 
     const disabledStr = String(!!disabled);
-    const { error } = await supabase.from('users').update({ disabled: disabledStr }).eq('id', userId);
+    const { error } = await supabase.from('users').update(disabled || !textDb ? { disabled: disabledStr } : { disabled: disabledStr, deletion_request: null, deletion_due: null }).eq('id', userId);
     if (error) throw error;
     invalidateDisabledCache(user && user.username);
 
@@ -15481,23 +15514,6 @@ app.get("/api/admin/user/details", async (req, res) => {
 
     res.json({ user, posts: posts || [] });
   } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ── ADMIN: Check user password (plain text) ────────────────────────────────
-app.get("/api/admin/user/password", async (req, res) => {
-  try {
-    const { userId, username } = req.query;
-    if (!userId && !username) return res.status(400).json({ error: "userId or username required" });
-    let q = supabase.from("users").select("id, username, fullname, email, password");
-    if (userId) q = q.eq("id", userId);
-    else q = q.eq("username", username);
-    const { data: user, error } = await q.single();
-    if (error || !user) return res.status(404).json({ error: "User not found" });
-    res.json({ id: user.id, username: user.username, fullname: user.fullname, email: user.email, password: user.password || "" });
-  } catch (err) {
-    console.error("[ADMIN PASSWORD ERROR]", err);
     res.status(500).json({ error: err.message });
   }
 });

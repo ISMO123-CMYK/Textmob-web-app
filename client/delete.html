@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Delete your Textmob account · Textmob</title>
+  <link rel="stylesheet" href="/legal.css">
+  <script type="module" src="/src/delete-account.js"></script>
+</head>
+<body>
+<header><a href="/">textmob</a><a href="/">Open Textmob</a></header>
+<main>
+<h1>Delete your Textmob account</h1>
+
+<p>You can request deletion here without installing the app.</p>
+<aside><strong>How to request deletion</strong><ol>
+<li>Enter your exact Textmob username and current password. We check them before making any changes.</li>
+<li>Review what happens to your data, tick the confirmation box and select “Disable and schedule deletion”.</li>
+<li>Keep the deletion date shown on this page. To request cancellation, contact support before that date.</li>
+</ol></aside>
+<h2>What happens to your data?</h2>
+<p>We disable your account immediately after accepting your request. Your profile and posts may still be visible during the 30-day recovery period. We keep an encrypted recovery copy on Backblaze B2 for those 30 days.</p>
+<p>After 30 days, automated processing permanently removes your active Textmob account, profile, wallet balance, payout and verification requests, posts, Snaps, Sparks, discussion rooms and messages you authored, feed feedback and the recovery copy. A service interruption can delay processing.</p>
+<p>Separate Louda messages, replies on other people’s posts, group records, some hosted media, system snapshots and copies saved by others may remain beyond 30 days. There is no fixed expiry for those copies. Contact support to request removal of remaining data we control.</p>
+<form id="request" method="post" hidden>
+<label>Textmob username<input name="account" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="128"></label>
+<label>Current password<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
+<label><input type="checkbox" required> I understand that access stops immediately and deletion is permanent after the recovery period.</label>
+<button type="submit">Disable and schedule deletion</button>
+<p id="error" role="alert"></p>
+</form>
+<noscript>Enable JavaScript to use this form or email support to request deletion.</noscript>
+<aside id="result" hidden tabindex="-1" role="status"></aside>
+<p>Can’t sign in? Use “Forgot password?” on the <a href="/auth">sign-in page</a> or email support to request deletion. We will need to verify account ownership.</p>
+
+<h2>Need help?</h2>
+<p>Email <a href="mailto:sharpbrainspublishers@gmail.com">sharpbrainspublishers@gmail.com</a> or <a href="mailto:gidadoismail24@gmail.com">gidadoismail24@gmail.com</a>. Include your username and the issue. Never send passwords, one-time codes or bank PINs.</p>
+</main>
+<footer><a href="/privacy.html">Privacy Policy</a><a href="/terms.html">Terms of Service</a><a href="/delete">Delete account</a></footer>
+</body>
+</html>

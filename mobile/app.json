@@ -26,7 +26,8 @@
         "backgroundColor": "#09090b"
       },
       "package": "com.bossprogrammer20.mobile",
-      "versionCode": 7,
+      "versionCode": 8,
+      "blockedPermissions": ["android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"],
       "softwareKeyboardLayoutMode": "resize",
       "googleServicesFile": "./google-services.json"
     },
@@ -45,7 +46,7 @@
           "iosActivationRules": "SUBQUERY(extensionItems, $item, $item.attachments.@count > 0 AND SUBQUERY($item.attachments, $attachment, ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO 'public.image' OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO 'public.movie' OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO 'public.audio' OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO 'public.plain-text' OR (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO 'public.url' AND NOT (ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO 'public.file-url'))).@count == $item.attachments.@count).@count > 0"
         }
       ],
-      "expo-audio",
+      ["expo-audio", { "enableBackgroundPlayback": false }],
       "expo-document-picker",
       "expo-image-picker",
       "expo-media-library",

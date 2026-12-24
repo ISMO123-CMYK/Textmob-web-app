@@ -6346,7 +6346,7 @@ const SettingsScreen = ({ user, onSave, onClose, blockedUsers, onToggleBlock, co
   <Section title="Identity">
   <div className="space-y-2">
   {[
-  { label: 'Privacy First', desc: 'End-to-end privacy controls' },
+  { label: 'Privacy First', desc: 'Manage your messaging preferences' },
   { label: 'No Language Left Behind', desc: 'Yorùbá, Igbo, Hausa & more' },
   { label: 'Low Data Friendly', desc: 'Built for African networks' },
   { label: 'Accessible', desc: 'Read aloud, font scaling, voice notes' },
@@ -9224,7 +9224,7 @@ const MobileHome = () => {
   </div>
                 <h2 className="text-3xl font-black text-[#5D4037]  uppercase tracking-tighter mb-2">Messaging</h2>
   <div className="absolute bottom-10 flex items-center gap-2 text-[#E64A19] text-xs uppercase tracking-widest font-black">
-  END-TO-END ENCRYPTION
+  Choose a conversation to start chatting
   </div>
   </div>
   )}

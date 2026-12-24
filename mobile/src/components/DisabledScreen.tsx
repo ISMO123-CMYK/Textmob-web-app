@@ -37,15 +37,14 @@ export default function DisabledScreen() {
             <View style={s.icon}><Ionicons name="lock-closed" size={26} color="#fff" /></View>
             <Text style={s.headerTitle}>Account Disabled</Text>
             <Text style={s.headerSub}>
-              Your account has been disabled for violating our Terms of Service.
+              This account is disabled.
             </Text>
           </View>
 
           <View style={s.body}>
             <Text style={[s.sectionTitle, { color: colors.textSecondary }]}>Why this happened</Text>
             <Text style={[s.paragraph, { color: isDark ? '#cbd5e1' : '#404040' }]}>
-              After a recent review, we determined that your account activity did not comply with our
-              Terms and Conditions. As a result, your access has been restricted.
+              This can happen after a deletion request or a moderation decision.
             </Text>
             <Text style={[s.paragraph, { color: isDark ? '#cbd5e1' : '#404040' }]}>
               You are no longer able to post, like, comment, or interact with content on Textmob.
