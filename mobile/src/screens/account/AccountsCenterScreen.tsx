@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { LIVE_STREAMING_ENABLED } from '../../config/live';
 import { useAuth } from '../../context/AuthContext';
+import { KEYS } from '../../utils/storage';
 import {
   getAccountStatsAPI, getProfileAPI, updateProfileAPI,
   changePasswordAPI, updateProfileTypeAPI,
@@ -1616,7 +1617,14 @@ function PrefsTab({ user, setProfileData, username, colors, isDark, accent }: an
             onPress={() => {
               const next = !offlineMode;
               setOfflineMode(next);
-              try { AsyncStorage.setItem('tmob_offline_mode', next ? 'true' : 'false'); } catch (e) { /* ignore */ }
+              AsyncStorage.setItem('tmob_offline_mode', next ? 'true' : 'false').then(() => {
+                if (!next) return AsyncStorage.multiRemove(['foryou', 'following', 'trending'].map(tab =>
+                  'offline_' + KEYS.FEED_STATE + '_' + username + '_' + tab));
+              }).catch(async () => {
+                const saved = await AsyncStorage.getItem('tmob_offline_mode').catch(() => null);
+                setOfflineMode(saved === 'true');
+                Alert.alert('Couldn’t update offline storage', 'Please try again.');
+              });
             }}
             style={{ width: 44, height: 24, borderRadius: 12, backgroundColor: offlineMode ? '#2B3EE8' : '#d1d5db', padding: 2, justifyContent: 'center' }}
           >
@@ -1641,7 +1649,10 @@ function PrefsTab({ user, setProfileData, username, colors, isDark, accent }: an
             onPress={() => {
               const next = !dataSaver;
               setDataSaver(next);
-              try { AsyncStorage.setItem('tmob_data_saver', next ? 'true' : 'false'); } catch (e) { /* ignore */ }
+              AsyncStorage.setItem('tmob_data_saver', next ? 'true' : 'false').catch(() => {
+                setDataSaver(!next);
+                Alert.alert('Couldn’t save Data Saver settings', 'Please try again.');
+              });
             }}
             style={{ width: 44, height: 24, borderRadius: 12, backgroundColor: dataSaver ? '#2B3EE8' : '#d1d5db', padding: 2, justifyContent: 'center' }}
           >
@@ -1649,7 +1660,7 @@ function PrefsTab({ user, setProfileData, username, colors, isDark, accent }: an
           </Ripple>
         </View>
         <Text style={{ fontSize: 10, color: colors.textSecondary, marginTop: 8, lineHeight: 16 }}>
-          {dataSaver ? 'The feed uses smaller images when available.' : 'The feed uses standard image quality.'}
+          {dataSaver ? 'The feed uses smaller images when available. Snap previews won’t autoplay.' : 'The feed uses standard image quality.'}
         </Text>
       </View>
 

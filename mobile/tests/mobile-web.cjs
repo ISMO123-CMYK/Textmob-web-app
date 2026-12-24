@@ -91,7 +91,7 @@ async function smoke(engine) {
     if (request.method() !== 'OPTIONS') requests.push([url.pathname, request.postData()]);
     const data = url.pathname === '/get-post' && url.searchParams.get('id') === 'mine'
       ? { ...post, id: 'mine', username: 'luna' } : fixtures[url.pathname] || [];
-    return route.fulfill({ json: data, headers: {
+    return route.fulfill({ status: data?.simulateUnavailable ? 503 : 200, json: data, headers: {
       'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS',
     } });
   });
@@ -114,6 +114,20 @@ async function smoke(engine) {
   }
   try {
     await page.addInitScript(() => localStorage.setItem('textmob_feed_onboarded', '1'));
+    if (process.env.ACTIVITY_TEST) {
+      await page.addInitScript(() => localStorage.setItem('currentUser', 'luna'));
+      fixtures['/get-notifications'] = { simulateUnavailable: true };
+      await visit('/activity', 'Couldn’t load notifications');
+      assert.equal(await page.getByText("You're all caught up").count(), 0);
+      fixtures['/get-notifications'] = defaults['/get-notifications'];
+      await tap('Try again'); await see('Remi mentioned you');
+      await tap('Mentions'); await tap('Remi mentioned you'); await see('What song');
+      assert(requests.some(([path]) => path === '/mark-notification-read'));
+      assert(errors.length > 0);
+      for (const error of errors) assert.match(error, /^Failed to load resource: .*503/);
+      console.log(engine, 'PASS activity error, retry and deep link');
+      return;
+    }
     if (process.env.VOICE_TEST) {
       await page.addInitScript(() => {
         localStorage.setItem('currentUser', 'luna');
@@ -198,19 +212,27 @@ async function smoke(engine) {
       await button('Attachments');
 
       const snap = { ...post, id: 's2', type: 'post', post_type: 'snap', text: 'Weekend snap' };
-      fixtures['/general/search'] = [snap, { ...post, type: 'post' }];
+      fixtures['/general/search'] = { simulateUnavailable: true };
       await visit('/topsearch', 'Search');
       const search = page.getByPlaceholder('Search people, posts, topics…');
-      await search.fill('Weekend'); await search.press('Enter'); await see(snap.text);
+      await search.fill('Weekend'); await search.press('Enter'); await see('Search is unavailable right now');
+      fixtures['/general/search'] = [snap, { ...post, type: 'post' }];
+      await tap('Try again'); await see(snap.text);
       await page.getByRole('button', { name: 'Open snap' }).waitFor();
       await see('What song');
+      fixtures['/get-posts-by-ids'] = { simulateUnavailable: true };
+      await page.evaluate(() => {
+        localStorage.removeItem('accountListsMigrated');
+        localStorage.setItem('textmob_saved_posts', '["s2","p1"]');
+      });
+      await visit('/saved', 'Couldn’t load saved items');
       fixtures['/get-posts-by-ids'] = [{ ...snap, type: 'snap' }, post];
-      await page.evaluate(() => localStorage.setItem('textmob_saved_posts', '["s2","p1"]'));
-      await visit('/saved', snap.text);
+      await tap('Try again'); await see(snap.text);
+      assert.equal(await page.evaluate(() => localStorage.getItem('textmob_saved_posts')), null);
       await page.getByRole('button', { name: 'Open snap' }).waitFor();
       await see('What song');
       await page.getByRole('button', { name: 'Remove from saved' }).first().tap();
-      await page.waitForFunction(() => localStorage.getItem('textmob_saved_posts') === '["p1"]');
+      await page.waitForFunction(() => localStorage.getItem('textmob_saved_posts:luna') === '["p1"]');
       if (process.env.SNAP_VIDEO) {
         fixtures['/get-posts'] = [{ ...post, media: [base + '/sample.mp4'] }];
         await page.route('**/sample.mp4', route => route.fulfill({ path: process.env.SNAP_VIDEO, contentType: 'video/mp4' }));
@@ -229,7 +251,9 @@ async function smoke(engine) {
       await page.waitForFunction(() => window.__shared?.files?.[0] instanceof File);
       assert.equal(await page.evaluate(() => window.__shared.files[0].type), 'image/png');
       assert.equal(await page.evaluate(() => window.__shared.files[0].size), Buffer.from(photo.split(',')[1], 'base64').length);
-      assert.deepEqual(errors, []);
+      // Each deliberately failed request emits one browser resource error.
+      assert.equal(errors.length, 2);
+      for (const error of errors) assert.match(error, /^Failed to load resource: .*503/);
       console.log(engine, 'PASS group creation, mentions, group delivery, Search and Saved');
       return;
     }
@@ -272,6 +296,14 @@ async function smoke(engine) {
           hasMore: false,
         };
         await page.route('**/sample.mp4*', route => route.fulfill({ path: process.env.SNAP_VIDEO, contentType: 'video/mp4' }));
+        fixtures['/get-posts'] = [fixtures['/snaps-feed'].snaps[0]];
+        await page.evaluate(() => {
+          localStorage.setItem('tmob_data_saver', 'true');
+          localStorage.removeItem('__feedState_luna_foryou');
+        });
+        await visit('/', 'Feed item 0');
+        await page.getByRole('button', { name: 'Play snap' }).waitFor();
+        assert.equal(await page.locator('video').count(), 0);
         await visit('/snaps', 'Feed item 0');
         await scroll(page.locator('video').first(), 6, 0);
         await page.waitForFunction(() => {

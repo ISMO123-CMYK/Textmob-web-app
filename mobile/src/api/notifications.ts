@@ -1,4 +1,4 @@
-import { apiGet, apiPost } from './client';
+import { apiFetch, apiGet, apiPost } from './client';
 
 /**
  * Structured payload stored on each notification (`notif.data`, mirrored into
@@ -46,7 +46,7 @@ export interface AppNotification {
 }
 
 export async function getNotificationsAPI(username: string) {
-  return apiGet<AppNotification[]>(`/get-notifications?username=${encodeURIComponent(username)}`);
+  return apiFetch<AppNotification[]>(`/get-notifications?username=${encodeURIComponent(username)}`, { cache: 'no-store' });
 }
 
 export async function markNotificationReadAPI(username: string, notificationId: string) {

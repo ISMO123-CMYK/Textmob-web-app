@@ -38,7 +38,7 @@ export async function signupAPI(formData: FormData) {
 
 export async function verifyUserAPI(username: string) {
   // Cache-busted: the GET cache would otherwise serve a stale answer to the
-  // 10s session poll.
+  // session check after resuming the app.
   return apiGet<{ exists: boolean }>(
     `/api/verify-user?username=${encodeURIComponent(username)}&t=${Date.now()}`,
   );

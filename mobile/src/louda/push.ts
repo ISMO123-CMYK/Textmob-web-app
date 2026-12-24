@@ -2,14 +2,12 @@
 // tap/cold-start routing. Phase 2 of the push pipeline; server side lives in
 // server.js (/register-token, /api/louda/message-notify, /api/push-opened).
 import * as Notifications from 'expo-notifications';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { API_BASE_URL } from '../api/client';
 import { storage } from '../utils/storage';
 import { contentLink } from '../navigation/contentLinks';
 import { navigationRef } from '../navigation/navigationRef';
 import {
-  getTextmobUser,
-  getTextmobUserSync,
   openChatWith,
   openGroupChatWith,
 } from './session';
@@ -19,16 +17,38 @@ const PROJECT_ID = 'cd3ed21d-7bd6-4b73-b893-1fbc3a9b67de';
 let permissionGranted = false;
 let initialized = false;
 
-// Foreground: show banner + sound (replaces the in-chat socket beep).
+let account = '';
+let generation = 0;
+let optedIn = false;
+let preferenceReady = Promise.resolve();
+const OWNER = 'textmobPushOwner';
+const PENDING = 'textmobPushRemoval';
+
+// Both foreground alerts and deferred navigation must belong to this session.
+function accepts(data: any) {
+  return !!account && optedIn && data?.recipientUsername === account;
+}
+
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
+  handleNotification: async notification => {
+    await preferenceReady;
+    const show = accepts(notification.request.content.data);
+    return { shouldShowAlert: show, shouldShowBanner: show, shouldShowList: show,
+      shouldPlaySound: show, shouldSetBadge: false };
+  },
 });
+
+export function setPushAccount(name: string) {
+  if (account === name) return;
+  generation++;
+  account = name;
+  optedIn = false;
+  const version = generation;
+  preferenceReady = name && Platform.OS !== 'web' ? pushPreference(name).then(enabled => {
+    if (version === generation) optedIn = enabled;
+  }).catch(() => {}) : Promise.resolve();
+  permissionGranted = false;
+}
 
 // Socket beep mutes itself while push banners are active.
 export function pushSoundEnabled(): boolean {
@@ -83,46 +103,85 @@ async function postToken(body: Record<string, unknown>, timeoutMs = 6000): Promi
   }
 }
 
-async function registerToken(username: string): Promise<boolean> {
-  try {
-    const token = await getDeviceToken();
-    if (!token || !username || username !== await getTextmobUser()) return false;
+// Serialize server writes so a delayed registration cannot undo a logout.
+let mutations = Promise.resolve();
+function serialize<T>(work: () => Promise<T>) {
+  const result = mutations.then(work);
+  mutations = result.then(() => {}, () => {});
+  return result;
+}
+
+// Local queue writes are independent of slow or offline server requests.
+let pendingWrites = Promise.resolve();
+function updatePending(username: string, add: boolean) {
+  const write = pendingWrites.then(async () => {
+    const names = new Set<string>(JSON.parse(await storage.getStore(PENDING) || '[]'));
+    if (add) names.add(username);
+    else names.delete(username);
+    if (names.size) await storage.setStore(PENDING, JSON.stringify([...names]));
+    else await storage.removeStore(PENDING);
+  });
+  pendingWrites = write.catch(() => {});
+  return write;
+}
+
+async function removePending() {
+  const names: string[] = JSON.parse(await storage.getStore(PENDING) || '[]');
+  if (!names.length) return;
+  const raw = await storage.getSecure(OWNER);
+  const saved = raw && JSON.parse(raw);
+  const token = saved?.token || await getDeviceToken();
+  if (!token) return;
+  const deviceId = await getDeviceId();
+  for (const username of names) {
+    try {
+      await postToken({ username, token, deviceId, platform: Platform.OS, enabled: false });
+    } catch {
+      // A deleted account must not prevent removal of the next one.
+      continue;
+    }
+    if (saved?.username === username) await storage.removeSecure(OWNER);
+    await updatePending(username, false);
+  }
+}
+
+function retryRemoval() {
+  return serialize(removePending).catch(() => { /* retry on next activation */ });
+}
+
+async function registerToken(username: string, version: number): Promise<boolean> {
+  const token = await getDeviceToken();
+  if (!token || version !== generation || username !== account) return false;
+  return serialize(async () => {
+    if (version !== generation || username !== account || !optedIn) return false;
     const deviceId = await getDeviceId();
+    // Preserve the last token for offline logout even if OS permission changes.
+    await storage.setSecure(OWNER, JSON.stringify({ username, token }));
     await postToken({ username, token, deviceId, platform: Platform.OS });
-    return true;
-  } catch (e) {
-    console.warn('[Push] token registration failed', e);
-    return false;
-  }
+    if (version === generation) await updatePending(username, false);
+    return version === generation && username === account;
+  });
 }
 
-// Turns off push on the server (drops this device's token). Needed because
-// neither OS lets an app revoke notification permission itself.
-async function unregisterToken(): Promise<void> {
-  const username = getTextmobUserSync() || (await getTextmobUser());
-  if (!username) return;
+async function removeRevokedToken(username: string) {
+  const version = generation;
   await unregisterTokenFor(username);
+  // Revoking OS permission doesn't erase the in-app choice. Restore registration
+  // on a future resume only if the same session regains permission.
+  if (generation === version + 1 && account === username) optedIn = true;
 }
 
-// Logout path: the username must be passed in explicitly, because the auth
-// state (and the synchronous cache in session.ts) may already be cleared by the
-// time this runs — and the token belongs to whoever is signed in right now.
 export async function unregisterTokenFor(username: string): Promise<void> {
-  if (!username) return;
-  try {
-    const token = await getDeviceToken();
-    if (!token) return;
-    const deviceId = await getDeviceId();
-    await postToken({
-      username,
-      token,
-      deviceId,
-      platform: Platform.OS,
-      enabled: false,
-    });
-  } catch (e) {
-    console.warn('[Push] token unregistration failed', e);
-  }
+  if (Platform.OS === 'web' || !username) return;
+  generation++;
+  optedIn = false;
+  permissionGranted = false;
+  Notifications.clearLastNotificationResponse();
+  void Notifications.dismissAllNotificationsAsync().catch(() => {});
+  void Notifications.setBadgeCountAsync(0).catch(() => {});
+  await updatePending(username, true);
+  // Never hold up an account switch on a network round trip.
+  void retryRemoval();
 }
 
 export async function getPushPermission(): Promise<boolean> {
@@ -134,42 +193,48 @@ export async function getPushPermission(): Promise<boolean> {
   }
 }
 
-// One opt-in flag + one OS permission check drive EVERY toggle in the app
-// (Accounts Center, Menu, Louda Settings). They are device state, not account
-// state — logout wipes them so the next account doesn't inherit them.
 export const PUSH_OPT_IN_KEY = 'textmobPushOptIn';
 export const PUSH_LEGACY_PREF_KEY = 'louda:notifPrefs';
 
-export async function clearPushPreferences(): Promise<void> {
-  try {
-    await storage.removeStore(PUSH_OPT_IN_KEY);
-    await storage.removeStore(PUSH_LEGACY_PREF_KEY);
-  } catch { /* storage unavailable */ }
+export async function pushPreference(username: string) {
+  const key = PUSH_OPT_IN_KEY + ':' + username;
+  const saved = await storage.getStore(key);
+  if (saved !== null) return saved === 'true';
+  const previous = await storage.getStore(PUSH_OPT_IN_KEY);
+  const legacy = await storage.getStore(PUSH_LEGACY_PREF_KEY);
+  let enabled = previous !== 'false';
+  if (previous === null && legacy) {
+    try { enabled = JSON.parse(legacy)?.enabled !== false; } catch {}
+  }
+  if (previous !== null || legacy) await storage.setStore(key, String(enabled));
+  return enabled;
 }
 
-// Single on/off switch used by Textmob AND Louda.
+export async function clearPushPreferences(): Promise<void> {
+  await Promise.all([storage.removeStore(PUSH_OPT_IN_KEY), storage.removeStore(PUSH_LEGACY_PREF_KEY)]);
+}
+
 export async function setPushEnabled(enabled: boolean): Promise<boolean> {
-  permissionGranted = enabled;
-  if (enabled) {
-    return registerForPushNotificationsAsync(true);
-  }
-  await unregisterToken();
+  const username = account;
+  if (!username || Platform.OS === 'web') return false;
+  const version = ++generation;
+  optedIn = enabled;
+  await storage.setStore(PUSH_OPT_IN_KEY + ':' + username, String(enabled));
+  if (version !== generation) return false;
+  if (enabled) return registerForPushNotificationsAsync(true);
+  await unregisterTokenFor(username);
+  await mutations;
   return false;
 }
 
-// Prompts for permission when needed, then registers the Expo push token.
 export async function registerForPushNotificationsAsync(explicit = false): Promise<boolean> {
-  if (Platform.OS === 'web') return false;
+  if (Platform.OS === 'web' || !account) return false;
+  const version = generation;
+  const username = account;
   try {
-    const username = await getTextmobUser();
-    if (!username) return false;
     if (!explicit) {
-      const optIn = await storage.getStore(PUSH_OPT_IN_KEY);
-      if (optIn === 'false') return false;
-      if (optIn === null) {
-        const legacy = await storage.getStore(PUSH_LEGACY_PREF_KEY);
-        if (legacy && JSON.parse(legacy)?.enabled === false) return false;
-      }
+      await preferenceReady;
+      if (version !== generation || !optedIn) return false;
     }
     if (Platform.OS === 'android') {
       // Do NOT pass sound:'default' — SDK 57 treats any string as a custom
@@ -195,12 +260,19 @@ export async function registerForPushNotificationsAsync(explicit = false): Promi
     }
     const current: any = await Notifications.getPermissionsAsync();
     let granted = current?.granted === true || current?.status === 'granted';
-    if (!granted) {
+    if (version !== generation) return false;
+    if (!granted && (explicit || current.status === 'undetermined')) {
       const req: any = await Notifications.requestPermissionsAsync();
       granted = req?.granted === true || req?.status === 'granted';
     }
-    permissionGranted = granted;
-    return granted && registerToken(username);
+    if (version !== generation) return false;
+    if (!granted) {
+      if (await storage.getSecure(OWNER) && version === generation) await removeRevokedToken(username);
+      return false;
+    }
+    const registered = await registerToken(username, version);
+    if (version === generation) permissionGranted = registered;
+    return registered;
   } catch (e) {
     console.warn('[Push] permission request failed', e);
     return false;
@@ -220,8 +292,10 @@ async function markPushOpened(pushId: string) {
 }
 
 function whenNavigationReady(cb: () => void) {
+  const version = generation;
   let attempts = 0;
   const go = () => {
+    if (generation !== version || !account || !optedIn) return;
     if (!navigationRef.isReady() || !navigationRef.getRootState()?.routeNames.includes('MainTabs')) {
       if (++attempts < 25) setTimeout(go, 400); // cold start: container not mounted yet
       return;
@@ -268,7 +342,8 @@ function routeTextmobNotification(data: any) {
 }
 
 function handlePushOpen(raw: any) {
-  const data = (raw || {}) as any;
+  if (!accepts(raw)) return;
+  const data = raw;
   try {
     if (data.pushId) markPushOpened(String(data.pushId));
 
@@ -298,6 +373,18 @@ function handlePushOpen(raw: any) {
 export function initPushNotifications() {
   if (initialized || Platform.OS === 'web') return;
   initialized = true;
+  void retryRemoval();
+  AppState.addEventListener('change', state => {
+    if (state !== 'active') return;
+    void retryRemoval();
+    const version = generation;
+    if (!account || !optedIn) return;
+    void getPushPermission().then(granted => {
+      if (version !== generation) return;
+      if (granted && !permissionGranted) void registerForPushNotificationsAsync();
+      if (!granted && permissionGranted) void removeRevokedToken(account);
+    });
+  });
   // A cold launch can surface the same tap from both Expo APIs.
   let lastResponse = '';
   const receive = (response: Notifications.NotificationResponse) => {
@@ -305,7 +392,10 @@ export function initPushNotifications() {
     const key = request.identifier + ':' + date + ':' + response.actionIdentifier;
     if (lastResponse === key) return;
     lastResponse = key;
-    handlePushOpen(request.content.data);
+    const version = generation;
+    void preferenceReady.then(() => {
+      if (version === generation) handlePushOpen(request.content.data);
+    });
     Notifications.clearLastNotificationResponse();
   };
   Notifications.addNotificationResponseReceivedListener(receive);

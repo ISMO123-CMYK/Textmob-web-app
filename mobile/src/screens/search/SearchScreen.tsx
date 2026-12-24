@@ -19,7 +19,7 @@ import PostResults, { normalizeResult } from '../../components/PostResults';
 import { imageUrl } from '../../utils/cloudinary';
 
 const DEFAULT_PIC = 'https://api.dicebear.com/10.x/adventurer-neutral/png?seed=textmob&backgroundColor=18181b';
-const SUGGESTIONS_STORAGE_KEY = 'search_history';
+
 
 function useDebounce(value: string, delay: number) {
   const [debounced, setDebounced] = useState(value);
@@ -46,6 +46,8 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
 export default function SearchScreen({ route }: { route?: { params?: { initialQuery?: string; q?: string; query?: string } } }) {
   const { colors, isDark } = useTheme();
   const { username } = useAuth();
+  const historyKey = 'search_history:' + username;
+  const [searchFailed, setSearchFailed] = useState(false);
   const navigation = useNavigation<any>();
 
   const [query, setQuery] = useState('');
@@ -67,33 +69,36 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
 
   // Load search history
   useEffect(() => {
-    storage.getStore(SUGGESTIONS_STORAGE_KEY).then(raw => {
-      if (raw) try { setHistory(JSON.parse(raw)); } catch (e) { /* ignore */ }
+    let active = true;
+    setHistory([]);
+    storage.getStore(historyKey).then(raw => {
+      if (active && raw) try { setHistory(JSON.parse(raw)); } catch (e) { /* ignore */ }
     });
-  }, []);
+    return () => { active = false; };
+  }, [historyKey]);
 
   const saveHistory = useCallback((q: string) => {
     const trimmed = q.trim();
     if (!trimmed) return;
     setHistory(prev => {
       const next = [trimmed, ...prev.filter(h => h !== trimmed)].slice(0, 20);
-      storage.setStore(SUGGESTIONS_STORAGE_KEY, JSON.stringify(next));
+      storage.setStore(historyKey, JSON.stringify(next));
       return next;
     });
-  }, []);
+  }, [historyKey]);
 
   const removeHistory = useCallback((q: string) => {
     setHistory(prev => {
       const next = prev.filter(h => h !== q);
-      storage.setStore(SUGGESTIONS_STORAGE_KEY, JSON.stringify(next));
+      storage.setStore(historyKey, JSON.stringify(next));
       return next;
     });
-  }, []);
+  }, [historyKey]);
 
   const clearHistory = useCallback(() => {
     setHistory([]);
-    storage.setStore(SUGGESTIONS_STORAGE_KEY, '[]');
-  }, []);
+    storage.setStore(historyKey, '[]');
+  }, [historyKey]);
 
   const requestNumber = useRef(0);
   // Execute search
@@ -105,11 +110,15 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
     setSearched(true);
     setShowDropdown(false);
     setLoadingResults(true);
+    setSearchFailed(false);
+    setSearchResults([]);
+    setPostsResults([]);
+    setDiscussionsResults([]);
     setActiveTab('people');
     try {
       const res = await apiGet(`/general/search?query=${encodeURIComponent(trimmed)}&currentUsername=${encodeURIComponent(username || '')}`);
       if (request !== requestNumber.current) return;
-      if (res.ok && res.data) {
+      if (res.ok && Array.isArray(res.data)) {
         const data = Array.isArray(res.data) ? res.data : [];
         const users = data.filter((r: any) => r.type === 'user');
         const posts = data.filter((r: any) => r.type === 'post' || r.type === 'snap' || r.type === 'event' || r.type === 'live' || r.type === 'live_ended');
@@ -118,8 +127,11 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
         setPostsResults(posts.map(normalizeResult));
         setDiscussionsResults(discussions);
         setActiveTab(users.length ? 'people' : discussions.length ? 'discussions' : 'posts');
-      }
-    } catch (e) { /* ignore */ }
+      } else setSearchFailed(true);
+    } catch {
+      if (request !== requestNumber.current) return;
+      setSearchFailed(true);
+    }
     setLoadingResults(false);
   }, [username, saveHistory]);
 
@@ -390,6 +402,13 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
           </View>
           {loadingResults ? (
             <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} />
+          ) : searchFailed ? (
+            <View style={{ alignItems: 'center', marginTop: 40 }}>
+              <Text style={{ color: colors.textPrimary }}>Search is unavailable right now</Text>
+              <Ripple style={{ padding: 14 }} onPress={() => doSearch(query)}>
+                <Text style={{ color: colors.primary }}>Try again</Text>
+              </Ripple>
+            </View>
           ) : activeTab === 'people' ? (
             <FlatList
               data={searchResults}

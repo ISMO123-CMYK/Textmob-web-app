@@ -114,17 +114,17 @@ function SnapFollowButton({ targetUsername, currentUsername }: { targetUsername:
     }
   }
 
-  const label = status === 'loading' ? '...' : status === 'not_following' ? 'Follow' : 'Add Friend';
+  const label = status === 'not_following' ? 'Follow' : 'Add Friend';
 
   return (
     <Ripple
       onPress={handleToggle}
       disabled={submitting || status === 'loading'}
+      accessibilityLabel={status === 'loading' ? 'Checking follow status' : label}
       style={styles.followChip}
     >
-      <Text style={styles.followChipText}>
-        {submitting ? 'Wait...' : label}
-      </Text>
+      {submitting || status === 'loading' ? <ActivityIndicator size="small" color="#fff" /> :
+        <Text style={styles.followChipText}>{label}</Text>}
     </Ripple>
   );
 }
@@ -141,8 +141,8 @@ function SnapText({ text, expanded, onToggle }: { text: string; expanded: boolea
   );
 }
 
-async function readSaved() {
-  const ids = JSON.parse(await AsyncStorage.getItem('textmob_saved_posts') || '[]');
+async function readSaved(username: string | null) {
+  const ids = JSON.parse(await AsyncStorage.getItem('textmob_saved_posts:' + username) || '[]');
   return new Set<string>(Array.isArray(ids) ? ids.map(String) : []);
 }
 
@@ -176,17 +176,17 @@ const SnapItemView = React.memo(function SnapItemView({ item, isActive, username
   useEffect(() => {
     if (!isActive) { setOptions(false); return; }
     let alive = true;
-    readSaved().then(ids => { if (alive) setIsSaved(ids.has(String(item.id))); }).catch(() => {});
+    readSaved(username).then(ids => { if (alive) setIsSaved(ids.has(String(item.id))); }).catch(() => {});
     return () => { alive = false; };
-  }, [item.id, isActive]);
+  }, [item.id, isActive, username]);
 
   const toggleSaved = async () => {
     try {
-      const ids = await readSaved();
+      const ids = await readSaved(username);
       const id = String(item.id);
       if (ids.has(id)) ids.delete(id);
       else ids.add(id);
-      await AsyncStorage.setItem('textmob_saved_posts', JSON.stringify([...ids]));
+      await AsyncStorage.setItem('textmob_saved_posts:' + username, JSON.stringify([...ids]));
       setIsSaved(ids.has(id));
     } catch { Alert.alert('Could not update saved snaps.'); }
   };
@@ -1133,7 +1133,7 @@ const styles = StyleSheet.create({
   snapFullname: { color: '#fff', fontSize: 14, fontWeight: '800' },
   snapUsername: { color: 'rgba(255,255,255,0.6)', fontSize: 11 },
   miniVerified: { width: 16, height: 16, borderRadius: 8, backgroundColor: '#2B3EE8', alignItems: 'center', justifyContent: 'center', marginLeft: 0 },
-  followChip: { paddingHorizontal: 10, paddingVertical: 3, borderRadius: 12, borderWidth: 1, borderColor: '#fff' },
+  followChip: { minWidth: 64, minHeight: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 12, borderWidth: 1, borderColor: '#fff' },
   followChipText: { color: '#fff', fontSize: 11, fontWeight: '600' },
   snapText: { color: 'rgba(255,255,255,0.9)', fontSize: 13, lineHeight: 18, marginTop: 6, textShadowColor: 'rgba(0,0,0,0.5)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 3 },
   seeMore: { color: 'rgba(255,255,255,0.7)', fontSize: 11, fontWeight: '600', marginTop: 2 },

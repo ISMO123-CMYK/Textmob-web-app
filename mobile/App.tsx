@@ -14,8 +14,8 @@ import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { SocketProvider } from './src/context/SocketContext';
 import { UploadProgressProvider } from './src/context/UploadProgressContext';
 import { UpdateProvider } from './src/context/UpdateContext';
-import { initTracking } from './src/utils/analytics';
-import { initPushNotifications, registerForPushNotificationsAsync } from './src/louda/push';
+import { initTracking, stopTracking } from './src/utils/analytics';
+import { setPushAccount, unregisterTokenFor, initPushNotifications, registerForPushNotificationsAsync } from './src/louda/push';
 import AuthStack from './src/navigation/AuthStack';
 import RootNavigator from './src/navigation/RootNavigator';
 import { ShareProvider } from './src/components/ShareSheet';
@@ -53,12 +53,22 @@ function AppNavigator({ shareIntentState }: { shareIntentState: any }) {
   }, [isChecking]);
 
   useEffect(() => {
+    setPushAccount(isDisabled ? '' : user?.username || '');
+    if (isDisabled && user) void unregisterTokenFor(user.username);
+  }, [user?.username, isDisabled]);
+
+  useEffect(() => {
     if (appReady) {
       SplashScreen.hideAsync().catch(() => {});
-      initTracking();
       initPushNotifications();
     }
   }, [appReady]);
+
+  useEffect(() => {
+    if (!user?.username || isDisabled) return;
+    initTracking(user.username);
+    return stopTracking;
+  }, [user?.username, isDisabled]);
 
   // The token is keyed by Textmob username — on a fresh install the start
   // prompt can fire before login, so register once auth resolves too.

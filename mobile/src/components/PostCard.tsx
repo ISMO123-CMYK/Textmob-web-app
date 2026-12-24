@@ -81,24 +81,24 @@ function PostMenu({ visible, onClose, post, onNegativeSignal, onBlocked, onDelet
     (async () => {
       try {
         const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-        const raw = await AsyncStorage.getItem('textmob_saved_posts');
+        const raw = await AsyncStorage.getItem('textmob_saved_posts:' + username);
         const ids: string[] = raw ? JSON.parse(raw) : [];
         setIsSaved(ids.map(String).includes(String(post.id)));
       } catch {}
     })();
-  }, [post.id, visible]);
+  }, [post.id, visible, username]);
 
   const toggleSave = async () => {
     try {
       const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-      const raw = await AsyncStorage.getItem('textmob_saved_posts');
+      const raw = await AsyncStorage.getItem('textmob_saved_posts:' + username);
       let ids: string[] = raw ? JSON.parse(raw) : [];
       if (!Array.isArray(ids)) ids = [];
       const idStr = String(post.id);
       const idx = ids.indexOf(idStr);
       if (idx >= 0) { ids.splice(idx, 1); setIsSaved(false); }
       else { ids.push(idStr); setIsSaved(true); }
-      await AsyncStorage.setItem('textmob_saved_posts', JSON.stringify(ids));
+      await AsyncStorage.setItem('textmob_saved_posts:' + username, JSON.stringify(ids));
     } catch {}
   };
 
@@ -906,6 +906,12 @@ function SnapEmbed({ post, authorProfile, handleLike, liked, navigate, isActive 
         style={{ position: 'absolute', top: 64, left: 12, padding: 8, borderRadius: 20, backgroundColor: '#0008', zIndex: 10 }}>
         <Ionicons name="expand-outline" size={20} color="white" />
       </Ripple>
+      {isVid && !isActive && (
+        <Ripple accessibilityLabel="Play snap" onPress={() => navigation.navigate('Snaps', { startSnapId: String(post.id) })}
+          style={{ position: 'absolute', top: '50%', left: '50%', marginLeft: -26, marginTop: -26, padding: 13, backgroundColor: '#0009', borderRadius: 26 }}>
+          <Ionicons name="play" size={26} color="#fff" />
+        </Ripple>
+      )}
       {/* Top Overlay Header */}
       <View style={{ position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', zIndex: 10 }}>
         <Ripple style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }} onPress={() => navigate(`/@${post.username}`)}>
@@ -940,8 +946,8 @@ function SnapEmbed({ post, authorProfile, handleLike, liked, navigate, isActive 
           <Text style={{ color: '#fff', fontSize: 10, fontWeight: '600', marginTop: 2 }}>{commentCount(post)}</Text>
         </Ripple>
 
-        {isVid && (
-          <Ripple onPress={() => setMuted(!muted)}>
+        {isVid && isActive && (
+          <Ripple accessibilityLabel={muted ? "Unmute" : "Mute"} onPress={() => setMuted(!muted)}>
             <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' }}>
               <Ionicons name={muted ? 'volume-mute' : 'volume-high'} size={18} color="#fff" />
             </View>

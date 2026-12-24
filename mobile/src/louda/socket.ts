@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import { io, Socket } from 'socket.io-client';
 import { createAudioPlayer } from 'expo-audio';
 import { LOUDA_API_URL } from './constants';
@@ -243,8 +244,8 @@ export function connectLoudaSocket(userId: string): Socket {
 
   if (statusPollTimer) clearInterval(statusPollTimer);
   statusPollTimer = setInterval(() => {
-    if (socket && socket.connected) socket.emit('request-status-sync');
-  }, 5000);
+    if (AppState.currentState === 'active' && socket?.connected) socket.emit('request-status-sync');
+  }, 60000);
 
   return s;
 }

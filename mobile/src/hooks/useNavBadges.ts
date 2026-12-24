@@ -2,8 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { AppState } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { useSocket } from '../context/SocketContext';
-import { getNotificationsAPI } from '../api/notifications';
-import { apiGet } from '../api/client';
+import { apiFetch } from '../api/client';
 import { startLoudaUnreadBridge, subscribeLoudaUnread } from '../louda/unread';
 
 export default function useNavBadges() {
@@ -18,9 +17,11 @@ export default function useNavBadges() {
   const fetchUnreadCount = useCallback(async () => {
     if (!username) return;
     try {
-      const res = await getNotificationsAPI(username);
+      if (AppState.currentState === 'background') return;
+      const res = await apiFetch('/get-notifications?username=' + encodeURIComponent(username) + '&countOnly=1', { cache: 'no-store' });
       if (res.ok && res.data) {
-        setUnreadNotifications(res.data.filter(n => !n.read).length);
+        // Older servers return the full list during rollout.
+        setUnreadNotifications(Array.isArray(res.data) ? res.data.filter(n => !n.read).length : res.data.unreadCount);
       }
     } catch (e) { /* ignore */ }
   }, [username]);
@@ -28,13 +29,13 @@ export default function useNavBadges() {
   useEffect(() => {
     if (!username) return;
     fetchUnreadCount();
-    // 60s, and stopped entirely while the app is in the background: socket
+    // Two minutes, and stopped entirely while the app is in the background: socket
     // events + the foreground listener below cover the cases that matter, and
     // polling a backgrounded app just burns the radio for nothing.
     intervalRef.current = setInterval(() => {
       if (AppState.currentState !== 'active') return;
       fetchUnreadCount();
-    }, 60000);
+    }, 120000);
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
@@ -42,7 +43,7 @@ export default function useNavBadges() {
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (appStateRef.current.match(/inactive|background/) && state === 'active') {
+      if (appStateRef.current?.match(/inactive|background/) && state === 'active') {
         fetchUnreadCount();
       }
       appStateRef.current = state;
@@ -66,14 +67,13 @@ export default function useNavBadges() {
     if (!username) return;
     const fetchDiscussions = async () => {
       try {
-        const res = await apiGet(`/api/discussions-unread?username=${encodeURIComponent(username)}`);
+        const res = await apiFetch(`/api/discussions-unread?username=${encodeURIComponent(username)}`, { cache: 'no-store' });
         setDiscussionsUnread(res?.data?.unreadCount || 0);
       } catch { /* ignore */ }
     };
     fetchDiscussions();
     const sub = AppState.addEventListener('change', (state) => {
-      if (appStateRef.current.match(/inactive|background/) && state === 'active') fetchDiscussions();
-      appStateRef.current = state;
+      if (state === 'active') fetchDiscussions();
     });
     const onUnread = (payload: { delta?: number }) => {
       setDiscussionsUnread(n => n + (Number(payload?.delta) || 1));

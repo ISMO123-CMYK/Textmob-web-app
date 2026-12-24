@@ -30,42 +30,51 @@ test('shared content links stay in Textmob and preserve IDs', () => {
 
 for (const os of ['ios', 'android']) {
   test(os + ' push registration, opt-out, cold and warm notifications', async () => {
-    const values = new Map([['textmobPushOptIn', 'false']]);
+    const values = new Map();
     const sent = [], routes = [], chats = [], channels = [];
-    let listener, clears = 0;
-    const response = (identifier, data) => ({ notification: { date: 10, request: { identifier, content: { data } } } });
+    let listener, handler, resume, clears = 0, dismissed = 0, online = true, granted = true;
+    const settle = () => new Promise(setImmediate);
+    const response = (identifier, data) => ({ notification: { date: 10, request: { identifier, content: { data: { recipientUsername: "luna", ...data } } } } });
     const cold = response('cold', { link: 'https://textmob.web.app/snaps/s1', postId: 's1', notifType: 'comment' });
     const push = load('src/louda/push.ts', {
-      'react-native': { Platform: { OS: os } },
+      'react-native': { Platform: { OS: os }, AppState: { addEventListener(_, fn) { resume = fn; } } },
       'expo-notifications': {
-        setNotificationHandler() {}, AndroidImportance: { HIGH: 4 }, async deleteNotificationChannelAsync() {},
+        setNotificationHandler(h) { handler = h; },
+        async dismissAllNotificationsAsync() { dismissed++; }, async setBadgeCountAsync() {},
+        AndroidImportance: { HIGH: 4 }, async deleteNotificationChannelAsync() {},
         async setNotificationChannelAsync(name) { channels.push(name); },
-        async getPermissionsAsync() { return { granted: true }; },
+        async getPermissionsAsync() { return { granted }; },
         async getExpoPushTokenAsync() { return { data: 'fixture' }; },
         addNotificationResponseReceivedListener(fn) { listener = fn; },
         getLastNotificationResponse() { return cold; }, clearLastNotificationResponse() { clears++; },
       },
       '../api/client': { API_BASE_URL: 'https://fixture.invalid' },
       '../navigation/contentLinks': links,
-      '../utils/storage': { storage: { getStore: key => values.get(key) ?? null, setStore: (k,v) => values.set(k,v) } },
+      '../utils/storage': { storage: { getStore: key => values.get(key) ?? null, setStore: (k,v) => values.set(k,v),
+        removeStore: k => values.delete(k), getSecure: k => values.get(k) ?? null,
+        setSecure: (k,v) => values.set(k,v), removeSecure: k => values.delete(k) } },
       '../navigation/navigationRef': { navigationRef: { isReady: () => true, getRootState: () => ({ routeNames: ['MainTabs'] }),
         navigate: (...args) => routes.push(args) } },
       './session': { getTextmobUser: async () => 'luna', getTextmobUserSync: () => 'luna',
         openChatWith: user => chats.push(user), openGroupChatWith: group => chats.push(group) },
-    }, async (_, opts) => { sent.push(JSON.parse(opts.body)); return { ok: true }; });
+    }, async (_, opts) => { sent.push(JSON.parse(opts.body)); return { ok: online }; });
+    push.setPushAccount('luna');
     push.initPushNotifications();
     listener(cold);
+    await settle();
     assert.equal(routes.length, 1);
     assert.equal(clears, 1);
     assert.equal(routes[0][0], 'Snaps');
     assert.equal(routes[0][1].startSnapId, 's1');
     assert.ok(routes[0][1].comments);
     listener(response('reply', { postId: '42', notifType: 'reply', replyable: true, commentId: 'c1' }));
+    await settle();
     assert.equal(routes[1][1].replyToCommentId, 'c1');
     listener(response('group', { type: 'louda', isGroup: true, peerId: 'room' }));
     listener(response('contact', { type: 'louda', isGroup: 'false', peerId: 'other', peerUsername: 'remi' }));
+    await settle();
     assert.deepEqual(chats, ['room', 'remi']);
-    assert.equal(await push.registerForPushNotificationsAsync(), false);
+
     assert.equal(sent.length, 0);
     assert.equal(await push.setPushEnabled(true), true);
     assert.equal(sent[0].username, 'luna');
@@ -73,6 +82,47 @@ for (const os of ['ios', 'android']) {
     assert.deepEqual(channels, os === 'android' ? ['messages'] : []);
     await push.setPushEnabled(false);
     assert.equal(sent[1].enabled, false);
+    assert.equal(dismissed, 1);
+    assert.equal(await push.registerForPushNotificationsAsync(), false);
+    assert.equal((await handler.handleNotification(cold.notification)).shouldShowBanner, false);
+    push.setPushAccount('nova');
+    assert.equal(await push.registerForPushNotificationsAsync(), true);
+    listener(response('wrong', { postId: '33' }));
+    listener(response('unknown', { recipientUsername: undefined, postId: '34' }));
+    await settle();
+    assert.equal(routes.length, 4);
+    assert.equal((await handler.handleNotification(cold.notification)).shouldShowBanner, false);
+    const nova = response('nova', { recipientUsername: 'nova', postId: '35' });
+    assert.equal((await handler.handleNotification(nova.notification)).shouldShowBanner, true);
+    listener(nova);
+    online = false;
+    push.setPushAccount('');
+    await push.unregisterTokenFor('nova');
+    await settle();
+    assert.equal(routes.length, 4);
+    assert.ok(values.has('textmobPushRemoval'));
+    online = true;
+    resume('active');
+    await settle();
+    assert.equal(sent.at(-1).username, 'nova');
+    assert.equal(sent.at(-1).enabled, false);
+    assert.equal(values.has('textmobPushRemoval'), false);
+    push.setPushAccount('luna');
+    assert.equal(await push.registerForPushNotificationsAsync(), false);
+    const registering = push.setPushEnabled(true);
+    push.setPushAccount('nova');
+    assert.equal(await registering, false);
+    assert.equal(sent.at(-1).enabled, false);
+    assert.equal(await push.registerForPushNotificationsAsync(), true);
+    granted = false;
+    resume('active');
+    await settle();
+    assert.equal(sent.at(-1).enabled, false);
+    granted = true;
+    resume('active');
+    await settle();
+    assert.equal(sent.at(-1).username, 'nova');
+    assert.equal(push.pushSoundEnabled(), true);
   });
 
   test(os + ' incoming share destinations and limits', () => {
@@ -234,4 +284,86 @@ test('Louda rejects documents before building an upload', async () => {
     await assert.rejects(uploadFile({ uri: 'file:///cache/notes', type }), /Only photos/);
   }
   assert.equal(attempted, false);
+});
+
+test('queued pushes reject moved tokens, disabled and missing accounts, and fail closed on lookup failure', async () => {
+  const { currentRecipients } = require('../../server/pushOwnership');
+  const result = { data: [
+    { username: 'nova', userType: '[{"token":"shared"}]' },
+    { username: 'blocked', disabled: 'true', userType: '[{"token":"other"}]' },
+    { username: 'luna', userType: '[]' },
+  ] };
+  const db = { from: () => ({ select: () => ({ in: async () => result }) }) };
+  const rows = ['nova', 'luna', 'blocked', 'missing'].map(username =>
+    ({ username, token: username === 'blocked' ? 'other' : 'shared' }));
+  assert.deepEqual(await currentRecipients(db, rows, JSON.parse), [rows[0]]);
+  assert.ok(rows.slice(1).every(row => row.status === 'dead_token'));
+  result.error = new Error('offline');
+  await assert.rejects(currentRecipients(db, rows, JSON.parse), /offline/);
+});
+
+test('request cache coalesces reads, evicts old entries and keeps badges fresh', async () => {
+  let count = 0;
+  const api = load('src/api/client.ts', { '../utils/storage': {} }, async () => {
+    const id = ++count;
+    return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ id }) };
+  });
+  const reads = await Promise.all([api.apiGet('/0'), api.apiGet('/0')]);
+  assert.equal(count, 1);
+  assert.deepEqual(reads[0], reads[1]);
+  for (let i = 1; i <= 48; i++) await api.apiGet('/' + i);
+  assert.equal((await api.apiGet('/48')).data.id, 49);
+  assert.equal((await api.apiGet('/0')).data.id, 50);
+  for (const id of [51, 52]) {
+    assert.equal((await api.apiFetch('/badge', { cache: 'no-store' })).data.id, id);
+  }
+  api.clearApiCache();
+  assert.equal((await api.apiGet('/0')).data.id, 53);
+});
+
+test('background and logout stop analytics, switching resets scroll history', async () => {
+  const events = [];
+  let change;
+  const analytics = load('src/utils/analytics.ts', {
+    '../api/client': { apiPost: async (_, payload) => events.push(payload) },
+    'react-native': {
+      Platform: { OS: 'ios' }, Dimensions: { get: () => ({}) },
+      AppState: { currentState: 'background', addEventListener(_, listener) {
+        change = listener;
+        return { remove() { change = null; } };
+      } },
+    },
+  });
+  try {
+    for (const name of ['luna', 'nova']) {
+      analytics.initTracking(name);
+      change('active');
+      change('active');
+      analytics.trackScrollDepth(25);
+      change('background');
+      analytics.stopTracking();
+      analytics.trackPageView('signed-out');
+      assert.equal(change, null);
+    }
+    assert.deepEqual(events.filter(e => e.event === 'app_open').map(e => e.username), ['luna', 'nova']);
+    assert.deepEqual(events.filter(e => e.event === 'scroll_depth').map(e => e.username), ['luna', 'nova']);
+    assert.equal(events.some(e => e.event === 'page_view'), false);
+  } finally {
+    analytics.stopTracking();
+  }
+});
+
+test('Activity and its badge use the newest notifications, reminders are grouped per device', () => {
+  const { recentNotifications, reminders } = require('../../server/pushOwnership');
+  const notifications = Array.from({ length: 180 }, (_, id) => ({ id, read: id < 178, data: { postId: id } }));
+  assert.deepEqual(recentNotifications(notifications, 150, true), { unreadCount: 2 });
+  assert.equal(recentNotifications(notifications, 150, false)[0].id, 179);
+  const user = { username: 'luna', notifications };
+  const digest = reminders(user, ['a', 'a', null, 'b']);
+  assert.equal(digest.length, 2);
+  assert.deepEqual(digest[0].message.data, { recipientUsername: 'luna' });
+  assert.match(digest[0].message.body, /2 unread/);
+  notifications[178].read = true;
+  assert.equal(reminders(user, ['a'])[0].message.data.postId, 179);
+  assert.deepEqual(reminders({ ...user, disabled: 'true' }, ['a']), []);
 });

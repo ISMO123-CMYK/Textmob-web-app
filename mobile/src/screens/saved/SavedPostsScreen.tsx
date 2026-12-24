@@ -1,5 +1,5 @@
 ﻿import React, { useState, useCallback } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, ActivityIndicator } from 'react-native';
 import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
@@ -11,9 +11,13 @@ import PostResults, { normalizeResult } from '../../components/PostResults';
 import type { Post } from '../../api/posts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const SAVED_KEY = 'textmob_saved_posts';
+import { useAuth } from '../../context/AuthContext';
 
 export default function SavedPostsScreen() {
+  const { username } = useAuth();
+  const SAVED_KEY = 'textmob_saved_posts:' + username;
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
   const { colors } = useTheme();
   const navigation = useNavigation<any>();
   const [posts, setPosts] = useState<Post[]>([]);
@@ -21,18 +25,23 @@ export default function SavedPostsScreen() {
 
   useFocusEffect(useCallback(() => {
     let cancelled = false;
+    setFailed(false);
+    setLoading(true);
     async function load() {
       const raw = await AsyncStorage.getItem(SAVED_KEY);
       const ids = JSON.parse(raw || '[]');
       if (!Array.isArray(ids) || !ids.length) return [];
       const res = await apiPost('/get-posts-by-ids', { ids: ids.map(String), lite: 1 });
-      return res.ok && Array.isArray(res.data) ? res.data.map(normalizeResult) : [];
+      if (!res.ok || !Array.isArray(res.data)) throw new Error('Unavailable');
+      return res.data.map(normalizeResult);
     }
-    load().catch(() => []).then(items => {
+    load().then(items => {
       if (!cancelled) { setPosts(items); setLoading(false); }
+    }).catch(() => {
+      if (!cancelled) { setFailed(true); setLoading(false); }
     });
     return () => { cancelled = true; };
-  }, []));
+  }, [SAVED_KEY, attempt]));
 
   const removeSaved = useCallback(async (postId: string) => {
     try {
@@ -42,12 +51,12 @@ export default function SavedPostsScreen() {
       await AsyncStorage.setItem(SAVED_KEY, JSON.stringify(ids));
       setPosts(prev => prev.filter(p => String(p.id) !== String(postId)));
     } catch {}
-  }, []);
+  }, [SAVED_KEY]);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['top']}>
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <Ripple onPress={() => navigation.goBack()} style={styles.backBtn}>
+        <Ripple accessibilityLabel="Back" onPress={() => navigation.goBack()} style={styles.backBtn}>
           <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
         </Ripple>
         <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>Saved</Text>
@@ -56,7 +65,14 @@ export default function SavedPostsScreen() {
 
       {loading ? (
         <View style={styles.center}>
-          <Ionicons name="hourglass-outline" size={32} color={colors.textSecondary} />
+          <ActivityIndicator color={colors.primary} />
+        </View>
+      ) : failed ? (
+        <View style={styles.center}>
+          <Text style={[styles.emptyText, { color: colors.textPrimary }]}>Couldn’t load saved items</Text>
+          <Ripple onPress={() => retry(n => n + 1)} style={{ padding: 14 }}>
+            <Text style={{ color: colors.primary }}>Try again</Text>
+          </Ripple>
         </View>
       ) : posts.length === 0 ? (
         <View style={styles.center}>

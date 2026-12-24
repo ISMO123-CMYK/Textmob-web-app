@@ -417,7 +417,10 @@ export function LoudaStoreProvider({
     key: string,
     entry: { messages: LoudaMessage[]; hasMore: boolean },
   ) => {
-    messagesCacheRef.current[key] = entry;
+    // Keep a recent window per inactive thread. Earlier pages can be reloaded.
+    delete messagesCacheRef.current[key];
+    messagesCacheRef.current[key] = entry.messages.length > 60
+      ? { messages: entry.messages.slice(-60), hasMore: true } : entry;
     const keys = Object.keys(messagesCacheRef.current);
     if (keys.length > 12) delete messagesCacheRef.current[keys[0]];
   };
@@ -570,7 +573,7 @@ export function LoudaStoreProvider({
   // ─── last-seen heartbeat (LoudaApp.jsx:597-620) ───
   useEffect(() => {
     const beat = () => {
-      if (userIdRef.current) api.updateLastSeen(userIdRef.current);
+      if (AppState.currentState === 'active' && userIdRef.current) api.updateLastSeen(userIdRef.current);
     };
     beat();
     const iv = setInterval(beat, 45000);

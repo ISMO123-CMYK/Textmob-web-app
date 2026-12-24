@@ -1,4 +1,5 @@
-import { fetchTextmobLoudaUnread, fetchUnviewedStatusCount } from './api';
+import { AppState } from 'react-native';
+import { fetchTextmobLoudaUnread } from './api';
 import { getTextmobUser, ensureLoudaSession } from './session';
 import {
   connectLoudaSocket,
@@ -22,7 +23,7 @@ let started = false;
 let generation = 0;
 
 // Socket events fire on every message — without a floor between full badge
-// refreshes an active chat turns into a continuous 2-request HTTP loop.
+// refreshes an active chat turns into a continuous HTTP loop.
 const MIN_REFRESH_GAP_MS = 3000;
 let lastRefreshAt = 0;
 
@@ -57,8 +58,9 @@ function scheduleRefetch(ms = 500) {
   }, ms);
 }
 
-/** connector.js:289 — messages (Textmob server) + unviewed status authors. */
+/** Refresh the chat badge without pulling the full status feed. */
 export async function refreshLoudaUnread(): Promise<number> {
+  if (AppState.currentState === 'background' || AppState.currentState === 'inactive') return snapshot.total;
   const current = generation;
   const username = await getTextmobUser();
   if (current !== generation) return 0;
@@ -68,7 +70,8 @@ export async function refreshLoudaUnread(): Promise<number> {
   }
   try {
     const messages = await fetchTextmobLoudaUnread(username);
-    const statuses = await fetchUnviewedStatusCount().catch(() => 0);
+    // Only the message count has subscribers. The Status tab loads its own list.
+    const statuses = 0;
     if (current !== generation) return 0;
     publish({ messages, statuses, total: messages + statuses });
     return messages + statuses;
@@ -94,9 +97,6 @@ const REFETCH_EVENTS: [string, number][] = [
   ['groups-updated', 500],
   ['messages-read', 1500],
   ['message-status', 1500],
-  ['new-status', 500],
-  ['status-viewed', 1500],
-  ['status-deleted', 500],
 ];
 
 /**
@@ -122,7 +122,9 @@ export function startLoudaUnreadBridge(): () => void {
   unsubscribers.push(onLoudaSocket('reconnect', () => refreshLoudaUnread().catch(() => {})));
 
   if (reconcileTimer) clearInterval(reconcileTimer);
-  reconcileTimer = setInterval(() => refreshLoudaUnread().catch(() => {}), 45000);
+  const sub = AppState.addEventListener('change', state => { if (state === 'active') scheduleRefetch(); });
+  unsubscribers.push(() => sub.remove());
+  reconcileTimer = setInterval(() => refreshLoudaUnread().catch(() => {}), 120000);
 
   refreshLoudaUnread().catch(() => {});
 

@@ -1,11 +1,28 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { AppState } from 'react-native';
 import { User, loginAPI, signupAPI, getProfileAPI, verifyUserAPI, checkDisabledAPI, isDisabledUser } from '../api/auth';
 import { Alert } from '../components/Alerts';
 import { clearApiCache } from '../api/client';
 import { storage, KEYS } from '../utils/storage';
-import { unregisterTokenFor, clearPushPreferences } from '../louda/push';
+import { setPushAccount, unregisterTokenFor, clearPushPreferences } from '../louda/push';
 import { stopLoudaUnreadBridge } from '../louda/unread';
 import { clearLoudaSession } from '../louda/session';
+
+// Only the session restored on upgrade can claim the old device-wide lists.
+async function migrateLists(owner: string | null) {
+  const marker = 'accountListsMigrated';
+  if (await storage.getStore(marker)) return;
+  if (owner && owner !== 'undefined') {
+    for (const key of ['textmob_saved_posts', 'search_history']) {
+      const raw = await storage.getStore(key);
+      if (!raw) continue;
+      const target = key + ':' + owner;
+      if (await storage.getStore(target) === null) await storage.setStore(target, raw);
+      if (await storage.getStore(target) === raw) await storage.removeStore(key);
+    }
+  }
+  await storage.setStore(marker, '1');
+}
 
 interface AuthContextType {
   user: User | null;
@@ -44,6 +61,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const resetAccount = useCallback((name: string) => {
     version.current++;
+    setPushAccount('');
     stopLoudaUnreadBridge();
     clearApiCache();
     cleanup.current = Promise.all([
@@ -104,9 +122,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!username) return;
-    runSessionCheck(username);
-    const interval = setInterval(() => runSessionCheck(username), 10000);
-    return () => clearInterval(interval);
+    let checking = false;
+    const check = () => {
+      if (checking || AppState.currentState === 'background') return;
+      checking = true;
+      void runSessionCheck(username).finally(() => { checking = false; });
+    };
+    check();
+    const interval = setInterval(check, 60000);
+    const sub = AppState.addEventListener('change', state => { if (state === 'active') check(); });
+    return () => { clearInterval(interval); sub.remove(); };
   }, [username, runSessionCheck]);
 
   useEffect(() => {
@@ -116,6 +141,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         const stored = await storage.getSecure(KEYS.CURRENT_USER);
+        if (account !== version.current) return;
+        await migrateLists(stored).catch(() => {});
         if (account !== version.current) return;
         if (stored && stored !== 'undefined') {
           // Instantly set minimal cached user so splash hides immediately

@@ -1,4 +1,5 @@
-﻿import React, { useState, useMemo, lazy, Suspense } from 'react';
+﻿import React, { useState, useMemo, Suspense } from 'react';
+import { lazyScreen as lazy } from './lazyScreen';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { View, StyleSheet, Modal, ActivityIndicator, ScrollView, Image, useWindowDimensions } from 'react-native';
 import { Text } from '../components/Text';
@@ -36,7 +37,14 @@ function LazyTab({ Component, ...rest }: { Component: React.LazyExoticComponent<
   );
 }
 
-const LazyHome = (props: any) => <LazyTab Component={HomeScreen} {...props} />;
+function LazyHome(props: any) {
+  // A deep link can put the home tab underneath another screen. Defer its
+  // bundle and feed requests until the tab is actually visited, then keep it.
+  const focused = useIsFocused();
+  const [visited, setVisited] = useState(focused);
+  React.useEffect(() => { if (focused) setVisited(true); }, [focused]);
+  return focused || visited ? <LazyTab Component={HomeScreen} {...props} /> : null;
+}
 const LazySnaps = (props: any) => <LazyTab Component={SnapsScreen} {...props} />;
 const LazyMenu = (props: any) => <LazyTab Component={MenuScreen} {...props} />;
 

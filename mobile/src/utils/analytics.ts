@@ -1,8 +1,7 @@
 import { apiPost } from '../api/client';
-import { storage } from './storage';
 import { Platform, AppState, Dimensions } from 'react-native';
 
-const HEARTBEAT_INTERVAL = 30000;
+const HEARTBEAT_INTERVAL = 60000;
 const SCROLL_DEPTH_THRESHOLDS = [25, 50, 75, 90, 100];
 
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -11,14 +10,6 @@ let currentUsername: string | null = null;
 let trackedScrollDepths: Set<number> | null = null;
 let appStateSubscription: any = null;
 let trackingInitialized = false;
-
-async function getUsername(): Promise<string | null> {
-  try {
-    return await storage.getSecure('currentUser');
-  } catch {
-    return null;
-  }
-}
 
 function getDeviceInfo() {
   const { width, height } = Dimensions.get('window');
@@ -35,7 +26,7 @@ function getDeviceInfo() {
 }
 
 async function track(event: string, metadata: Record<string, any> = {}) {
-  const u = currentUsername || await getUsername();
+  const u = currentUsername;
   if (!u) return;
   const payload = { username: u, event, metadata };
   if (event === 'app_open') {
@@ -58,25 +49,20 @@ function stopHeartbeat() {
   }
 }
 
-export function initTracking() {
+export function initTracking(username: string) {
   if (trackingInitialized) return;
   trackingInitialized = true;
-
-  getUsername().then(u => {
-    currentUsername = u;
+  currentUsername = username;
+  function resume() {
+    if (sessionStart !== null) return;
     sessionStart = Date.now();
     track('app_open');
-    if (u) startHeartbeat();
-  });
-
-  appStateSubscription = AppState.addEventListener('change', (nextState) => {
+    startHeartbeat();
+  }
+  if (!AppState.currentState || AppState.currentState === 'active') resume();
+  appStateSubscription = AppState.addEventListener('change', nextState => {
     if (nextState === 'active') {
-      getUsername().then(u => {
-        currentUsername = u;
-        sessionStart = Date.now();
-        track('app_open');
-        if (u) startHeartbeat();
-      });
+      resume();
     } else if (nextState === 'background' || nextState === 'inactive') {
       const elapsed = sessionStart ? Math.floor((Date.now() - sessionStart) / 1000) : 0;
       if (elapsed > 0) track('app_close', { elapsedSeconds: elapsed });
@@ -110,5 +96,8 @@ export function stopTracking() {
     appStateSubscription.remove();
     appStateSubscription = null;
   }
+  currentUsername = null;
+  sessionStart = null;
+  trackedScrollDepths = null;
   trackingInitialized = false;
 }

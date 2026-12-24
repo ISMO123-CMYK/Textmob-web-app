@@ -4270,6 +4270,8 @@ function makeId() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 9);
 }
 
+const { currentRecipients, recentNotifications, reminders: pushReminders } = require("./server/pushOwnership");
+
 // Send to Expo push service in batches of 100
 async function sendExpoPushMessages(messages) {
   const chunkSize = 100;
@@ -4328,55 +4330,37 @@ async function syncLoudaPushPref(username, value) {
  * in the previous user's list too — and both accounts then pushed to the same
  * device. Drop the token from every other row before saving it here.
  *
- * The scan is an ILIKE over users.userType, so it is throttled per
- * (token, username) pair — an account switch is a different pair and always
- * runs, while the several registrations a single session triggers collapse
- * into one scan.
+ * Never skip this check on a rapid A → B → A switch.
  */
-const TOKEN_EVICTION_TTL = 60 * 1000;
-const tokenEvictionSeen = new Map();
-
 async function evictTokenFromOtherUsers(token, keepUsername) {
-  try {
-    const now = Date.now();
-    const key = `${token}\n${keepUsername}`;
-    if (now - (tokenEvictionSeen.get(key) || 0) < TOKEN_EVICTION_TTL) return 0;
-    if (tokenEvictionSeen.size > 2000) {
-      for (const [k, v] of tokenEvictionSeen) if (now - v > TOKEN_EVICTION_TTL) tokenEvictionSeen.delete(k);
-    }
-    tokenEvictionSeen.set(key, now);
+  // `_`/`%` inside the token behave as LIKE wildcards here; the exact token
+  // is re-checked against every parsed device below before any write, so a
+  // wider match is harmless.
+  const { data: rows, error } = await supabase
+    .from("users")
+    .select("username, userType")
+    .ilike("userType", `%${token}%`)
+    .neq("username", keepUsername)
+    .limit(50);
+  if (error) throw error;
+  if (!rows?.length) return 0;
 
-    // `_`/`%` inside the token behave as LIKE wildcards here; the exact token
-    // is re-checked against every parsed device below before any write, so a
-    // wider match is harmless.
-    const { data: rows, error } = await supabase
+  let cleaned = 0;
+  for (const row of rows) {
+    const devices = parseDevices(row.userType);
+    const next = devices.filter((d) => d && d.token !== token);
+    if (next.length === devices.length) continue;
+    const userType = JSON.stringify(next);
+    const { error: updErr } = await supabase
       .from("users")
-      .select("username, userType")
-      .ilike("userType", `%${token}%`)
-      .neq("username", keepUsername)
-      .limit(50);
-    if (error || !rows || !rows.length) return 0;
-
-    let cleaned = 0;
-    for (const row of rows) {
-      const devices = parseDevices(row.userType);
-      const next = devices.filter((d) => d && d.token !== token);
-      if (next.length === devices.length) continue;
-      const userType = JSON.stringify(next);
-      const { error: updErr } = await supabase
-        .from("users")
-        .update({ userType })
-        .eq("username", row.username);
-      if (updErr) continue;
-      cleaned++;
-      if (memoryDb && memoryDb.isReady) memoryDb.updateUser(row.username, { userType });
-    }
-    if (cleaned) console.log(`[PUSH] evicted a shared device token from ${cleaned} other account(s)`);
-    return cleaned;
-  } catch (e) {
-    console.warn("[PUSH] token eviction failed:", e);
-    return 0;
+      .update({ userType })
+      .eq("username", row.username);
+    if (updErr) throw updErr;
+    cleaned++;
+    if (memoryDb && memoryDb.isReady) memoryDb.updateUser(row.username, { userType });
   }
+  if (cleaned) console.log(`[PUSH] evicted a shared device token from ${cleaned} other account(s)`);
+  return cleaned;
 }
 
 /**
@@ -4439,7 +4423,7 @@ app.post("/register-token", async (req, res) => {
       if (memoryDb && memoryDb.isReady) {
         memoryDb.updateUser(username, { userType: JSON.stringify(nextDevices) });
       }
-      await syncLoudaPushPref(username, enabled !== false);
+      if (!nextDevices.length) await syncLoudaPushPref(username, false);
       return res.json({ ok: true, removed: true });
     }
 
@@ -4664,7 +4648,15 @@ async function runPushSendCycle() {
   if (pushSendBusy) return;
   pushSendBusy = true;
   try {
-    const claimed = claimPendingPushRows(100);
+    const batch = claimPendingPushRows(100);
+    if (!batch.length) return;
+    let claimed;
+    try {
+      claimed = await currentRecipients(supabase, batch, parseDevices);
+    } catch {
+      for (const row of batch) failPushRow(row, "Unable to verify device ownership");
+      return;
+    }
     if (!claimed.length) return;
 
     const messages = claimed.map((row) => ({
@@ -4675,6 +4667,7 @@ async function runPushSendCycle() {
       priority: "high",
       channelId: "messages",
       data: Object.assign({}, row.data || {}, {
+        recipientUsername: row.username,
         pushId: row.id,
         reminder: row.remindedAt ? "1" : "0",
       }),
@@ -4953,7 +4946,7 @@ app.get("/get-notifications", async (req, res) => {
     // a cap every poll shipped the whole history (tens of KB each time).
     const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 150, 1), 500);
     const all = user && Array.isArray(user.notifications) ? user.notifications : [];
-    return res.json(all.slice(0, limit));
+    return res.json(recentNotifications(all, limit, req.query.countOnly === "1"));
   } catch (err) {
     console.error("get-notifications err:", err);
     return res.status(500).json({ error: "internal server error" });
@@ -5135,47 +5128,18 @@ app.post("/trigger-notifications", async (req, res) => {
       return res.status(500).json({ error: "failed to fetch users" });
     }
 
-    const allMessages = [];
-
-    for (const u of users || []) {
-      if (String(u.disabled) === "true") continue;
-      const notifs = Array.isArray(u.notifications) ? u.notifications : [];
-      const devices = (() => {
-        try {
-          if (!u.userType) return [];
-          if (typeof u.userType === "string") return JSON.parse(u.userType || "[]");
-          return u.userType || [];
-        } catch (e) {
-          console.warn("parse userType in trigger:", e);
-          return [];
-        }
-      })();
-
-      const unread = notifs.filter((n) => !n.read);
-      if (unread.length === 0 || devices.length === 0) continue;
-
-      for (const n of unread) {
-        for (const d of devices) {
-          allMessages.push({
-            to: d.token,
-            sound: "default",
-            channelId: "messages",
-            title: n.title || "Textmob",
-            body: n.message || n.body || "You have a notification",
-            data: Object.assign({}, n.data || {}, { notificationId: n.id }),
-            _contentAvailable: true,
-          });
-        }
-      }
+    const alerts = (users || []).flatMap(user =>
+      pushReminders(user, parseDevices(user.userType).map(pushTokenOf)));
+    let sent = 0;
+    let resultsSummary = 0;
+    for (let i = 0; i < alerts.length; i += 100) {
+      const current = await currentRecipients(supabase, alerts.slice(i, i + 100), parseDevices);
+      if (!current.length) continue;
+      const results = await sendExpoPushMessages(current.map(row => row.message));
+      sent += current.length;
+      resultsSummary += results.length;
     }
-
-    if (allMessages.length === 0) {
-      return res.json({ ok: true, sent: 0 });
-    }
-
-    // send in batches
-    const results = await sendExpoPushMessages(allMessages);
-    return res.json({ ok: true, sent: allMessages.length, resultsSummary: results.length });
+    return res.json({ ok: true, sent, resultsSummary });
   } catch (err) {
     console.error("trigger-notifications err:", err);
     return res.status(500).json({ error: "internal server error" });

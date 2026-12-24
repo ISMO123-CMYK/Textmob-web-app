@@ -49,12 +49,14 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-async function deleteStaleApk() {
+async function cleanTemporaryFiles() {
   try {
     if (!FileSystem.cacheDirectory) return;
     const entries = await FileSystem.readDirectoryAsync(FileSystem.cacheDirectory);
     for (const name of entries) {
-      if (name.endsWith('.apk')) {
+      // Share receivers may read the file after the chooser has closed.
+      const match = /^(?:textmob-|textmob_|share-|snap-|tts_)(\d{13})(?:\.[a-z0-9]+)?$/i.exec(name);
+      if (name === APK_FILENAME || (match && Number(match[1]) < Date.now() - 86400000)) {
         await FileSystem.deleteAsync(FileSystem.cacheDirectory + name, { idempotent: true }).catch(() => {});
       }
     }
@@ -79,9 +81,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     if (startedRef.current) return;
     startedRef.current = true;
 
-    if (Platform.OS === 'android') {
-      deleteStaleApk();
-    }
+    if (Platform.OS !== 'web') void cleanTemporaryFiles();
 
     (async () => {
       try {

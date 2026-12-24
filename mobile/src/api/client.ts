@@ -35,6 +35,9 @@ function getFromCache(key: string): any {
 }
 
 function setCache(key: string, data: any, ttl = 30000) {
+  const now = Date.now();
+  for (const [id, entry] of responseCache) if (entry.expiry <= now) responseCache.delete(id);
+  if (responseCache.size >= 48) responseCache.delete(responseCache.keys().next().value!);
   responseCache.set(key, { data, expiry: Date.now() + ttl });
 }
 
@@ -72,7 +75,8 @@ export async function apiFetch<T = any>(
   // Retrying a timed-out write can duplicate a payment, submission or message.
   if (!cacheKey && !['/get-posts', '/snaps-feed'].includes(endpoint)) retries = 0;
   if (cacheKey) {
-    const cached = getFromCache(cacheKey);
+    // Socket events must see current badge counts, while concurrent reads can still share a request.
+    const cached = options.cache === 'no-store' ? null : getFromCache(cacheKey);
     if (cached) return { ok: true, data: cached, status: 200 };
     const inflight = inflightDedup.get(cacheKey);
     if (inflight) return inflight as Promise<ApiResponse<T>>;
@@ -144,7 +148,7 @@ export async function apiFetch<T = any>(
         };
       }
 
-      if (cacheKey && generation === cacheGeneration) {
+      if (cacheKey && options.cache !== 'no-store' && generation === cacheGeneration) {
         setCache(cacheKey, data);
       }
 

@@ -1,4 +1,5 @@
-﻿import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+﻿import { AppState } from 'react-native';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   View, FlatList, StyleSheet,
   ActivityIndicator, RefreshControl, Image, Modal,
@@ -215,7 +216,7 @@ export default function HomeScreen() {
     if (ids.length) markSeen(ids);
   });
   const isFocused = useIsFocused();
-  const [savingData, setSavingData] = useState(false);
+  const [savingData, setSavingData] = useState(true);
   const [offline, setOffline] = useState(false);
   useEffect(() => {
     if (!isFocused) return;
@@ -277,14 +278,19 @@ export default function HomeScreen() {
       fetchPosts(1, true);
     });
     return () => {
-      if (postsRef.current.length > 0) {
-        storage.setStore(key, JSON.stringify({
+      if (postsRef.current.length > 0 && postsRef.current.length <= 40) {
+        const snapshot = JSON.stringify({
           savedAt: Date.now(),
           posts: postsRef.current,
           page: pageRef.current,
           hasMore: hasMoreRef.current,
-        }));
+        });
+        if (snapshot.length <= 400000) {
+          void storage.setStore(key, snapshot);
+          return;
+        }
       }
+      void storage.removeStore(key);
     };
   }, [tab, username]);
 
@@ -635,12 +641,12 @@ export default function HomeScreen() {
   }, [username]);
 
   useEffect(() => {
-    if (feedTab === 'live') {
+    if (isFocused && feedTab === 'live') {
       loadLiveStreams();
-      const interval = setInterval(loadLiveStreams, 30000);
+      const interval = setInterval(() => { if (AppState.currentState === 'active') loadLiveStreams(); }, 60000);
       return () => clearInterval(interval);
     }
-  }, [feedTab, loadLiveStreams]);
+  }, [feedTab, isFocused, loadLiveStreams]);
 
   // Fetch suggestions
   useEffect(() => {
@@ -685,7 +691,7 @@ export default function HomeScreen() {
       <View>
         <PostCard
           post={item}
-          isActive={isFocused && item.id === activeSnap}
+          isActive={isFocused && !savingData && item.id === activeSnap}
           viewerCount={liveCounts[String(item.id)] || 0}
           rowReactions={reactionCountsCache[String(item.id)]}
           onNegativeSignal={handleNegativeSignal}
@@ -701,7 +707,7 @@ export default function HomeScreen() {
         {showSuggestion && <SuggestionSlot suggestions={suggestions} slotIndex={Math.floor(index / 5)} />}
       </View>
     );
-  }, [isFocused, activeSnap, liveCounts, reactionCountsCache, suggestions, toggleReactions, handleNegativeSignal, handlePollVote, handleComment, handleLike, handleReact, handleBlocked]);
+  }, [isFocused, savingData, activeSnap, liveCounts, reactionCountsCache, suggestions, toggleReactions, handleNegativeSignal, handlePollVote, handleComment, handleLike, handleReact, handleBlocked]);
 
   const s = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
 

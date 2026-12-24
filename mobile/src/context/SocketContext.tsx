@@ -27,6 +27,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   const [, forceUpdate] = useState(0);
 
   useEffect(() => {
+    if (!username) return;
     let mounted = true;
 
     try {
@@ -69,14 +70,14 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       mounted = false;
-      listenersRef.current.clear();
+      setIsConnected(false);
       if (socketRef.current) {
         socketRef.current.removeAllListeners();
         socketRef.current.disconnect();
       }
       socketRef.current = null;
     };
-  }, []);
+  }, [username]);
 
   // Register this device with the server's onlineUsers map so direct socket
   // events (discussion_unread / discussion_read / new-notification) reach us.

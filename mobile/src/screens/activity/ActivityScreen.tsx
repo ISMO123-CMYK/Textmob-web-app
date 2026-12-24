@@ -1,6 +1,6 @@
 ﻿import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, FlatList, StyleSheet,
+  AppState, View, FlatList, StyleSheet,
   ActivityIndicator, RefreshControl, Image,
 } from 'react-native';
 import { Alert } from '../../components/Alerts';
@@ -112,14 +112,13 @@ export default function ActivityScreen() {
 
   const fetchNotifications = useCallback(async () => {
     if (!username) { setLoading(false); return; }
-    setError('');
     try {
       const res = await getNotificationsAPI(username);
-      if (res.ok && res.data) {
-        setNotifications(res.data);
-      }
+      if (!res.ok || !Array.isArray(res.data)) throw new Error('Unavailable');
+      setNotifications(res.data);
+      setError('');
     } catch {
-      setError('Failed to load notifications');
+      setError('Couldn’t load notifications');
     }
     setLoading(false);
   }, [username]);
@@ -132,7 +131,7 @@ export default function ActivityScreen() {
   const isFocused = useIsFocused();
   useEffect(() => {
     if (!username || !isFocused) return;
-    const interval = setInterval(fetchNotifications, 60000);
+    const interval = setInterval(() => { if (AppState.currentState === 'active') fetchNotifications(); }, 120000);
     return () => clearInterval(interval);
   }, [username, isFocused, fetchNotifications]);
 
@@ -346,7 +345,15 @@ export default function ActivityScreen() {
           removeClippedSubviews
           contentContainerStyle={s.listContent}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} tintColor={colors.primary} />}
-          ListEmptyComponent={
+          ListHeaderComponent={error ? (
+            <View style={{ padding: 20, alignItems: 'center' }}>
+              <Text style={{ color: colors.textPrimary }}>{error}</Text>
+              <Ripple onPress={onRefresh} disabled={refreshing} style={{ padding: 14 }}>
+                <Text style={{ color: colors.primary }}>{refreshing ? 'Retrying…' : 'Try again'}</Text>
+              </Ripple>
+            </View>
+          ) : null}
+          ListEmptyComponent={error ? null :
             <View style={s.emptyState}>
               <View style={[s.emptyIconContainer, { backgroundColor: isDark ? '#303030' : '#f9fafb' }]}>
                 <Ionicons name="notifications-off-outline" size={32} color={colors.textSecondary} />
