@@ -13,7 +13,7 @@ import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
 import { SocketProvider } from './src/context/SocketContext';
 import { UploadProgressProvider } from './src/context/UploadProgressContext';
-import { UpdateProvider } from './src/context/UpdateContext';
+import { cleanTemporaryFiles } from './src/utils/cleanTemporaryFiles';
 import { initTracking, stopTracking } from './src/utils/analytics';
 import { setPushAccount, unregisterTokenFor, initPushNotifications, registerForPushNotificationsAsync } from './src/louda/push';
 import AuthStack from './src/navigation/AuthStack';
@@ -113,6 +113,9 @@ function AppNavigator({ shareIntentState }: { shareIntentState: any }) {
 export default function App() {
   // Subscribe to native shares before the app's providers mount.
   const shareIntentState = useShareIntent({ resetOnBackground: false });
+  useEffect(() => {
+    if (Platform.OS !== 'web') void cleanTemporaryFiles();
+  }, []);
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -121,9 +124,7 @@ export default function App() {
           <AuthProvider>
             <SocketProvider>
               <UploadProgressProvider>
-                <UpdateProvider>
-                  <AppNavigator shareIntentState={shareIntentState} />
-                </UpdateProvider>
+                <AppNavigator shareIntentState={shareIntentState} />
               </UploadProgressProvider>
             </SocketProvider>
           </AuthProvider>

@@ -37,7 +37,6 @@
     },
     "owner": "bossprogrammer20",
     "plugins": [
-      "./plugins/withInstallPackages",
       [
         "expo-share-intent",
         {
