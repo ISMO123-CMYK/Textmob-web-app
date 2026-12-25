@@ -30,8 +30,8 @@ async function fixture(t, ringMs = 4000, notifyIncoming) {
   });
   http.listen(0, '127.0.0.1');
   await once(http, 'listening');
-  function open(sub, options = {}) {
-    const socket = connect(`http://127.0.0.1:${http.address().port}`, {
+  function open(sub, options = {}, namespace = '') {
+    const socket = connect(`http://127.0.0.1:${http.address().port}${namespace}`, {
       reconnection: false, auth: { token: token(sub) }, ...options,
     });
     sockets.push(socket);
@@ -47,13 +47,14 @@ async function fixture(t, ringMs = 4000, notifyIncoming) {
 test('authenticated call, busy handling, two-device answer, scoped relay, and exactly one completed log', async t => {
   const { open, logs } = await fixture(t);
   const a = open('Alice', { transports: ['websocket'] });
-  const b = open('Bob', { transports: ['polling'] });
+  const b = open('Bob', { transports: ['polling'] }, '/calls');
   const b2 = open('Bob');
   const c = open('Charlie');
   await Promise.all([a, b, b2, c].map(socket => wait(socket, 'connect')));
   assert.deepEqual((await emit(a, 'call:config', null)).iceServers, [{ urls: 'stun:example.test' }]);
   const incoming = wait(b, 'call:incoming');
   const call = await emit(a, 'call:start', { to: 'Bob', media: 'video' });
+  assert.equal(call.reachable, true);
   assert.equal((await incoming).name, 'Alice');
   assert.match((await emit(c, 'call:start', { to: 'Bob', media: 'voice' })).error, /already/);
   const accepted = wait(a, 'call:accepted');
@@ -84,7 +85,7 @@ test('authenticated call, busy handling, two-device answer, scoped relay, and ex
 
 test('denied and expired credentials, blocked targets, missed calls and declines', async t => {
   const { open, logs } = await fixture(t, 250);
-  const invalid = open('bad', { auth: { token: 'bad-token' } });
+  const invalid = open('bad', { auth: { token: 'bad-token' } }, '/calls');
   const expired = open('expired', { auth: { token: token('expired', Date.now() - 1) } });
   const missed = open('Missed');
   const a = open('Alice');

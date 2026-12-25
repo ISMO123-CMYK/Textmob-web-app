@@ -33,6 +33,15 @@ export function createCallService({ secret, origins, iceServers, authorize, save
     perMessageDeflate: false,
   });
 
+  const namespaces = [io.of('/'), io.of('/calls')];
+
+  function emitTo(rooms, event, payload, except) {
+    for (const namespace of namespaces) {
+      const recipients = namespace.to(rooms);
+      (except ? recipients.except(except) : recipients).emit(event, payload);
+    }
+  }
+
   async function persist(log) {
     for (const delay of [0, 500, 2000, 8000]) {
       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
@@ -48,11 +57,11 @@ export function createCallService({ secret, origins, iceServers, authorize, save
     busy.delete(call.to);
     const seconds = call.startedAt ? Math.min(86400, Math.floor((Date.now() - call.startedAt) / 1000)) : 0;
     const { id, from, to, media } = call;
-    io.to(`user:${from}`).to(`user:${to}`).emit('call:ended', { id, outcome, seconds });
+    emitTo([`user:${from}`, `user:${to}`], 'call:ended', { id, outcome, seconds });
     void persist({ id, from, to, media, outcome, seconds });
   }
 
-  io.use((socket, next) => {
+  function authenticate(socket, next) {
     const identity = readIdentity(socket.handshake.auth?.token, secret);
     if (!identity) return next(new Error('Call session expired. Sign in again.'));
     if (identity.aud === 'louda-call-invite') {
@@ -61,9 +70,9 @@ export function createCallService({ secret, origins, iceServers, authorize, save
     }
     socket.data.identity = identity;
     next();
-  });
+  }
 
-  io.on('connection', socket => {
+  function handleConnection(socket) {
     const { sub: user, exp, aud, callId } = socket.data.identity;
     const scoped = aud === 'louda-call-invite';
     // A notification credential can only act on its one call.
@@ -103,10 +112,10 @@ export function createCallService({ secret, origins, iceServers, authorize, save
       busy.set(to, call.id);
       const id = call.id;
       call.timer = setTimeout(() => finish(call, 'missed'), ringMs);
-      const reachable = io.sockets.adapter.rooms.has(`ring:${to}`);
+      const reachable = namespaces.some(namespace => namespace.adapter.rooms.has(`ring:${to}`));
       ack({ id, name: names.toName, media, reachable: reachable || Boolean(notifyIncoming) });
       if (!reachable && !notifyIncoming) return finish(call, 'missed');
-      io.to(`ring:${to}`).emit('call:incoming', { id, name: names.fromName, media });
+      emitTo(`ring:${to}`, 'call:incoming', { id, name: names.fromName, media });
       if (notifyIncoming) {
         const expiresAt = Date.now() + ringMs;
         const claims = Buffer.from(JSON.stringify({ aud: 'louda-call-invite', sub: to, callId: id, exp: expiresAt })).toString('base64url');
@@ -127,8 +136,8 @@ export function createCallService({ secret, origins, iceServers, authorize, save
       clearTimeout(call.timer);
       call.timer = setTimeout(() => finish(call, 'failed'), connectMs);
       if (typeof ack === 'function') ack({ ok: true });
-      socket.to(`user:${user}`).emit('call:taken', { id });
-      io.to(call.fromSocket).emit('call:accepted', { id });
+      emitTo(`user:${user}`, 'call:taken', { id }, socket.id);
+      emitTo(call.fromSocket, 'call:accepted', { id });
     });
 
     socket.on('call:signal', (payload = {}) => {
@@ -141,9 +150,9 @@ export function createCallService({ secret, origins, iceServers, authorize, save
       if (!peer) return;
       if (description && typeof description.sdp === 'string' && description.sdp.length <= 32000 &&
           description.type === (socket.id === call.fromSocket ? 'offer' : 'answer')) {
-        io.to(peer).emit('call:signal', { id, description: { type: description.type, sdp: description.sdp } });
+        emitTo(peer, 'call:signal', { id, description: { type: description.type, sdp: description.sdp } });
       } else if (candidate && typeof candidate.candidate === 'string' && candidate.candidate.length <= 2048) {
-        io.to(peer).emit('call:signal', { id, candidate: {
+        emitTo(peer, 'call:signal', { id, candidate: {
           candidate: candidate.candidate, sdpMid: candidate.sdpMid, sdpMLineIndex: candidate.sdpMLineIndex,
         } });
       }
@@ -170,7 +179,12 @@ export function createCallService({ secret, origins, iceServers, authorize, save
       const call = calls.get(busy.get(user));
       if (call && (call.fromSocket === socket.id || call.toSocket === socket.id)) finish(call, call.startedAt ? 'completed' : 'failed');
     });
-  });
+  }
+
+  for (const namespace of namespaces) {
+    namespace.use(authenticate);
+    namespace.on('connection', handleConnection);
+  }
   return { http, io };
 }
 

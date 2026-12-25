@@ -1,0 +1,491 @@
+From 24bc78621b853bb1171c86da42235764de00b169 Mon Sep 17 00:00:00 2001
+From: gidado Toyin <gidadotoyin9@gmail.com>
+Date: Fri, 25 Dec 2026 22:17:35 +0100
+Subject: [PATCH] Restore standalone Louda calling deployment
+
+---
+ calling-service/README.md                   | 20 +++--
+ calling-service/server.mjs                  | 61 +++++++++------
+ calling-service/server.test.mjs             | 25 -------
+ client/src/louda/Calls.jsx                  |  7 +-
+ mobile/src/louda/components/CallsScreen.tsx |  8 +-
+ server.js                                   | 82 ++++++++++++---------
+ server/loudaCalls.js                        | 74 ++++++++++++-------
+ 7 files changed, 157 insertions(+), 120 deletions(-)
+
+diff --git a/calling-service/README.md b/calling-service/README.md
+index 0c45136..4df384d 100644
+--- a/calling-service/README.md
++++ b/calling-service/README.md
+@@ -1,9 +1,19 @@
+-# Louda calling on Textmob
++# Louda calling
+ 
+-Deploy Textmob's main API and the web frontend. Voice and video signaling runs on the API's `/calls` Socket.IO namespace. Android and iOS use the same API origin and require a build containing WebRTC.
++Louda uses this service for one-to-one voice and video signaling. WebRTC sends media directly when possible and uses a TURN relay when the network requires one. The service forwards call setup and ICE messages, tracks the call outcome, and asks the Textmob API to save the log in the conversation.
+ 
+-Open **Calls** after signing in normally. The API generates its own in-memory signing key at startup, so a server restart can require another normal sign-in. Run one API instance because active call state is process-local.
++## Deploy on Render
+ 
+-WebRTC uses direct media when possible. For restrictive networks, optionally configure `TURN_URLS` and `TURN_SHARED_SECRET` on the Textmob API using a compatible TURN provider. Include TCP and UDP relay URLs. `STUN_URL` is optional.
++1. Deploy the updated Textmob API first. Set `LOUDA_CALL_SECRET` on Textmob to a new random secret of at least 32 characters. Textmob uses its existing Louda database configuration and `LOUDA_BACKEND_URL` to find accounts and send call logs through the existing chat protocol.
++2. Create a Render Web Service from the Textmob repository. Use root directory `calling-service`, build command `npm ci`, start command `npm start` and health check path `/healthz`. Run one instance because the active calls are held in memory. An always-on instance avoids a cold start when placing a call.
++3. Set `LOUDA_CALL_SECRET` to the same value on the calling service. Set `TEXTMOB_API_URL` to the Textmob API origin for call sessions, call logs and push alerts, and `CALL_ORIGINS` to the comma-separated HTTPS origins that host your web client, such as `https://textmob.web.app`.
++4. For calls across restrictive networks, set `TURN_URLS` and `TURN_SHARED_SECRET` to the details from a coturn deployment that supports time-limited REST credentials. Include both UDP and TCP, and preferably a TLS endpoint on port 443. `STUN_URL` is optional. Render hosts the HTTPS signaling service. Deploy the TURN relay separately where UDP and TURN ports can be exposed.
++5. Build the web client with `VITE_LOUDA_CALL_URL=https://YOUR-SERVICE.onrender.com`. Build Android and iOS with `EXPO_PUBLIC_LOUDA_CALL_URL` set to the same URL. Native builds must include `react-native-webrtc`. Open **Calls** while signed in to Textmob. Sessions created before the calling update may need one regular Textmob sign-in. Active app sessions ring immediately. Signed, expiring notifications let Android and iOS users with notifications enabled open, answer or decline an incoming call. The app opens in the foreground before accessing the microphone or camera.
+ 
+-Run the signaling tests from this directory with `npm ci && npm test`. Test voice, video, minimized calls, and notification actions across two accounts after deployment.
++Call logs are normal direct messages using a versioned bracketed header. The calling service generates the log ID and retries transient failures. Textmob notification previews strip status reply headers. Any notifications generated independently by the existing Louda backend use its existing preview formatting.
++
++## Verify after deployment
++
++Open the Calls screen on two separate accounts, confirm each password, and test voice and video calls in both directions. Test missed calls, decline, end, mute and camera controls. Test Wi-Fi to mobile data and a restricted network that forces TURN relay. Test Answer and Decline from a backgrounded app and from a cold start on physical devices. Check that call outcomes appear in both conversations and that status reply notification previews show only the reply text.
++
++Run signaling tests locally with `npm test`.
+diff --git a/calling-service/server.mjs b/calling-service/server.mjs
+index 75d3950..c2d7b54 100644
+--- a/calling-service/server.mjs
++++ b/calling-service/server.mjs
+@@ -1,5 +1,6 @@
+ import { createServer } from 'node:http';
+ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
++import { pathToFileURL } from 'node:url';
+ import { Server } from 'socket.io';
+ 
+ function readIdentity(token, secret) {
+@@ -15,29 +16,22 @@ function readIdentity(token, secret) {
+   } catch { return null; }
+ }
+ 
+-export function createCallService({ secret, origins, iceServers, authorize, saveLog, notifyIncoming, namespace, ringMs = 30000, connectMs = 25000, port = 0, host = '0.0.0.0', server }) {
+-  if (!secret || secret.length < 32) throw new Error('Invalid call signing key');
++export function createCallService({ secret, origins, iceServers, authorize, saveLog, notifyIncoming, ringMs = 30000, connectMs = 25000 }) {
++  if (!secret || secret.length < 32) throw new Error('Configure LOUDA_CALL_SECRET');
+   const calls = new Map();
+   const busy = new Map();
+   const allowed = origin => !origin || origins.includes(origin);
+-  // Pass `namespace` to attach to an existing Socket.IO server (Textmob main API).
+-  // Without one, this process starts its own HTTP server and serves Socket.IO on it.
+-  // Call with a namespace from Textmob's main server to host calls on that one instead.
+-  const attached = namespace !== undefined;
+-  const http = namespace || server || createServer((req, res) => {
++  const http = createServer((req, res) => {
+     const ok = req.url === '/healthz' || req.url === '/';
+     res.writeHead(ok ? 200 : 404, { 'Content-Type': 'application/json' });
+     res.end(JSON.stringify({ ok, service: 'louda-calls' }));
+   });
+-  const io = namespace || new Server(http, {
++  const io = new Server(http, {
+     cors: { origin: (origin, cb) => cb(null, allowed(origin)) },
+     allowRequest: (req, cb) => cb(null, allowed(req.headers.origin)),
+     maxHttpBufferSize: 40 * 1024,
+     perMessageDeflate: false,
+   });
+-  if (server && !namespace) throw new Error('Pass http.Server with namespace when reusing a server.');
+-  if (!namespace && http && !http.listening) http.listen(port, host);
+-
+ 
+   async function persist(log) {
+     for (const delay of [0, 500, 2000, 8000]) {
+@@ -180,14 +174,39 @@ export function createCallService({ secret, origins, iceServers, authorize, save
+   return { http, io };
+ }
+ 
+-export function callIceServers(user) {
+-  const { TURN_URLS, TURN_SHARED_SECRET, STUN_URL } = process.env;
+-  const servers = [{ urls: STUN_URL || 'stun:stun.l.google.com:19302' }];
+-  if (TURN_URLS && TURN_SHARED_SECRET) {
+-    const username = `${Math.floor(Date.now() / 1000) + 8 * 3600}:${user}`;
+-    const credential = createHmac('sha1', TURN_SHARED_SECRET).update(username).digest('base64');
+-    servers.push({ urls: TURN_URLS.split(',').map(url => url.trim()), username, credential });
+-  }
+-  return servers;
++if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
++  const { LOUDA_CALL_SECRET: secret, TEXTMOB_API_URL, CALL_ORIGINS, TURN_URLS, TURN_SHARED_SECRET, STUN_URL } = process.env;
++  if (!TEXTMOB_API_URL || !CALL_ORIGINS) throw new Error('Configure TEXTMOB_API_URL and CALL_ORIGINS');
++  if (Boolean(TURN_URLS) !== Boolean(TURN_SHARED_SECRET)) throw new Error('Configure both TURN_URLS and TURN_SHARED_SECRET');
++  const internal = async (path, body) => {
++    const response = await fetch(new URL(`/api/calls/internal/${path}`, TEXTMOB_API_URL), {
++      method: 'POST', headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
++      body: JSON.stringify(body), signal: AbortSignal.timeout(path === 'log' ? 12000 : 5000),
++    });
++    if (!response.ok) throw new Error(`Louda API ${response.status}`);
++    return response.json();
++  };
++  const { http } = createCallService({
++    secret,
++    origins: [...CALL_ORIGINS.split(',').map(origin => origin.trim()), process.env.RENDER_EXTERNAL_URL].filter(Boolean),
++    iceServers: user => {
++      const servers = [{ urls: STUN_URL || 'stun:stun.l.google.com:19302' }];
++      if (TURN_URLS && TURN_SHARED_SECRET) {
++        const username = `${Math.floor(Date.now() / 1000) + 8 * 3600}:${user}`;
++        const credential = createHmac('sha1', TURN_SHARED_SECRET).update(username).digest('base64');
++        servers.push({ urls: TURN_URLS.split(',').map(url => url.trim()), username, credential });
++      }
++      return servers;
++    },
++    authorize: (from, to) => internal('authorize', { from, to }),
++    saveLog: log => internal('log', log),
++    notifyIncoming: TEXTMOB_API_URL ? async invite => {
++      const response = await fetch(new URL('/api/louda/call-notify', TEXTMOB_API_URL), {
++        method: 'POST', headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
++        body: JSON.stringify(invite), signal: AbortSignal.timeout(7000),
++      });
++      if (!response.ok) throw new Error('Call push request failed');
++    } : undefined,
++  });
++  http.listen(process.env.PORT || 3000, '0.0.0.0');
+ }
+-
+diff --git a/calling-service/server.test.mjs b/calling-service/server.test.mjs
+index 871fabf..007ed35 100644
+--- a/calling-service/server.test.mjs
++++ b/calling-service/server.test.mjs
+@@ -137,28 +137,3 @@ test('a push invite rings an offline user, opens the exact call, and cannot star
+   assert.equal((await end).outcome, 'completed');
+   assert.equal(logs.length, 1);
+ });
+-
+-test('Textmob can host authenticated calls on its existing Socket.IO namespace', async t => {
+-  const { createServer } = await import('node:http');
+-  const { Server } = await import('socket.io');
+-  const http = createServer();
+-  const io = new Server(http);
+-  createCallService({
+-    secret, namespace: io.of('/calls'),
+-    iceServers: () => [], authorize: async () => null, saveLog: async () => {},
+-  });
+-  const listening = once(http, 'listening');
+-  http.listen(0, '127.0.0.1');
+-  await listening;
+-  const url = `http://127.0.0.1:${http.address().port}/calls`;
+-  const caller = connect(url, { auth: { token: token('alice') }, reconnection: false });
+-  const invalid = connect(url, { auth: { token: 'invalid' }, reconnection: false });
+-  t.after(async () => {
+-    caller.close();
+-    invalid.close();
+-    await io.close();
+-  });
+-  const [, rejected] = await Promise.all([wait(caller, 'connect'), wait(invalid, 'connect_error')]);
+-  assert.match(rejected.message, /expired/);
+-  assert.deepEqual(await emit(caller, 'call:config', null), { iceServers: [], incoming: null });
+-});
+diff --git a/client/src/louda/Calls.jsx b/client/src/louda/Calls.jsx
+index 953ef48..8e1f580 100644
+--- a/client/src/louda/Calls.jsx
++++ b/client/src/louda/Calls.jsx
+@@ -3,6 +3,7 @@ import { ChevronDown, Mic, MicOff, Phone, PhoneOff, Video, VideoOff, X } from 'l
+ import { io } from 'socket.io-client';
+ import { callableContacts, createCallClient, getCallToken, initialCallState } from '../../../mobile/src/louda/callClient';
+ 
++const CALL_URL = import.meta.env.VITE_LOUDA_CALL_URL || 'https://textmob-web-app-dxqt.onrender.com';
+ 
+ function CallMedia({ stream, video, muted }) {
+   const setMedia = element => {
+@@ -23,7 +24,7 @@ export function Calls({ user, apiUrl, contacts, request, close }) {
+   const [errorId, setErrorId] = useState(null);
+   const [unlockRequest, setUnlockRequest] = useState(null);
+   const client = useMemo(() => createCallClient({
+-    openSocket: token => io(`${apiUrl}/calls`, { auth: { token }, tryAllTransports: true }),
++    openSocket: token => io(CALL_URL, { auth: { token }, tryAllTransports: true }),
+     capture: kind => {
+       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Calls require microphone access over HTTPS.');
+       return navigator.mediaDevices.getUserMedia({
+@@ -65,7 +66,7 @@ export function Calls({ user, apiUrl, contacts, request, close }) {
+   }
+ 
+   useEffect(() => {
+-    if (request && apiUrl && !state.online && !state.connecting) void connectCalls();
++    if (request && CALL_URL && !state.online && !state.connecting) void connectCalls();
+   }, [request, client]);
+ 
+   if (!request && !state.call) return null;
+@@ -121,7 +122,7 @@ export function Calls({ user, apiUrl, contacts, request, close }) {
+               <button className={action + ' bg-red-700 text-white'} onClick={() => client.end()}><PhoneOff size={16} /> {call.phase === 'incoming' ? 'Decline' : 'End call'}</button>
+             </div>
+           </>
+-        ) : !apiUrl ? <p className="m-0 text-sm">Calling is unavailable on this server.</p> : !state.online ? (
++        ) : !CALL_URL ? <p className="m-0 text-sm">Calling is unavailable on this server.</p> : !state.online ? (
+           <div>
+             {unlocking || state.connecting ? <p role="status">Connecting…</p> :
+               <button className={action} onClick={connectCalls}>Retry connection</button>}
+diff --git a/mobile/src/louda/components/CallsScreen.tsx b/mobile/src/louda/components/CallsScreen.tsx
+index b32c8bb..5d35f25 100644
+--- a/mobile/src/louda/components/CallsScreen.tsx
++++ b/mobile/src/louda/components/CallsScreen.tsx
+@@ -14,6 +14,7 @@ import { callableContacts, createCallClient, getCallToken, initialCallState, typ
+ import { CallStream, captureCall, createCallPeer } from './CallMedia';
+ import { useLoudaTheme } from './primitives';
+ 
++const URL = process.env.EXPO_PUBLIC_LOUDA_CALL_URL || 'https://textmob-web-app-dxqt.onrender.com';
+ export type CallRequest = { contact?: CallContact; media: CallMedia };
+ 
+ export function CallsScreen({ userId, contacts, request, invite, close }: {
+@@ -34,7 +35,7 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
+   const [authError, setAuthError] = useState('');
+   const [usedRequest, setUsedRequest] = useState<CallRequest | null>(null);
+   const client = useMemo(() => createCallClient({
+-    openSocket: token => io(`${API_BASE_URL}/calls`, { auth: { token }, tryAllTransports: true }),
++    openSocket: token => io(URL!, { auth: { token }, tryAllTransports: true }),
+     capture: captureCall,
+     createPeer: createCallPeer,
+     onChange: setState,
+@@ -60,6 +61,7 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
+     if (state.call && state.call.id !== invite.callId) return;
+     connectedInvite.current = invite;
+     setMinimized(false);
++    if (!URL) return;
+     setAuthError('');
+     if (state.call?.id !== invite.callId) void client.recoverIncoming(invite.token, invite.callId);
+   }, [client, foreground, invite, state.call]);
+@@ -101,7 +103,7 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
+   }
+ 
+   useEffect(() => {
+-    if (request && !invite && (!state.online || state.scoped) && !state.connecting && !state.call) void connectCalls();
++    if (request && !invite && URL && (!state.online || state.scoped) && !state.connecting && !state.call) void connectCalls();
+   }, [request, invite, userId, username, client]);
+ 
+   const call = state.call;
+@@ -164,7 +166,7 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
+               </>}
+             {action(call.phase === 'incoming' ? 'Decline' : 'End call', client.end, { fill: '#b91c1c' })}
+           </View>
+-        </>
++        </> : !URL ? <Text style={{ color: p.textMuted }}>Calling is unavailable on this server.</Text>
+           : invite ? (state.connecting ? <Text style={{ color: p.textMuted }}>Opening call…</Text> : null)
+           : !state.online || state.scoped ? <>
+           {busy || state.connecting ? <Text style={{ color: p.textMuted }}>Connecting…</Text> :
+diff --git a/server.js b/server.js
+index 2df6cc5..fc637e2 100644
+--- a/server.js
++++ b/server.js
+@@ -1026,6 +1026,7 @@ app.get("/live/:postId/:file", async (req, res) => {
+ 
+ // Array of domains to ping
+ const domains = [
++  'https://textmob-web-app-dxqt.onrender.com/healthz',
+   'https://textmob-web-app.onrender.com',
+   'https://louda-back-end.onrender.com',
+   'https://astrasearch-r1re.onrender.com',
+@@ -3472,12 +3473,11 @@ const LOUDA_AI_USERNAME = 'louda_ai';
+ const LOUDA_AI_ID = '11111111-1111-1111-1111-111111111111';
+ const LOUDA_BACKEND_URL = process.env.LOUDA_BACKEND_URL || 'https://louda-back-end.onrender.com';
+ let loudaReportSocketModule;
+-const loudaCalls = require('./server/loudaCalls')({
++app.use('/api/calls', require('./server/loudaCalls')({
+   textmob: supabase,
+   louda: loudaSupabase,
+   saveCallLog: require('./server/loudaCallLog')({ louda: loudaSupabase, origin: LOUDA_BACKEND_URL }),
+-});
+-app.use('/api/calls', loudaCalls.router);
++}));
+ 
+ 
+ async function loudaChatWithOwner(toUserId) {
+@@ -4837,26 +4837,47 @@ async function runPushSweep() {
+   }
+ }
+ 
+-async function sendIncomingLoudaCall({ id, to, media, fromName, expiresAt, token }) {
+-  const recipients = await resolvePushRecipients([to]);
+-  const remaining = Math.ceil((expiresAt - Date.now()) / 1000);
+-  if (remaining <= 0) return;
+-  const messages = recipients.flatMap(recipient => recipient.tokens.map(device => ({
+-    to: device,
+-    title: media === "video" ? "Incoming video call" : "Incoming voice call",
+-    body: typeof fromName === "string" ? fromName.trim().slice(0, 80) || "Louda" : "Louda",
+-    sound: "default",
+-    priority: "high",
+-    channelId: "louda-calls",
+-    categoryId: "louda-call",
+-    ttl: remaining,
+-    expiration: Math.floor(expiresAt / 1000),
+-    data: { type: "louda-call", callId: id, expiresAt, token, recipientUsername: recipient.username },
+-  })));
+-  const results = messages.length ? await sendExpoPushMessages(messages) : [];
+-  const queued = results.reduce((total, result) => total + (Array.isArray(result.data) ? result.data.filter(ticket => ticket.status === "ok").length : 0), 0);
+-  if (messages.length && !queued) throw new Error('Call notifications could not be queued');
+-}
++// The call service has already authenticated and authorized the caller.
++app.post("/api/louda/call-notify", async (req, res) => {
++  const secret = process.env.LOUDA_CALL_SECRET || "";
++  const provided = Buffer.from(req.get("authorization") || "");
++  const expected = Buffer.from(`Bearer ${secret}`);
++  if (secret.length < 32 || provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) {
++    return res.sendStatus(401);
++  }
++  const { id, to, media, fromName, expiresAt, token } = req.body || {};
++  const ttl = Math.ceil((expiresAt - Date.now()) / 1000);
++  const validId = value => typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value);
++  if (!validId(id) || !validId(to) || !["voice", "video"].includes(media) || !Number.isFinite(ttl) ||
++      ttl <= 0 || ttl > 60 || typeof token !== "string" || token.length > 1024) {
++    return res.sendStatus(400);
++  }
++
++  try {
++    const recipients = await resolvePushRecipients([to]);
++    const remaining = Math.ceil((expiresAt - Date.now()) / 1000);
++    if (remaining <= 0) return res.json({ ok: true, queued: 0 });
++    const messages = recipients.flatMap(recipient => recipient.tokens.map(device => ({
++      to: device,
++      title: media === "video" ? "Incoming video call" : "Incoming voice call",
++      body: typeof fromName === "string" ? fromName.trim().slice(0, 80) || "Louda" : "Louda",
++      sound: "default",
++      priority: "high",
++      channelId: "louda-calls",
++      categoryId: "louda-call",
++      ttl: remaining,
++      expiration: Math.floor(expiresAt / 1000),
++      data: { type: "louda-call", callId: id, expiresAt, token, recipientUsername: recipient.username },
++    })));
++    const results = messages.length ? await sendExpoPushMessages(messages) : [];
++    const queued = results.reduce((total, result) => total + (Array.isArray(result.data) ? result.data.filter(ticket => ticket.status === "ok").length : 0), 0);
++    if (messages.length && !queued) return res.sendStatus(502);
++    res.json({ ok: true, queued });
++  } catch (error) {
++    console.error("[CALL PUSH]", error.message);
++    res.sendStatus(502);
++  }
++});
+ 
+ /**
+  * POST /api/louda/message-notify
+@@ -16184,19 +16205,8 @@ setInterval(() => {
+ }, 5 * 60 * 1000);
+ 
+ if (require.main === module) {
+-  import('./calling-service/server.mjs').then(({ createCallService, callIceServers }) => {
+-    createCallService({
+-      namespace: io.of('/calls'),
+-      secret: loudaCalls.secret,
+-      iceServers: callIceServers,
+-      authorize: loudaCalls.authorize,
+-      saveLog: loudaCalls.saveLog,
+-      notifyIncoming: sendIncomingLoudaCall,
+-    });
+-    server.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
+-  }).catch(error => {
+-    console.error('Textmob server startup failed:', error.message);
+-    process.exit(1);
++  server.listen(PORT, () => {
++    console.log(`Server running on http://localhost:${PORT}`);
+   });
+ }
+ 
+diff --git a/server/loudaCalls.js b/server/loudaCalls.js
+index 33ed3f4..30109df 100644
+--- a/server/loudaCalls.js
++++ b/server/loudaCalls.js
+@@ -1,5 +1,5 @@
+ const { Router } = require('express');
+-const { createHmac, timingSafeEqual, randomBytes } = require('node:crypto');
++const { createHmac, timingSafeEqual } = require('node:crypto');
+ 
+ const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+ const normalizePhone = phone => {
+@@ -12,10 +12,9 @@ const SYSTEM_CONTACTS = new Set(['11111111-1111-1111-1111-111111111111', '222222
+ const equal = (a, b) => typeof a === 'string' && typeof b === 'string' &&
+     Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+ 
+-// Both issuers and the socket namespace run in the same Textmob process.
+-const secret = randomBytes(32).toString('hex');
+-
+ function signSession(aud, sub, duration) {
++    const secret = process.env.LOUDA_CALL_SECRET || '';
++    if (secret.length < 32) return undefined;
+     const claims = Buffer.from(JSON.stringify({ aud, sub, exp: Date.now() + duration })).toString('base64url');
+     return `${claims}.${createHmac('sha256', secret).update(claims).digest('base64url')}`;
+ }
+@@ -24,7 +23,7 @@ function readLoginSession(header) {
+     try {
+         const match = /^Bearer ([\w-]+)\.([\w-]+)$/.exec(header || '');
+         if (!match || header.length > 2048) return null;
+-        const expected = createHmac('sha256', secret).update(match[1]).digest('base64url');
++        const expected = createHmac('sha256', process.env.LOUDA_CALL_SECRET).update(match[1]).digest('base64url');
+         if (!equal(expected, match[2])) return null;
+         const claims = JSON.parse(Buffer.from(match[1], 'base64url').toString());
+         return claims.aud === 'textmob-call-login' && typeof claims.sub === 'string' && claims.exp > Date.now() ? claims.sub : null;
+@@ -38,6 +37,16 @@ module.exports = function callRoutes({ textmob, louda, saveCallLog }) {
+         if (error) throw error;
+         return data;
+     }
++    function configured(req, res, next) {
++        if ((process.env.LOUDA_CALL_SECRET || '').length < 32) return res.sendStatus(503);
++        next();
++    }
++    function internal(req, res, next) {
++        if (!equal(req.get('authorization'), `Bearer ${process.env.LOUDA_CALL_SECRET}`)) return res.sendStatus(401);
++        next();
++    }
++    router.use(configured);
++
+     router.post('/session', async (req, res, next) => {
+         try {
+             const username = readLoginSession(req.get('authorization'));
+@@ -56,29 +65,40 @@ module.exports = function callRoutes({ textmob, louda, saveCallLog }) {
+         } catch (error) { next(error); }
+     });
+ 
+-    async function authorize(from, to) {
+-        if (![from, to].every(id => typeof id === 'string' && UUID.test(id)) || from === to ||
+-            SYSTEM_CONTACTS.has(from) || SYSTEM_CONTACTS.has(to)) return null;
+-        const [caller, recipient] = await Promise.all([
+-            findUser(from, 'username,full_name,preferences,contacts'),
+-            findUser(to, 'username,full_name,preferences'),
+-        ]);
+-        if (!caller || !recipient || caller.preferences?.blocked_users?.includes(to) ||
+-            recipient.preferences?.blocked_users?.includes(from)) return null;
+-        if (!caller.contacts?.some(contact => contact.id === to)) {
+-            const { data, error } = await louda.from('chats').select('participant_ids')
+-                .contains('participant_ids', [from, to]).limit(1).maybeSingle();
+-            if (error) throw error;
+-            if (data?.participant_ids?.length !== 2) return null;
+-        }
+-        return { fromName: caller.full_name || caller.username, toName: recipient.full_name || recipient.username };
+-    }
++    router.use('/internal', internal);
++    router.post('/internal/authorize', async (req, res, next) => {
++        try {
++            const { from, to } = req.body || {};
++            if (![from, to].every(id => typeof id === 'string' && UUID.test(id)) || from === to ||
++                SYSTEM_CONTACTS.has(from) || SYSTEM_CONTACTS.has(to)) return res.sendStatus(403);
++            const [caller, recipient] = await Promise.all([
++                findUser(from, 'username,full_name,preferences,contacts'),
++                findUser(to, 'username,full_name,preferences'),
++            ]);
++            if (!caller || !recipient || caller.preferences?.blocked_users?.includes(to) ||
++                recipient.preferences?.blocked_users?.includes(from)) return res.sendStatus(403);
++            if (!caller.contacts?.some(contact => contact.id === to)) {
++                const { data, error } = await louda.from('chats').select('participant_ids')
++                    .contains('participant_ids', [from, to]).limit(1).maybeSingle();
++                if (error) throw error;
++                if (data?.participant_ids?.length !== 2) return res.sendStatus(403);
++            }
++            res.json({ fromName: caller.full_name || caller.username, toName: recipient.full_name || recipient.username });
++        } catch (error) { next(error); }
++    });
+ 
+-    function saveLog({ id, from, to, media, outcome, seconds }) {
+-        const metadata = encodeURIComponent(JSON.stringify({ id, media, outcome, seconds }));
+-        return saveCallLog(from, to, id, `[louda:v1:call:${metadata}]`);
+-    }
+-    return { router, authorize, saveLog, secret };
++    router.post('/internal/log', async (req, res, next) => {
++        try {
++            const { id, from, to, media, outcome, seconds } = req.body || {};
++            if (![id, from, to].every(value => typeof value === 'string' && UUID.test(value)) || from === to ||
++                !['voice', 'video'].includes(media) || !['completed', 'missed', 'declined', 'cancelled', 'failed'].includes(outcome) ||
++                !Number.isInteger(seconds) || seconds < 0 || seconds > 86400 || SYSTEM_CONTACTS.has(from) || SYSTEM_CONTACTS.has(to)) return res.sendStatus(400);
++            const metadata = encodeURIComponent(JSON.stringify({ id, media, outcome, seconds }));
++            const chatId = await saveCallLog(from, to, id, `[louda:v1:call:${metadata}]`);
++            res.json({ chatId });
++        } catch (error) { next(error); }
++    });
++    return router;
+ };
+ 
+ module.exports.createLoginSession = username => signSession('textmob-call-login', username, 30 * 86400000);
+-- 
+2.56.1
+

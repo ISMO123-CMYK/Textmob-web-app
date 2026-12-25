@@ -1,0 +1,149 @@
+From c3fdcffcaa37fffcc72d7ccf1c985d69eb291b73 Mon Sep 17 00:00:00 2001
+From: gidado Toyin <gidadotoyin9@gmail.com>
+Date: Fri, 25 Dec 2026 22:55:58 +0100
+Subject: [PATCH] Support legacy Louda calling namespace
+
+---
+ calling-service/server.mjs      | 36 +++++++++++++++++++++++----------
+ calling-service/server.test.mjs |  9 +++++----
+ 2 files changed, 30 insertions(+), 15 deletions(-)
+
+diff --git a/calling-service/server.mjs b/calling-service/server.mjs
+index c2d7b54..f47929e 100644
+--- a/calling-service/server.mjs
++++ b/calling-service/server.mjs
+@@ -33,6 +33,15 @@ export function createCallService({ secret, origins, iceServers, authorize, save
+     perMessageDeflate: false,
+   });
+ 
++  const namespaces = [io.of('/'), io.of('/calls')];
++
++  function emitTo(rooms, event, payload, except) {
++    for (const namespace of namespaces) {
++      const recipients = namespace.to(rooms);
++      (except ? recipients.except(except) : recipients).emit(event, payload);
++    }
++  }
++
+   async function persist(log) {
+     for (const delay of [0, 500, 2000, 8000]) {
+       if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+@@ -48,11 +57,11 @@ export function createCallService({ secret, origins, iceServers, authorize, save
+     busy.delete(call.to);
+     const seconds = call.startedAt ? Math.min(86400, Math.floor((Date.now() - call.startedAt) / 1000)) : 0;
+     const { id, from, to, media } = call;
+-    io.to(`user:${from}`).to(`user:${to}`).emit('call:ended', { id, outcome, seconds });
++    emitTo([`user:${from}`, `user:${to}`], 'call:ended', { id, outcome, seconds });
+     void persist({ id, from, to, media, outcome, seconds });
+   }
+ 
+-  io.use((socket, next) => {
++  function authenticate(socket, next) {
+     const identity = readIdentity(socket.handshake.auth?.token, secret);
+     if (!identity) return next(new Error('Call session expired. Sign in again.'));
+     if (identity.aud === 'louda-call-invite') {
+@@ -61,9 +70,9 @@ export function createCallService({ secret, origins, iceServers, authorize, save
+     }
+     socket.data.identity = identity;
+     next();
+-  });
++  }
+ 
+-  io.on('connection', socket => {
++  function handleConnection(socket) {
+     const { sub: user, exp, aud, callId } = socket.data.identity;
+     const scoped = aud === 'louda-call-invite';
+     // A notification credential can only act on its one call.
+@@ -103,10 +112,10 @@ export function createCallService({ secret, origins, iceServers, authorize, save
+       busy.set(to, call.id);
+       const id = call.id;
+       call.timer = setTimeout(() => finish(call, 'missed'), ringMs);
+-      const reachable = io.sockets.adapter.rooms.has(`ring:${to}`);
++      const reachable = namespaces.some(namespace => namespace.adapter.rooms.has(`ring:${to}`));
+       ack({ id, name: names.toName, media, reachable: reachable || Boolean(notifyIncoming) });
+       if (!reachable && !notifyIncoming) return finish(call, 'missed');
+-      io.to(`ring:${to}`).emit('call:incoming', { id, name: names.fromName, media });
++      emitTo(`ring:${to}`, 'call:incoming', { id, name: names.fromName, media });
+       if (notifyIncoming) {
+         const expiresAt = Date.now() + ringMs;
+         const claims = Buffer.from(JSON.stringify({ aud: 'louda-call-invite', sub: to, callId: id, exp: expiresAt })).toString('base64url');
+@@ -127,8 +136,8 @@ export function createCallService({ secret, origins, iceServers, authorize, save
+       clearTimeout(call.timer);
+       call.timer = setTimeout(() => finish(call, 'failed'), connectMs);
+       if (typeof ack === 'function') ack({ ok: true });
+-      socket.to(`user:${user}`).emit('call:taken', { id });
+-      io.to(call.fromSocket).emit('call:accepted', { id });
++      emitTo(`user:${user}`, 'call:taken', { id }, socket.id);
++      emitTo(call.fromSocket, 'call:accepted', { id });
+     });
+ 
+     socket.on('call:signal', (payload = {}) => {
+@@ -141,9 +150,9 @@ export function createCallService({ secret, origins, iceServers, authorize, save
+       if (!peer) return;
+       if (description && typeof description.sdp === 'string' && description.sdp.length <= 32000 &&
+           description.type === (socket.id === call.fromSocket ? 'offer' : 'answer')) {
+-        io.to(peer).emit('call:signal', { id, description: { type: description.type, sdp: description.sdp } });
++        emitTo(peer, 'call:signal', { id, description: { type: description.type, sdp: description.sdp } });
+       } else if (candidate && typeof candidate.candidate === 'string' && candidate.candidate.length <= 2048) {
+-        io.to(peer).emit('call:signal', { id, candidate: {
++        emitTo(peer, 'call:signal', { id, candidate: {
+           candidate: candidate.candidate, sdpMid: candidate.sdpMid, sdpMLineIndex: candidate.sdpMLineIndex,
+         } });
+       }
+@@ -170,7 +179,12 @@ export function createCallService({ secret, origins, iceServers, authorize, save
+       const call = calls.get(busy.get(user));
+       if (call && (call.fromSocket === socket.id || call.toSocket === socket.id)) finish(call, call.startedAt ? 'completed' : 'failed');
+     });
+-  });
++  }
++
++  for (const namespace of namespaces) {
++    namespace.use(authenticate);
++    namespace.on('connection', handleConnection);
++  }
+   return { http, io };
+ }
+ 
+diff --git a/calling-service/server.test.mjs b/calling-service/server.test.mjs
+index 007ed35..0c61836 100644
+--- a/calling-service/server.test.mjs
++++ b/calling-service/server.test.mjs
+@@ -30,8 +30,8 @@ async function fixture(t, ringMs = 4000, notifyIncoming) {
+   });
+   http.listen(0, '127.0.0.1');
+   await once(http, 'listening');
+-  function open(sub, options = {}) {
+-    const socket = connect(`http://127.0.0.1:${http.address().port}`, {
++  function open(sub, options = {}, namespace = '') {
++    const socket = connect(`http://127.0.0.1:${http.address().port}${namespace}`, {
+       reconnection: false, auth: { token: token(sub) }, ...options,
+     });
+     sockets.push(socket);
+@@ -47,13 +47,14 @@ async function fixture(t, ringMs = 4000, notifyIncoming) {
+ test('authenticated call, busy handling, two-device answer, scoped relay, and exactly one completed log', async t => {
+   const { open, logs } = await fixture(t);
+   const a = open('Alice', { transports: ['websocket'] });
+-  const b = open('Bob', { transports: ['polling'] });
++  const b = open('Bob', { transports: ['polling'] }, '/calls');
+   const b2 = open('Bob');
+   const c = open('Charlie');
+   await Promise.all([a, b, b2, c].map(socket => wait(socket, 'connect')));
+   assert.deepEqual((await emit(a, 'call:config', null)).iceServers, [{ urls: 'stun:example.test' }]);
+   const incoming = wait(b, 'call:incoming');
+   const call = await emit(a, 'call:start', { to: 'Bob', media: 'video' });
++  assert.equal(call.reachable, true);
+   assert.equal((await incoming).name, 'Alice');
+   assert.match((await emit(c, 'call:start', { to: 'Bob', media: 'voice' })).error, /already/);
+   const accepted = wait(a, 'call:accepted');
+@@ -84,7 +85,7 @@ test('authenticated call, busy handling, two-device answer, scoped relay, and ex
+ 
+ test('denied and expired credentials, blocked targets, missed calls and declines', async t => {
+   const { open, logs } = await fixture(t, 250);
+-  const invalid = open('bad', { auth: { token: 'bad-token' } });
++  const invalid = open('bad', { auth: { token: 'bad-token' } }, '/calls');
+   const expired = open('expired', { auth: { token: token('expired', Date.now() - 1) } });
+   const missed = open('Missed');
+   const a = open('Alice');
+-- 
+2.56.1
+
