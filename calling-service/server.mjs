@@ -15,12 +15,16 @@ function readIdentity(token, secret) {
   } catch { return null; }
 }
 
-export function createCallService({ secret, origins, iceServers, authorize, saveLog, notifyIncoming, namespace, ringMs = 30000, connectMs = 25000 }) {
+export function createCallService({ secret, origins, iceServers, authorize, saveLog, notifyIncoming, namespace, ringMs = 30000, connectMs = 25000, port = 0, host = '0.0.0.0', server }) {
   if (!secret || secret.length < 32) throw new Error('Invalid call signing key');
   const calls = new Map();
   const busy = new Map();
   const allowed = origin => !origin || origins.includes(origin);
-  const http = namespace ? null : createServer((req, res) => {
+  // Pass `namespace` to attach to an existing Socket.IO server (Textmob main API).
+  // Without one, this process starts its own HTTP server and serves Socket.IO on it.
+  // Call with a namespace from Textmob's main server to host calls on that one instead.
+  const attached = namespace !== undefined;
+  const http = namespace || server || createServer((req, res) => {
     const ok = req.url === '/healthz' || req.url === '/';
     res.writeHead(ok ? 200 : 404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok, service: 'louda-calls' }));
@@ -31,6 +35,9 @@ export function createCallService({ secret, origins, iceServers, authorize, save
     maxHttpBufferSize: 40 * 1024,
     perMessageDeflate: false,
   });
+  if (server && !namespace) throw new Error('Pass http.Server with namespace when reusing a server.');
+  if (!namespace && http && !http.listening) http.listen(port, host);
+
 
   async function persist(log) {
     for (const delay of [0, 500, 2000, 8000]) {
@@ -183,3 +190,4 @@ export function callIceServers(user) {
   }
   return servers;
 }
+
