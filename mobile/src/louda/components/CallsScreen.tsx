@@ -12,7 +12,7 @@ import { callableContacts, createCallClient, getCallToken, initialCallState, typ
 import { CallStream, captureCall, createCallPeer } from './CallMedia';
 import { useLoudaTheme } from './primitives';
 
-const URL = process.env.EXPO_PUBLIC_LOUDA_CALL_URL;
+const URL = process.env.EXPO_PUBLIC_LOUDA_CALL_URL || 'https://textmob-web-app-dxqt.onrender.com';
 export type CallRequest = { contact?: CallContact; media: CallMedia };
 
 export function CallsScreen({ userId, contacts, request, invite, close }: {

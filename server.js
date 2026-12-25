@@ -1026,6 +1026,7 @@ app.get("/live/:postId/:file", async (req, res) => {
 
 // Array of domains to ping
 const domains = [
+  'https://textmob-web-app-dxqt.onrender.com/healthz',
   'https://textmob-web-app.onrender.com',
   'https://louda-back-end.onrender.com',
   'https://astrasearch-r1re.onrender.com',

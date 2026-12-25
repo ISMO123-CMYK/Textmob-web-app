@@ -3,7 +3,7 @@ import { ChevronDown, Mic, MicOff, Phone, PhoneOff, Video, VideoOff, X } from 'l
 import { io } from 'socket.io-client';
 import { callableContacts, createCallClient, getCallToken, initialCallState } from '../../../mobile/src/louda/callClient';
 
-const CALL_URL = import.meta.env.VITE_LOUDA_CALL_URL;
+const CALL_URL = import.meta.env.VITE_LOUDA_CALL_URL || 'https://textmob-web-app-dxqt.onrender.com';
 
 function CallMedia({ stream, video, muted }) {
   const setMedia = element => {
