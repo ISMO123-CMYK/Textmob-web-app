@@ -114,6 +114,30 @@ async function smoke(engine) {
   }
   try {
     await page.addInitScript(() => localStorage.setItem('textmob_feed_onboarded', '1'));
+    if (process.env.CALL_MESSAGE_TEST) {
+      await page.addInitScript(() => localStorage.setItem('currentUser', 'luna'));
+      const call = encodeURIComponent(JSON.stringify({ id: 'call-1', media: 'voice', outcome: 'completed', seconds: 71 }));
+      const status = encodeURIComponent(JSON.stringify({ id: 's1', preview: 'Friday!' }));
+      fixtures['/api/chats/single/c1'] = { messages: [
+        message,
+        { ...message, id: 'call-log', text: `[louda:v1:call:${call}]` },
+        { ...message, id: 'status-reply', text: `[louda:v1:status:${status}]\nLooks good!` },
+      ] };
+      await visit('/chats', 'Meet at seven?');
+      await tap('Remi');
+      await see('Voice call · 1:11');
+      await see('Looks good!');
+      assert.doesNotMatch(await page.locator('body').innerText(), /louda:v1/);
+      await tap('Friday!');
+      const reply = page.getByPlaceholder('Reply...');
+      await reply.fill('See you Friday');
+      await reply.press('Enter');
+      await see('Reply sent');
+      assert.match(sent.at(-1).message.text, /^\[louda:v1:status:[^\]]+\]\nSee you Friday$/);
+      assert.deepEqual(errors, []);
+      console.log(engine, 'PASS call log rendering, status quote and bracketed reply');
+      return;
+    }
     if (process.env.ACTIVITY_TEST) {
       await page.addInitScript(() => localStorage.setItem('currentUser', 'luna'));
       fixtures['/get-notifications'] = { simulateUnavailable: true };
@@ -411,6 +435,11 @@ async function smoke(engine) {
           await page.waitForFunction(() => window.__shared?.url === 'https://textmob.web.app/snaps/p1');
         }
       }
+      if (pattern === '/accountscenter') {
+        await see('Delete account on web');
+        await tap('Overview');
+        await see('Switch to Organisation');
+      }
       if (pattern === '/chats') {
         await button('New message'); await see('Search Textmob');
       }
@@ -474,6 +503,8 @@ async function smoke(engine) {
       await button('Close menu');
       await button('Comments'); await see('Comments');
     }
+    await visit('/events', 'No upcoming events.');
+    await visit('/create-event', 'Events are public');
     for (const [tab, title] of Object.entries({
       home: 'Overview', analytics: 'Analytics', snaps: 'Snaps Studio', grow: 'Milestones',
       prefs: 'Theme', push: 'Push Notifications', leaderboard: 'Hall of Fame',

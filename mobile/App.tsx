@@ -1,4 +1,5 @@
 import 'react-native-gesture-handler';
+import { CallOverlay } from './src/louda/components/CallOverlay';
 import React, { useEffect, useState } from 'react';
 import { Typography } from './src/components/Text';
 import { StatusBar } from 'expo-status-bar';
@@ -99,7 +100,7 @@ function AppNavigator({ shareIntentState }: { shareIntentState: any }) {
     <ErrorBoundary>
       <NavigationContainer ref={navigationRef} linking={linking}>
         <StatusBar style={isDark ? 'light' : 'dark'} />
-        {isDisabled ? <DisabledScreen /> : user ? <ShareProvider key={user.username}><RootNavigator /></ShareProvider> : <AuthStack />}
+        {isDisabled ? <DisabledScreen /> : user ? <ShareProvider key={user.username}><CallOverlay><RootNavigator /></CallOverlay></ShareProvider> : <AuthStack />}
         {!isDisabled && hasShareIntent && (!shareLogin || user) && (
           <React.Suspense fallback={null}>
             <ShareToTextmobScreen intent={shareIntent} onLogin={() => { setShareLogin(true); navigationRef.navigate('Login'); }} onDone={() => resetShareIntent()} />

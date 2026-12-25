@@ -4699,6 +4699,7 @@ async function runPushSendCycle() {
       sound: "default",
       priority: "high",
       channelId: "messages",
+      ...((row.type === "louda" || row.data?.postId || row.data?.snapId) ? { categoryId: "textmob-reply" } : {}),
       data: Object.assign({}, row.data || {}, {
         recipientUsername: row.username,
         pushId: row.id,
@@ -4828,6 +4829,48 @@ async function runPushSweep() {
   }
 }
 
+// The call service has already authenticated and authorized the caller.
+app.post("/api/louda/call-notify", async (req, res) => {
+  const secret = process.env.LOUDA_CALL_SECRET || "";
+  const provided = Buffer.from(req.get("authorization") || "");
+  const expected = Buffer.from(`Bearer ${secret}`);
+  if (secret.length < 32 || provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) {
+    return res.sendStatus(401);
+  }
+  const { id, to, media, fromName, expiresAt, token } = req.body || {};
+  const ttl = Math.ceil((expiresAt - Date.now()) / 1000);
+  const validId = value => typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value);
+  if (!validId(id) || !validId(to) || !["voice", "video"].includes(media) || !Number.isFinite(ttl) ||
+      ttl <= 0 || ttl > 60 || typeof token !== "string" || token.length > 1024) {
+    return res.sendStatus(400);
+  }
+
+  try {
+    const recipients = await resolvePushRecipients([to]);
+    const remaining = Math.ceil((expiresAt - Date.now()) / 1000);
+    if (remaining <= 0) return res.json({ ok: true, queued: 0 });
+    const messages = recipients.flatMap(recipient => recipient.tokens.map(device => ({
+      to: device,
+      title: media === "video" ? "Incoming video call" : "Incoming voice call",
+      body: typeof fromName === "string" ? fromName.trim().slice(0, 80) || "Louda" : "Louda",
+      sound: "default",
+      priority: "high",
+      channelId: "louda-calls",
+      categoryId: "louda-call",
+      ttl: remaining,
+      expiration: Math.floor(expiresAt / 1000),
+      data: { type: "louda-call", callId: id, expiresAt, token, recipientUsername: recipient.username },
+    })));
+    const results = messages.length ? await sendExpoPushMessages(messages) : [];
+    const queued = results.reduce((total, result) => total + (Array.isArray(result.data) ? result.data.filter(ticket => ticket.status === "ok").length : 0), 0);
+    if (messages.length && !queued) return res.sendStatus(502);
+    res.json({ ok: true, queued });
+  } catch (error) {
+    console.error("[CALL PUSH]", error.message);
+    res.sendStatus(502);
+  }
+});
+
 /**
  * POST /api/louda/message-notify
  * Body: { senderId, senderName, isGroup, chatId, toUserId?, groupId?, preview }
@@ -4844,6 +4887,7 @@ app.post("/api/louda/message-notify", async (req, res) => {
     const toUserId = b.toUserId ? String(b.toUserId).slice(0, 120) : "";
     const groupId = b.groupId ? String(b.groupId).slice(0, 120) : "";
     const preview = (typeof b.preview === "string" ? b.preview : "").slice(0, 200);
+    const messageRef = typeof b.messageRef === "string" && /^[0-9a-z-]{8,80}$/i.test(b.messageRef) ? b.messageRef : "";
 
     if (!senderId || !chatId || (!toUserId && !groupId)) {
       return res.status(400).json({ error: "senderId, chatId and toUserId/groupId required" });
@@ -4903,7 +4947,8 @@ app.post("/api/louda/message-notify", async (req, res) => {
             type: "louda",
             chatId,
             isGroup,
-            peerId: isGroup ? groupId : toUserId,
+            peerId: isGroup ? groupId : senderId,
+            messageRef,
             peerUsername: isGroup ? "" : peerUsername,
             from: senderId,
           },

@@ -12,6 +12,19 @@ import {
   openGroupChatWith,
 } from './session';
 
+export type IncomingCallAction = { callId: string; token: string; expiresAt: number; action: 'open' | 'answer' | 'decline' };
+let pendingCallAction: IncomingCallAction | null = null;
+const callListeners = new Set<(action: IncomingCallAction) => void>();
+
+export function subscribeToIncomingCallActions(listener: (action: IncomingCallAction) => void) {
+  callListeners.add(listener);
+  if (pendingCallAction) {
+    listener(pendingCallAction);
+    pendingCallAction = null;
+  }
+  return () => { callListeners.delete(listener); };
+}
+
 const PROJECT_ID = 'cd3ed21d-7bd6-4b73-b893-1fbc3a9b67de';
 
 let permissionGranted = false;
@@ -42,6 +55,7 @@ export function setPushAccount(name: string) {
   if (account === name) return;
   generation++;
   account = name;
+  pendingCallAction = null;
   optedIn = false;
   const version = generation;
   preferenceReady = name && Platform.OS !== 'web' ? pushPreference(name).then(enabled => {
@@ -251,6 +265,11 @@ export async function registerForPushNotificationsAsync(explicit = false): Promi
         }
         await storage.setStore('messagesChannelSoundV2', '1');
       }
+      await Notifications.setNotificationChannelAsync('louda-calls', {
+        name: 'Louda calls',
+        importance: Notifications.AndroidImportance.HIGH,
+        vibrationPattern: [0, 400, 250, 400],
+      });
       await Notifications.setNotificationChannelAsync('messages', {
         name: 'Messages',
         importance: Notifications.AndroidImportance.HIGH,
@@ -308,14 +327,14 @@ function whenNavigationReady(cb: () => void) {
 // Mirrors ActivityScreen.handleNavigate — link paths land on the same screens.
 // Structured `data` (see server NOTIF_DATA_KEYS) wins over the link when both
 // are present, so a tap can land on the exact comment and pre-seed a reply.
-function routeTextmobNotification(data: any) {
+function routeTextmobNotification(data: any, quickReply = false) {
   const route = contentLink(String(data.link || ''));
   const kind = String(data.kind || data.notifType || '');
   if (route?.[0] === 'Snaps' || data.snapId || data.contentType === 'snap') {
     const startSnapId = route?.[1].startSnapId || data.snapId || data.postId;
     navigationRef.navigate('Snaps', {
       startSnapId: startSnapId ? String(startSnapId) : undefined,
-      comments: ['comment', 'reply'].includes(kind) ? Date.now() : undefined,
+      comments: quickReply || ['comment', 'reply'].includes(kind) ? Date.now() : undefined,
     });
     return;
   }
@@ -323,14 +342,15 @@ function routeTextmobNotification(data: any) {
 
   if (postId) {
     const replyable = data.replyable === true || data.replyable === 'true';
-    const wantsReply = replyable && ['comment', 'reply', 'mention'].includes(kind);
+    const nestedReply = replyable && ['comment', 'reply', 'mention'].includes(kind);
+    const wantsReply = quickReply || nestedReply;
     navigationRef.navigate('PostDetail', {
       postId,
       ...(wantsReply
         ? {
-            focusReply: true,
-            replyToCommentId: data.commentId || data.parentId || undefined,
-            replyToUser: data.replyToUsername || data.sender || undefined,
+            focusReply: quickReply ? Date.now() : true,
+            replyToCommentId: nestedReply ? data.commentId || data.parentId || undefined : undefined,
+            replyToUser: nestedReply ? data.replyToUsername || data.sender || undefined : undefined,
           }
         : {}),
     });
@@ -341,17 +361,34 @@ function routeTextmobNotification(data: any) {
   else navigationRef.navigate('Activity');
 }
 
-function handlePushOpen(raw: any) {
+function handlePushOpen(raw: any, actionIdentifier?: string) {
   if (!accepts(raw)) return;
   const data = raw;
   try {
     if (data.pushId) markPushOpened(String(data.pushId));
 
+    if (data.type === 'louda-call') {
+      if (typeof data.callId !== 'string' || typeof data.token !== 'string' || !Number.isFinite(Number(data.expiresAt))) return;
+      const action: IncomingCallAction = {
+        callId: data.callId,
+        token: data.token,
+        expiresAt: Number(data.expiresAt),
+        action: actionIdentifier === 'louda-answer' ? 'answer' : actionIdentifier === 'louda-decline' ? 'decline' : 'open',
+      };
+      if (callListeners.size) callListeners.forEach(listener => listener(action));
+      else pendingCallAction = action;
+      return;
+    }
+
     if (data.type === 'louda') {
       whenNavigationReady(() => {
         navigationRef.navigate('Chats');
-        if ((data.isGroup === true || data.isGroup === 'true') && data.peerId) openGroupChatWith(String(data.peerId));
-        else if (data.peerUsername) openChatWith(String(data.peerUsername), { focusComposer: true });
+        if ((data.isGroup === true || data.isGroup === 'true') && data.peerId) openGroupChatWith(String(data.peerId), { focusComposer: actionIdentifier === 'textmob-reply', messageRef: actionIdentifier === 'textmob-reply' ? data.messageRef : undefined });
+        else if (data.peerUsername || data.from) openChatWith(String(data.peerUsername || ''), {
+          focusComposer: true,
+          peerId: data.from ? String(data.from) : undefined,
+          messageRef: actionIdentifier === 'textmob-reply' ? data.messageRef : undefined,
+        });
       });
       return;
     }
@@ -363,7 +400,7 @@ function handlePushOpen(raw: any) {
       return;
     }
 
-    whenNavigationReady(() => routeTextmobNotification(data));
+    whenNavigationReady(() => routeTextmobNotification(data, actionIdentifier === 'textmob-reply'));
   } catch (e) {
     console.warn('[Push] open routing failed', e);
   }
@@ -373,6 +410,15 @@ function handlePushOpen(raw: any) {
 export function initPushNotifications() {
   if (initialized || Platform.OS === 'web') return;
   initialized = true;
+  if (typeof Notifications.setNotificationCategoryAsync === 'function') {
+    void Notifications.setNotificationCategoryAsync('louda-call', [
+      { identifier: 'louda-answer', buttonTitle: 'Answer', options: { opensAppToForeground: true } },
+      { identifier: 'louda-decline', buttonTitle: 'Decline', options: { opensAppToForeground: true, isDestructive: true } },
+    ]).catch(() => {});
+    void Notifications.setNotificationCategoryAsync('textmob-reply', [
+      { identifier: 'textmob-reply', buttonTitle: 'Reply', options: { opensAppToForeground: true } },
+    ]).catch(() => {});
+  }
   void retryRemoval();
   AppState.addEventListener('change', state => {
     if (state !== 'active') return;
@@ -394,7 +440,7 @@ export function initPushNotifications() {
     lastResponse = key;
     const version = generation;
     void preferenceReady.then(() => {
-      if (version === generation) handlePushOpen(request.content.data);
+      if (version === generation) handlePushOpen(request.content.data, response.actionIdentifier);
     });
     Notifications.clearLastNotificationResponse();
   };

@@ -28,8 +28,7 @@ Go (e.g. expo-share-intent) need a dev-client rebuild (`npx expo run:android`).
 - Louda (messaging app) port lives in `src/louda/`; web source of truth is
   `../client/src/louda/LoudaApp.jsx` + `StatusComponents.jsx`. Import API as
   `import * as api from '../api'`.
-- Voice/video calls intentionally remain a "coming soon" placeholder (scope
-  decision — do not implement).
+- Louda calling uses the separately deployed signaling service in `calling-service/`. Native calling requires a build with the WebRTC module.
 
 ## Structure
 

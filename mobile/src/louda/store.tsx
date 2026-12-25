@@ -1,3 +1,4 @@
+import { readMessageEnvelope } from './messageEnvelope';
 // Native port of the MobileHome brain (LoudaApp.jsx:6692-9072).
 // State, data loading, socket wiring and every handler the web component keeps
 // in its own closure — exposed through one context so screens can render it.
@@ -96,7 +97,7 @@ function prependUniqueMsgs(newer: any[], prev: any[]): any[] {
 function buildPushNotifyPayload(user: any, chat: any, msg: any) {
   if (!user || !user.id || !chat) return null;
   const senderName = (user.full_name || user.username) || getTextmobUserSync() || 'Someone';
-  const text = typeof msg?.text === 'string' ? msg.text.trim() : '';
+  const text = typeof msg?.text === 'string' ? readMessageEnvelope(msg.text).text.trim() : '';
   const mediaType = msg?.media && msg.media.length ? msg.media[0].type : '';
   const preview =
     text || (mediaType === 'video' ? 'Video' : mediaType === 'image' ? 'Photo' : 'File');
@@ -108,6 +109,7 @@ function buildPushNotifyPayload(user: any, chat: any, msg: any) {
     toUserId: chat.isGroup ? undefined : chat.id,
     groupId: chat.isGroup ? chat.id : undefined,
     preview,
+    messageRef: msg?.clientRef,
   };
 }
 
@@ -316,7 +318,7 @@ export type LoudaStoreValue = {
   handleTranslate: (messageId: string, text: string) => Promise<void>;
   handleViewInfo: (message: any) => Promise<void>;
   openChatWithUsername: (username: string, focusComposer?: boolean) => Promise<void>;
-  openGroupChatById: (groupId: string) => void;
+  openGroupChatById: (groupId: string, focusComposer?: boolean, messageRef?: string) => void;
   pendingComposerFocus: boolean;
   setPendingComposerFocus: (v: boolean) => void;
   onExit?: () => void;
@@ -367,6 +369,7 @@ export function LoudaStoreProvider({
   const [typingRegistry, setTypingRegistry] = useState<Record<string, string[]>>({});
   const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
   const [replyTo, setReplyTo] = useState<any>(null);
+  const pendingPushReply = useRef<{ chatKey: string; messageRef: string } | null>(null);
   // Set by a push-tap intent: the next chat that opens should focus its
   // composer so the user can reply without another tap.
   const [pendingComposerFocus, setPendingComposerFocus] = useState(false);
@@ -717,7 +720,7 @@ export function LoudaStoreProvider({
       userRef.current?.preferences?.language_preferences?.auto_translate ?? false;
 
     const preview = (message: any) => ({
-      lastMessage: (message.from === uid() ? 'You: ' : '') + (message.text || 'Media'),
+      lastMessage: (message.from === uid() ? 'You: ' : '') + (readMessageEnvelope(message.text).text || 'Media'),
       lastMessageTime: message.timestamp || message.created_at || new Date().toISOString(),
       lastMessageStatus: message.status || 'sent',
       unreadCount: 0, unread_count: 0,
@@ -741,7 +744,7 @@ export function LoudaStoreProvider({
               ? {
                   ...c,
                   unreadCount: (c.unreadCount || 0) + 1,
-                  lastMessage: message.text || 'Media',
+                  lastMessage: readMessageEnvelope(message.text).text || 'Media',
                   lastMessageTime: message.timestamp,
                   lastMessageStatus: 'received',
                 }
@@ -774,8 +777,8 @@ export function LoudaStoreProvider({
               ...g,
               unreadCount: (g.unreadCount || 0) + 1,
               lastMessage: senderName
-                ? `${senderName}: ${message.text || 'Media'}`
-                : message.text || 'Media',
+                ? `${senderName}: ${readMessageEnvelope(message.text).text || 'Media'}`
+                : readMessageEnvelope(message.text).text || 'Media',
               lastMessageTime: message.timestamp,
               lastMessageStatus: 'received',
             };
@@ -1109,8 +1112,8 @@ export function LoudaStoreProvider({
   useEffect(() => subscribePendingChatShare((p) => setSharePayload(p)), []);
 
   const openChatWithUsername = useCallback(
-    async (username?: string, focusComposer = false) => {
-      if (!username) return;
+    async (username?: string, focusComposer = false, messageRef?: string, peerId?: string) => {
+      if (!username && !peerId) return;
       const digits = (p: any) => String(p || '').replace(/\D/g, '').replace(/^0/, '234');
       const phonesMatch = (a: any, b: any) => {
         const x = digits(a);
@@ -1127,36 +1130,38 @@ export function LoudaStoreProvider({
       try {
         const me = userIdRef.current;
         if (!me) return;
-        const v: any = await api.textmobVerify(username);
-        if (!v || !v.textmobUser) {
-          loudaAlert({ title: 'Not found', message: `Could not find @${username}` });
-          return;
-        }
-        const tm = v.textmobUser;
         let list: any[] = (await api.getContacts(me)) as any[];
         if (!Array.isArray(list)) list = [];
-        let contact = matchContact(list, v.loudaUserId, tm.phone);
-        if (!contact) {
-          if (!tm.phone) {
-            loudaAlert({
-              title: 'No phone number',
-              message: `@${username} has no phone number to chat with.`,
-            });
-            return;
-          }
-          await api.addContact({
-            userId: me,
-            phone: tm.phone,
-            customName: tm.fullname || tm.full_name || username,
-          });
-          list = (await api.getContacts(me)) as any[];
-          if (!Array.isArray(list)) list = [];
+        let contact = peerId ? matchContact(list, peerId, '') : undefined;
+        if (!contact && username) {
+          const v: any = await api.textmobVerify(username);
+          if (!v?.textmobUser) throw new Error(`Could not find @${username}`);
+          const tm = v.textmobUser;
           contact = matchContact(list, v.loudaUserId, tm.phone);
-          loadContacts(me);
+          if (!contact) {
+            if (!tm.phone) {
+              loudaAlert({
+                title: 'No phone number',
+                message: `@${username} has no phone number to chat with.`,
+              });
+              return;
+            }
+            await api.addContact({
+              userId: me,
+              phone: tm.phone,
+              customName: tm.fullname || tm.full_name || username,
+            });
+            list = (await api.getContacts(me)) as any[];
+            if (!Array.isArray(list)) list = [];
+            contact = matchContact(list, v.loudaUserId, tm.phone);
+            loadContacts(me);
+          }
         }
         if (!contact) throw new Error('Could not open chat');
         setActiveTab('chats');
         setPendingComposerFocus(!!focusComposer);
+        setReplyTo(null);
+        if (messageRef) pendingPushReply.current = { chatKey: 'c:' + contact.id, messageRef };
         setSelectedChat({ ...contact, isGroup: false } as any);
       } catch (e: any) {
         console.error('[Louda bridge] open-chat failed:', e);
@@ -1168,18 +1173,21 @@ export function LoudaStoreProvider({
 
   // Push-tap routing: open a group chat by id (queued intent may arrive
   // before groups finish loading — park it until the list is ready).
-  const pendingGroupIntentRef = useRef<string | null>(null);
+  const pendingGroupIntentRef = useRef<{ groupId: string; focusComposer: boolean; messageRef?: string } | null>(null);
   const openGroupChatById = useCallback(
-    (groupId: string) => {
+    (groupId: string, focusComposer = false, messageRef?: string) => {
       if (!groupId) return;
       const g = (groups || []).find((x: any) => String(x?.id) === String(groupId));
       if (g) {
         pendingGroupIntentRef.current = null;
         setActiveTab('chats');
+        setPendingComposerFocus(focusComposer);
+        setReplyTo(null);
+        if (messageRef) pendingPushReply.current = { chatKey: 'g:' + groupId, messageRef };
         setSelectedChat({ ...(g as any), isGroup: true } as any);
         return;
       }
-      pendingGroupIntentRef.current = groupId;
+      pendingGroupIntentRef.current = { groupId, focusComposer, messageRef };
     },
     [groups],
   );
@@ -1190,10 +1198,13 @@ export function LoudaStoreProvider({
   useEffect(() => {
     const parked = pendingGroupIntentRef.current;
     if (!parked || !groups.length) return;
-    const g = groups.find((x: any) => String(x?.id) === String(parked));
+    const g = groups.find((x: any) => String(x?.id) === String(parked.groupId));
     pendingGroupIntentRef.current = null;
     if (g) {
       setActiveTab('chats');
+      setPendingComposerFocus(parked.focusComposer);
+      setReplyTo(null);
+      if (parked.messageRef) pendingPushReply.current = { chatKey: 'g:' + parked.groupId, messageRef: parked.messageRef };
       setSelectedChat({ ...(g as any), isGroup: true } as any);
     }
   }, [groups]);
@@ -1205,8 +1216,8 @@ export function LoudaStoreProvider({
       media: [],
     });
 
-    const onOpenChat = (e: any) => openChatWithUsername(e?.username, !!e?.focusComposer);
-    const onOpenGroup = (e: any) => openGroupChatByIdRef.current?.(e?.groupId);
+    const onOpenChat = (e: any) => openChatWithUsername(e?.username, !!e?.focusComposer, e?.messageRef, e?.peerId);
+    const onOpenGroup = (e: any) => openGroupChatByIdRef.current?.(e?.groupId, !!e?.focusComposer, e?.messageRef);
     const onShare = (e: any) => {
       if (e) setForwardPayload({ messages: [buildShareMessage(e)] });
     };
@@ -1216,10 +1227,10 @@ export function LoudaStoreProvider({
     const un2 = onLoudaEvent('louda:share', onShare);
     try {
       drainPendingIntents().forEach(({ type, detail }) => {
-        if (type === 'louda:open-chat' && detail?.username)
-          openChatWithUsername(detail.username, !!detail.focusComposer);
+        if (type === 'louda:open-chat' && (detail?.username || detail?.peerId))
+          openChatWithUsername(detail.username, !!detail.focusComposer, detail.messageRef, detail.peerId);
         else if (type === 'louda:open-group' && detail?.groupId)
-          openGroupChatByIdRef.current?.(detail.groupId);
+          openGroupChatByIdRef.current?.(detail.groupId, !!detail.focusComposer, detail.messageRef);
         else if (type === 'louda:share' && detail)
           setForwardPayload({ messages: [buildShareMessage(detail)] });
       });
@@ -1796,6 +1807,25 @@ export function LoudaStoreProvider({
     }
   }, []);
 
+  useEffect(() => {
+    const pending = pendingPushReply.current;
+    if (!pending || !selectedChat) return;
+    const chatKey = (selectedChat.isGroup ? 'g:' : 'c:') + selectedChat.id;
+    if (chatKey !== pending.chatKey) {
+      pendingPushReply.current = null;
+      return;
+    }
+    if (messagesKeyRef.current !== chatKey) return;
+    const target = messages.find(message => message.clientRef === pending.messageRef || message.id === pending.messageRef);
+    if (target) {
+      pendingPushReply.current = null;
+      setReplyTo({
+        id: target.id, from: target.from, fromName: target.senderName || selectedChat.name,
+        text: readMessageEnvelope(target.text).text || 'Attachment',
+      });
+    }
+  }, [selectedChat, messages]);
+
   // ─── messaging (LoudaApp.jsx:8383-8447) ───
   const handleSend = useCallback((msg: any) => {
     const chat = selectedChatRef.current;
@@ -1803,12 +1833,13 @@ export function LoudaStoreProvider({
       loudaAlert({ title: 'Not sent', message: 'Open a conversation and try again.' });
       return false;
     }
+    const outgoing = { ...msg, clientRef: Date.now().toString(36) + Math.random().toString(36).slice(2) };
     const result = chat.isGroup
-      ? emitLoudaSocket('send-group-message', { groupId: chat.id, message: msg })
+      ? emitLoudaSocket('send-group-message', { groupId: chat.id, message: outgoing })
       : emitLoudaSocket('send-message', {
           chatId: chat.chatId,
           toUserId: chat.id,
-          message: msg,
+          message: outgoing,
         });
     // A dropped emit used to look exactly like a successful send. Queued is
     // fine (socket.io buffers until reconnect) — only a null socket is lost.
@@ -1825,7 +1856,7 @@ export function LoudaStoreProvider({
         message: 'You are offline — the message will go out when you reconnect.',
       });
     }
-    const notifyPayload = buildPushNotifyPayload(userRef.current, chat, msg);
+    const notifyPayload = buildPushNotifyPayload(userRef.current, chat, outgoing);
     if (result === 'sent' && notifyPayload) api.notifyLoudaMessage(notifyPayload);
     return true;
   }, []);

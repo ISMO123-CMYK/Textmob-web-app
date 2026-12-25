@@ -1,3 +1,4 @@
+import { readMessageEnvelope, statusQuote } from '../messageEnvelope';
 ﻿import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
@@ -69,18 +70,21 @@ export const MessageBubble = memo(function MessageBubble({
   const {
     id,
     from,
-    text,
     type,
     timestamp,
     media,
     sticker_url,
     status,
     senderName,
-    reply_to,
     reactions,
     is_pinned,
     is_edited,
   } = message;
+  const { text, status: statusReply, call } = readMessageEnvelope(message.text);
+  const reply_to = statusReply ? statusQuote(statusReply) : message.reply_to || (message.quotedStatus?.id != null ? statusQuote({
+    id: String(message.quotedStatus.id), preview: message.quotedStatus.type === 'text' ? message.quotedStatus.content : 'Media status',
+  }) : null);
+
   const [revealedMedia, setRevealedMedia] = useState<Record<number, boolean>>({});
   const [hideTranslation, setHideTranslation] = useState(false);
   const swipe = useRef(new Animated.Value(0)).current;
@@ -171,6 +175,16 @@ export const MessageBubble = memo(function MessageBubble({
 
   const renderText = () => {
     if (!text) return null;
+    if (call) {
+      const color = isSentByMe ? p.bubbleSentText : p.bubbleReceivedText;
+      const Icon = call.media === 'video' ? Icons.video : Icons.phone;
+      return (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 4 }}>
+          <Icon size={17} color={color} />
+          <Text style={{ flexShrink: 1, color, fontWeight: '600', fontSize: bubblePad.fontSize }}>{text}</Text>
+        </View>
+      );
+    }
     // Web only special-cases 1-3 emojis (text-5xl/4xl/3xl); 4+ falls through
     // to the normal 15px render (LoudaApp.jsx:1702-1716)
     if (isOnlyEmoji && emojiCount >= 1 && emojiCount <= 3) {
@@ -309,7 +323,7 @@ export const MessageBubble = memo(function MessageBubble({
           {mediaItems && (
             <View
               style={[
-                onlyVoice ? { paddingVertical: 4 } : s.mediaGrid,
+                onlyVoice ? { width: 270, maxWidth: '100%', paddingVertical: 4 } : s.mediaGrid,
                 !onlyVoice && { maxWidth: 250, marginBottom: 4, borderRadius: 12, overflow: 'hidden' },
               ]}
             >
@@ -323,7 +337,7 @@ export const MessageBubble = memo(function MessageBubble({
                   return (
                     <View
                       key={i}
-                      style={{ width: '100%', maxWidth: 250, minWidth: 0, flexShrink: 1, paddingVertical: 2 }}
+                      style={{ width: '100%', minWidth: 0, flexShrink: 1, paddingVertical: 2 }}
                     >
                       <AudioPlayer src={m.url} />
                     </View>

@@ -19,7 +19,7 @@ import { formatTimeAgo } from '../utils';
 import { chatMessagesJumpRef } from '../bus';
 
 // Port of the chat window (LoudaApp.jsx:9047-9191)
-export function ChatThreadPane() {
+export function ChatThreadPane({ onOpenCalls }: { onOpenCalls: () => void }) {
   const {
     selectedChat,
     user,
@@ -180,6 +180,7 @@ export function ChatThreadPane() {
       >
       <ChatHeader
         chat={chat}
+        onCall={chat.isGroup || chat.is_system ? undefined : onOpenCalls}
         hasUnviewedStatus={hasUnviewedStatus}
         isTyping={isTyping}
         statusText={statusInfo.statusText}

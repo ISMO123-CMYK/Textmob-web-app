@@ -1,3 +1,4 @@
+import { encodeStatusReply } from '../../../mobile/src/louda/messageEnvelope';
 import { DEFAULT_AVATAR } from '../utils/defaultAvatar.js';
 import React, { useState, useEffect, useRef, memo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -546,7 +547,7 @@ export const StatusCreator = memo(({ user = {}, API_BASE_URL = DEFAULT_LOUDA_API
 });
 
 // --- Status Viewer Component ---
-export const StatusViewer = memo(({ user = {}, statuses = [], targetUserId, contacts = [], onClose, API_BASE_URL = DEFAULT_LOUDA_API, Icons = DEFAULT_ICONS, onReply, socket }) => {
+export const StatusViewer = memo(({ user = {}, statuses = [], targetUserId, contacts = [], onClose, API_BASE_URL = DEFAULT_LOUDA_API, Icons = DEFAULT_ICONS, initialStatusId, socket }) => {
   Icons = { ...DEFAULT_ICONS, ...(Icons || {}) };
   const myStatuses = statuses.filter(s => s.user_id === user.id);
   const contactStatuses = statuses.filter(s => s.user_id !== user.id);
@@ -560,7 +561,10 @@ export const StatusViewer = memo(({ user = {}, statuses = [], targetUserId, cont
   const initialUserIndex = Math.max(0, sequence.findIndex(g => g.id === targetUserId));
   
   const [currentUserIndex, setCurrentUserIndex] = useState(initialUserIndex);
-  const [currentStatusIndex, setCurrentStatusIndex] = useState(0);
+  const [currentStatusIndex, setCurrentStatusIndex] = useState(() =>
+    Math.max(0, sequence[initialUserIndex]?.statuses.findIndex(s => String(s.id) === initialStatusId) ?? 0)
+  );
+  const initialQuote = useRef(initialStatusId);
   const [progress, setProgress] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [showReceipts, setShowReceipts] = useState(false);
@@ -577,6 +581,10 @@ export const StatusViewer = memo(({ user = {}, statuses = [], targetUserId, cont
 
   // Calculate initial status index when user changes (resume where left off)
   useEffect(() => {
+  if (initialQuote.current) {
+    initialQuote.current = null;
+    return;
+  }
   const activeG = sequence[currentUserIndex];
   const list = activeG?.statuses || [];
   const firstUnviewed = list.findIndex(s => !(s.views || []).some(v => v.userId === user.id));
@@ -698,14 +706,7 @@ export const StatusViewer = memo(({ user = {}, statuses = [], targetUserId, cont
   socket.emit('send-message', {
   toUserId: currentStatus.user_id,
   message: {
-  text: replyText,
-  quotedStatus: {
-  id: currentStatus.id,
-  type: currentStatus.type,
-  content: currentStatus.content,
-  media_url: currentStatus.media_url,
-  timestamp: currentStatus.timestamp
-  }
+  text: encodeStatusReply(replyText.trim(), currentStatus),
   }
   });
   alert('Reply sent');

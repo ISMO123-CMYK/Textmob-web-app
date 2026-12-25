@@ -1,4 +1,5 @@
-﻿import React, { useEffect, useRef } from 'react';
+import { useCallOverlay } from './components/CallOverlay';
+import React, { useEffect, useRef } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -29,6 +30,7 @@ import { InAppCamera } from './components/InAppCamera';
 // replaces it and is hidden while a chat is open unless settings are up.
 function LoudaHome({ initialWithUsername }: { initialWithUsername?: string }) {
   const st = useLoudaStore();
+  const openCalls = useCallOverlay();
   const { p } = useLoudaTheme();
   const navigation = useNavigation<any>();
 
@@ -46,11 +48,10 @@ function LoudaHome({ initialWithUsername }: { initialWithUsername?: string }) {
   }, [route.params?.createStory, st.user?.id]);
 
   // Quoted-status tap (ChatThreadPane sets viewerStatusId) → resolve the
-  // owner and open the viewer anchored on that exact status (mobile-only;
-  // the web app has no quoted-status deep link).
+  // owner and open the viewer anchored on that exact status.
   useEffect(() => {
     if (!st.viewerStatusId) return;
-    const status = st.statuses.find((x: any) => x.id === st.viewerStatusId);
+    const status = st.statuses.find((x: any) => String(x.id) === st.viewerStatusId);
     if (status) st.setViewerTarget(status.user_id);
   }, [st.viewerStatusId, st.statuses]);
 
@@ -118,12 +119,12 @@ function LoudaHome({ initialWithUsername }: { initialWithUsername?: string }) {
           <View style={s.panes}>
             {showList && (
               <View style={s.pane}>
-                <ChatListPane />
+                <ChatListPane onOpenCalls={() => openCalls({ media: 'voice' }, st.user!.id, st.contacts)} />
               </View>
             )}
             {showThread && (
               <View style={s.pane}>
-                <ChatThreadPane />
+                <ChatThreadPane onOpenCalls={() => st.selectedChat && openCalls({ contact: { ...st.selectedChat, name: st.selectedChat.name || 'Contact' }, media: 'voice' }, st.user!.id, st.contacts)} />
               </View>
             )}
           </View>

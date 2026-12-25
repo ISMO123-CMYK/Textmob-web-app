@@ -85,6 +85,7 @@ export function notifyLoudaMessage(payload: {
   toUserId?: string;
   groupId?: string;
   preview: string;
+  messageRef?: string;
 }): void {
   try {
     fetch(`${TEXMOB_API_URL}/api/louda/message-notify`, {

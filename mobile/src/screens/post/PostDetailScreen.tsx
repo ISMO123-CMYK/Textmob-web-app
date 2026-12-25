@@ -133,8 +133,14 @@ export default function PostDetailScreen({ route, navigation }: { route: any; na
   useEffect(() => {
     const p = route.params || {};
     if (!p.focusReply) return;
-    if (p.replyToCommentId) setReplyToId(String(p.replyToCommentId));
-    if (p.replyToUser) setReplyToName(String(p.replyToUser));
+    if (!p.replyToCommentId) {
+      setReplyToId(null);
+      setReplyToName(null);
+      setCommentModalOpen(true);
+      return;
+    }
+    setReplyToId(String(p.replyToCommentId));
+    setReplyToName(p.replyToUser ? String(p.replyToUser) : null);
     const t = setTimeout(() => inputRef.current?.focus(), 450);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps

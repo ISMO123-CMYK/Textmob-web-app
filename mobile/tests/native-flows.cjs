@@ -31,7 +31,7 @@ test('shared content links stay in Textmob and preserve IDs', () => {
 for (const os of ['ios', 'android']) {
   test(os + ' push registration, opt-out, cold and warm notifications', async () => {
     const values = new Map();
-    const sent = [], routes = [], chats = [], channels = [];
+    const sent = [], routes = [], chats = [], channels = [], categories = [], callActions = [], replyOptions = [];
     let listener, handler, resume, clears = 0, dismissed = 0, online = true, granted = true;
     const settle = () => new Promise(setImmediate);
     const response = (identifier, data) => ({ notification: { date: 10, request: { identifier, content: { data: { recipientUsername: "luna", ...data } } } } });
@@ -43,6 +43,7 @@ for (const os of ['ios', 'android']) {
         async dismissAllNotificationsAsync() { dismissed++; }, async setBadgeCountAsync() {},
         AndroidImportance: { HIGH: 4 }, async deleteNotificationChannelAsync() {},
         async setNotificationChannelAsync(name) { channels.push(name); },
+        async setNotificationCategoryAsync(id, actions) { categories.push([id, actions]); },
         async getPermissionsAsync() { return { granted }; },
         async getExpoPushTokenAsync() { return { data: 'fixture' }; },
         addNotificationResponseReceivedListener(fn) { listener = fn; },
@@ -56,7 +57,7 @@ for (const os of ['ios', 'android']) {
       '../navigation/navigationRef': { navigationRef: { isReady: () => true, getRootState: () => ({ routeNames: ['MainTabs'] }),
         navigate: (...args) => routes.push(args) } },
       './session': { getTextmobUser: async () => 'luna', getTextmobUserSync: () => 'luna',
-        openChatWith: user => chats.push(user), openGroupChatWith: group => chats.push(group) },
+        openChatWith: (user, opts) => { chats.push(user); replyOptions.push(opts); }, openGroupChatWith: group => chats.push(group) },
     }, async (_, opts) => { sent.push(JSON.parse(opts.body)); return { ok: online }; });
     push.setPushAccount('luna');
     push.initPushNotifications();
@@ -75,11 +76,29 @@ for (const os of ['ios', 'android']) {
     await settle();
     assert.deepEqual(chats, ['room', 'remi']);
 
+    assert.deepEqual(categories[0][1].map(action => action.identifier), ['louda-answer', 'louda-decline']);
+    const invite = { type: 'louda-call', callId: 'c-1', token: 'test-signed-invite', expiresAt: 123 };
+    listener({ ...response('answer', invite), actionIdentifier: 'louda-answer' });
+    await settle();
+    const unsubscribe = push.subscribeToIncomingCallActions(action => callActions.push(action));
+    assert.equal(callActions[0].action, 'answer');
+    listener({ ...response('decline', invite), actionIdentifier: 'louda-decline' });
+    listener({ ...response('other-account', { ...invite, recipientUsername: 'nova' }), actionIdentifier: 'louda-answer' });
+    listener({ ...response('new-post', { postId: 'fresh-post' }), actionIdentifier: 'textmob-reply' });
+    listener({ ...response('message-reply', { type: 'louda', peerUsername: 'remi', messageRef: 'server-message-ref' }), actionIdentifier: 'textmob-reply' });
+    await settle();
+    assert.deepEqual(callActions.map(action => action.action), ['answer', 'decline']);
+    assert.equal(routes[4][1].postId, 'fresh-post');
+    assert.ok(routes[4][1].focusReply);
+    assert.equal(replyOptions.at(-1).messageRef, 'server-message-ref');
+    routes.splice(4);
+    unsubscribe();
+
     assert.equal(sent.length, 0);
     assert.equal(await push.setPushEnabled(true), true);
     assert.equal(sent[0].username, 'luna');
     assert.equal(sent[0].platform, os);
-    assert.deepEqual(channels, os === 'android' ? ['messages'] : []);
+    assert.deepEqual(channels, os === 'android' ? ['louda-calls', 'messages'] : []);
     await push.setPushEnabled(false);
     assert.equal(sent[1].enabled, false);
     assert.equal(dismissed, 1);

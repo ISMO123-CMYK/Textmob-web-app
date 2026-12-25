@@ -1,3 +1,4 @@
+import { encodeStatusReply } from '../messageEnvelope';
 ﻿import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -71,7 +72,7 @@ export const StatusViewer = memo(function StatusViewer({
     0,
     (() => {
       if (initialStatusId) {
-        const gi = sequence.findIndex((g) => g.statuses?.some((s: any) => s.id === initialStatusId));
+        const gi = sequence.findIndex((g) => g.statuses?.some((s: any) => String(s.id) === initialStatusId));
         if (gi !== -1) return gi;
       }
       return sequence.findIndex((g) => g.id === targetUserId);
@@ -80,7 +81,7 @@ export const StatusViewer = memo(function StatusViewer({
   const initialStatusIndex: number = (() => {
     if (initialStatusId) {
       const g = sequence[initialUserIndex];
-      const si = g?.statuses?.findIndex((s: any) => s.id === initialStatusId);
+      const si = g?.statuses?.findIndex((s: any) => String(s.id) === initialStatusId);
       if (si != null && si !== -1) return si;
     }
     return 0;
@@ -254,25 +255,20 @@ export const StatusViewer = memo(function StatusViewer({
   const sendReply = () => {
     if (!replyText.trim()) return;
     if (currentStatus) {
-      emitLoudaSocket('send-message', {
+      const result = emitLoudaSocket('send-message', {
         toUserId: currentStatus.user_id,
         message: {
-          text: replyText,
-          quotedStatus: {
-            id: currentStatus.id,
-            type: currentStatus.type,
-            content: currentStatus.content,
-            media_url: currentStatus.media_url,
-            timestamp: currentStatus.timestamp,
-          },
+          text: encodeStatusReply(replyText.trim(), currentStatus),
         },
       });
-      Alert.alert('', 'Reply sent');
+      if (result === 'dropped') {
+        Alert.alert('Reply not sent', 'Reconnect and try again.');
+        return;
+      }
+      Alert.alert('', result === 'queued' ? 'Reply will send when you reconnect.' : 'Reply sent');
     }
     setReplyText('');
   };
-
-  if (!currentStatus) return null;
 
   // Tap / hold / swipe (web 617-643)
   const pan = useRef(
@@ -309,6 +305,8 @@ export const StatusViewer = memo(function StatusViewer({
   ).current;
 
   const lastWidth = useRef(400);
+
+  if (!currentStatus) return null;
 
   const spinRotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
 

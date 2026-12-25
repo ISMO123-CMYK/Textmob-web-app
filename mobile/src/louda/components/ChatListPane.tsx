@@ -41,7 +41,7 @@ export function ChatListSkeleton() {
 const EMPTY_STATUSES: any[] = [];
 
 // ─── Chat List Strip (LoudaApp.jsx:8914-9045) ───
-export function ChatListPane() {
+export function ChatListPane({ onOpenCalls }: { onOpenCalls: () => void }) {
   const st = useLoudaStore();
   const { p } = useLoudaTheme();
   const { width } = useWindowDimensions();
@@ -271,14 +271,14 @@ export function ChatListPane() {
       />
 
       {st.mobileMenuOpen && (
-        <MobileMenu />
+        <MobileMenu onOpenCalls={onOpenCalls} />
       )}
     </View>
   );
 }
 
 // ─── Mobile Dropdown Menu (LoudaApp.jsx:8949-8984) ───
-function MobileMenu() {
+function MobileMenu({ onOpenCalls }: { onOpenCalls: () => void }) {
   const st = useLoudaStore();
   const { p } = useLoudaTheme();
 
@@ -356,10 +356,7 @@ function MobileMenu() {
           'rgba(59,130,246,0.08)',
           '#3b82f6',
           () => {
-            loudaAlert({
-              title: 'Calls',
-              message: 'Voice and video calls coming soon!',
-            });
+            onOpenCalls();
             close();
           },
         )}

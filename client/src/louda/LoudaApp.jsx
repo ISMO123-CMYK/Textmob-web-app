@@ -1,3 +1,6 @@
+import { Calls } from './Calls.jsx';
+import { VoiceNote as AudioPlayer } from './VoiceNote.jsx';
+import { readMessageEnvelope, statusQuote } from '../../../mobile/src/louda/messageEnvelope';
 import { DEFAULT_AVATAR } from '../utils/defaultAvatar.js';
 import React, { useState, useEffect, useRef, useMemo, memo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
@@ -15,7 +18,7 @@ function fireLoudaPushNotify(chat, msg, sender) {
   try {
     if (!sender || !sender.id || !chat) return;
     const senderName = sender.full_name || sender.username || localStorage.getItem('username') || 'Someone';
-    const text = msg && typeof msg.text === 'string' ? msg.text.trim() : '';
+    const text = msg && typeof msg.text === 'string' ? readMessageEnvelope(msg.text).text.trim() : '';
     const mediaType = msg && msg.media && msg.media.length ? msg.media[0].type : '';
     const preview = text || (mediaType === 'video' ? 'Video' : mediaType === 'image' ? 'Photo' : 'File');
     apiFetch(`${TEXMOB_API_URL}/api/louda/message-notify`, {
@@ -29,6 +32,7 @@ function fireLoudaPushNotify(chat, msg, sender) {
         toUserId: chat.isGroup ? undefined : chat.id,
         groupId: chat.isGroup ? chat.id : undefined,
         preview,
+        messageRef: msg?.clientRef,
       }),
     }).catch(() => {});
   } catch (e) {
@@ -102,108 +106,6 @@ const getOptimizedMediaUrl = (url, type = 'auto', quality = null) => {
 
 // NOTE (Textmob port): Textmob theme customisation (font size, corner radius,
 // accent colour) removed - design tokens come from louda.css (.louda-scope).
-
-// ─── Custom Audio Player ───
-const AudioPlayer = memo(({ src }) => {
-  const [playing, setPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const audioRef = useRef(null);
-
-  useEffect(() => {
-  const audio = audioRef.current;
-  if (!audio) return;
-
-  const update = () => {
-  setProgress((audio.currentTime / (audio.duration || 1)) * 100);
-  };
-  const onEnd = () => { setPlaying(false); setProgress(0); };
-  const onLoad = () => {
-  if (audio.duration && !isNaN(audio.duration)) {
-  setDuration(audio.duration);
-  }
-  };
-
-  audio.addEventListener('timeupdate', update);
-  audio.addEventListener('ended', onEnd);
-  audio.addEventListener('loadedmetadata', onLoad);
-  audio.addEventListener('loadeddata', onLoad);
-
-  // Initial check in case it's already loaded
-  if (audio.duration && !isNaN(audio.duration)) {
-  setDuration(audio.duration);
-  }
-
-  return () => {
-  audio.removeEventListener('timeupdate', update);
-  audio.removeEventListener('ended', onEnd);
-  audio.removeEventListener('loadedmetadata', onLoad);
-  audio.removeEventListener('loadeddata', onLoad);
-  };
-  }, [playing]);
-
-  // Reset when src changes
-  useEffect(() => {
-  setProgress(0);
-  setDuration(0);
-  setPlaying(false);
-  }, [src]);
-
-  const toggle = (e) => {
-  e.stopPropagation();
-  if (playing) audioRef.current.pause();
-  else audioRef.current.play().catch(err => console.error('Audio play error:', err));
-  setPlaying(!playing);
-  };
-
-  const seek = (e) => {
-  e.stopPropagation();
-  if (!duration) return;
-  const rect = e.currentTarget.getBoundingClientRect();
-  const clickX = e.clientX - rect.left;
-  const width = rect.width;
-  const pct = clickX / width;
-  audioRef.current.currentTime = pct * duration;
-  };
-
-  const fmtTime = (s) => {
-  if (!s || isNaN(s)) return '0:00';
-  const m = Math.floor(s / 60);
-  const sec = Math.floor(s % 60);
-  return `${m}:${sec < 10 ? '0' : ''}${sec}`;
-  };
-
-  return (
-  <div className="flex items-center gap-2 w-full max-w-full min-w-0 shrink bg-white p-2 rounded-lg border border-black/5" onClick={e => e.stopPropagation()}>
-  <audio ref={audioRef} src={getOptimizedMediaUrl(src, 'audio')} preload="metadata" />
-  <button onClick={toggle} className="w-10 h-10 shrink-0 rounded-full text-white flex items-center justify-center transition-all shadow-lg active:scale-95 ring-2 ring-white/20" style={{ background: 'var(--safari-green)' }}>
-  <div className="w-4 h-4 flex items-center justify-center">
-  {playing ? (
-  <svg viewBox="0 0 24 24" fill="currentColor" className="w-full h-full"><path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z" /></svg>
-  ) : (
-  <svg viewBox="0 0 24 24" fill="currentColor" className="w-full h-full"><path d="M8 5v14l11-7z" /></svg>
-  )}
-  </div>
-  </button>
-  <div className="flex-1 flex flex-col justify-center gap-0.5 min-w-0 max-w-full overflow-hidden">
-  <div className="relative w-full h-7 flex items-center cursor-pointer group min-w-0 overflow-visible" onClick={seek}>
-  <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-1 rounded-full bg-black/15 overflow-hidden">
-  <div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(100, progress))}%`, background: 'var(--safari-green)' }} />
-  </div>
-  <div className="absolute w-2.5 h-2.5 -ml-[5px] rounded-full ring-2 ring-white" style={{ left: `${Math.max(0, Math.min(100, progress))}%`, top: '50%', marginTop: -5, background: 'var(--safari-green)' }} />
-  </div>
-  <div className="flex justify-between items-center px-1">
-  <span className="text-[10px] font-black tracking-widest tabular-nums" style={{ color: 'var(--safari-green)' }}>
-  {fmtTime(audioRef.current?.currentTime || 0)}
-  </span>
-  <span className="text-[10px] text-gray-500  font-bold tabular-nums">
-  {fmtTime(duration)}
-  </span>
-  </div>
-  </div>
-  </div>
-  );
-});
 
 // ─── Custom Video Player ───
 const VideoPlayer = memo(({ src, autoPlay, className, previewMode, onClick }) => {
@@ -939,7 +841,7 @@ const ChatItem = memo(({ chat, onClick, isActive, isGroup = false, onContextMenu
   );
 });
 
-const ChatHeader = memo(({ chat, isTyping, statusText, isOnline, onBack, isGroup, onViewProfile, onOpenSettings, onOpenArchived, onShowChatInfo, onSearchClick, hasUnviewedStatus }) => {
+const ChatHeader = memo(({ chat, isTyping, statusText, isOnline, onBack, isGroup, onViewProfile, onOpenSettings, onOpenArchived, onShowChatInfo, onSearchClick, hasUnviewedStatus, onCall }) => {
   const [showMenu, setShowMenu] = useState(false);
   const menuRef = useRef(null);
 
@@ -1005,6 +907,10 @@ const ChatHeader = memo(({ chat, isTyping, statusText, isOnline, onBack, isGroup
   </div>
   </div>
 
+  {onCall && !isGroup && !chat.is_system && (
+    <button type="button" aria-label="Call contact" onClick={onCall}
+      className="p-2 rounded-full text-gray-500 hover:bg-gray-50">{Icons.phone}</button>
+  )}
   {onSearchClick && (
   <button
   onClick={onSearchClick}
@@ -1541,7 +1447,11 @@ const parseRichText = (text) => {
 };
 
 const MessageBubble = memo(({ message, isSentByMe, onContextMenu, isGroup, onShowReadBy, translatedText, userVoice, onViewMedia, lazyLoadEnabled, onViewProfile, isSelected, onSelect, selectionMode, onReply, bubbleDensity = 'comfortable', showSenderName, membersMap }) => {
-  const { id, from, text, type, timestamp, media, sticker_url, status, senderName, reply_to, reactions, is_pinned, is_edited } = message;
+  const { id, from, type, timestamp, media, sticker_url, status, senderName, reactions, is_pinned, is_edited } = message;
+  const { text, status: statusReply, call } = readMessageEnvelope(message.text);
+  const reply_to = statusReply ? statusQuote(statusReply) : message.reply_to || (message.quotedStatus?.id != null ? statusQuote({
+    id: String(message.quotedStatus.id), preview: message.quotedStatus.type === 'text' ? message.quotedStatus.content : 'Media status',
+  }) : null);
   const [revealedMedia, setRevealedMedia] = useState({});
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [hideTranslation, setHideTranslation] = useState(false);
@@ -1650,7 +1560,7 @@ const MessageBubble = memo(({ message, isSentByMe, onContextMenu, isGroup, onSho
   )}
 
   {media && media.length > 0 && type !== 'sticker' && !sticker_url && (
-  <div className={`${(media.length === 1 && (media[0].type === 'voice' || media[0].type === 'audio') && !text) ? 'bg-transparent py-1' : `media-grid rounded-lg overflow-hidden mb-1 ${media.length === 1 ? 'single' : media.length === 2 ? 'double' : media.length === 3 ? 'triple' : 'quad'}`}`} style={{ maxWidth: 'min(300px, 60vw)' }}>
+  <div className={`${(media.length === 1 && (media[0].type === 'voice' || media[0].type === 'audio') && !text) ? 'bg-transparent py-1' : `media-grid rounded-lg overflow-hidden mb-1 ${media.length === 1 ? 'single' : media.length === 2 ? 'double' : media.length === 3 ? 'triple' : 'quad'}`}`} style={{ width: media.length === 1 && ['voice', 'audio'].includes(media[0].type) ? 'min(270px, 62vw)' : undefined, maxWidth: 'min(300px, 70vw)' }}>
   {media.slice(0, 4).map((m, i) => {
   const isLazy = lazyLoadEnabled && !revealedMedia[i];
   if (m.type === 'voice' || m.type === 'audio') {
@@ -1702,7 +1612,14 @@ const MessageBubble = memo(({ message, isSentByMe, onContextMenu, isGroup, onSho
   </div>
   )}
 
-  {text && (() => {
+  {call && (
+    <div className="flex items-center gap-2 px-1 py-2 text-sm font-semibold">
+      <span aria-hidden="true">{call.media === 'video' ? Icons.video : Icons.phone}</span>
+      <span>{text}</span>
+    </div>
+  )}
+
+  {!call && text && (() => {
   const trimmed = text.trim();
   // Complex regex for matching emojis, including sequences and modifiers
   const emojiRegex = /^(?:(?:\ud83c[\udde6-\uddff]){2}|[\ud800-\udbff][\udc00-\udfff]|[\u2700-\u27bf]|[\u2600-\u26ff]|\u2b50|\u2b55|\u200d|\ufe0f)+$/;
@@ -1732,7 +1649,7 @@ const MessageBubble = memo(({ message, isSentByMe, onContextMenu, isGroup, onSho
   );
   })()}
 
-  {text && text.match(/https?:\/\/[^\s]+/) && (
+  {!call && text && text.match(/https?:\/\/[^\s]+/) && (
   <LinkPreview url={text.match(/https?:\/\/[^\s]+/)[0]} API_BASE_URL={API_BASE_URL} />
   )}
 
@@ -3230,13 +3147,12 @@ const ChatInput = ({
   const textareaRef = useRef(null);
   const cameraInputRef = useRef(null);
   const mediaRecorderRef = useRef(null);
-  const audioChunksRef = useRef([]);
+  const recordingRequest = useRef(null);
   const recordingTimerRef = useRef(null);
   const attachMenuRef = useRef(null);
   const pickerRef = useRef(null);
   const plusButtonRef = useRef(null);
   const emojiButtonRef = useRef(null);
-  const isCancelledRef = useRef(false);
   const emojiListRef = useRef(null);
 
   // ─── Favourites ────────────────────────────────────────────────────────────
@@ -3384,56 +3300,83 @@ const ChatInput = ({
 
 
 
-  // ─── Recording ─────────────────────────────────────────────────────────────
+  useEffect(() => () => {
+    const request = recordingRequest.current;
+    if (request) request.cancelled = true;
+    recordingRequest.current = null;
+    clearInterval(recordingTimerRef.current);
+    mediaRecorderRef.current?.stream.getTracks().forEach(track => track.stop());
+  }, []);
+
   const startRecording = async () => {
-  try {
-  isCancelledRef.current = false;
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  const recorder = new MediaRecorder(stream);
-  audioChunksRef.current = [];
-  recorder.ondataavailable = e => { if (e.data.size > 0) audioChunksRef.current.push(e.data); };
-  recorder.onstop = async () => {
-  stream.getTracks().forEach(t => t.stop());
-  clearInterval(recordingTimerRef.current);
-  setRecordingTime(0);
-  if (isCancelledRef.current) return;
-  const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
-  if (blob.size < 100) return;
-  setUploading(true);
-  try {
-  const fd = new FormData();
-  fd.append("file", blob, "voice-note.webm");
-  fd.append("type", "voice");
-  const res = await fetch(`${API_BASE_URL}/api/upload`, { method: "POST", body: fd });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "Upload failed");
-  const payload = { text: "", media: [{ type: "voice", url: data.url, duration: data.duration || 0 }] };
-  if (replyTo) {
-  payload.reply_to = { id: replyTo.id, text: replyTo.text, from: replyTo.from, fromName: replyTo.fromName };
-  }
-  onSend(payload);
-  onCancelReply?.();
-  } catch (err) { Lexum.alert({ title: "Error", message: err.message || "Upload failed" }); }
-  finally { setUploading(false); }
-  };
-  recorder.start();
-  mediaRecorderRef.current = recorder;
-  setIsRecording(true);
-  setRecordingTime(0);
-  recordingTimerRef.current = setInterval(() => setRecordingTime(t => t + 1), 1000);
-  } catch { Lexum.alert({ title: "Error", message: "Microphone access denied" }); }
+    if (recordingRequest.current || uploading) return;
+    const request = { cancelled: false };
+    recordingRequest.current = request;
+    let stream;
+    try {
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder !== 'function') {
+        throw new Error('Voice notes require microphone access in a supported browser.');
+      }
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (request.cancelled) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      const recorder = new MediaRecorder(stream);
+      const chunks = [];
+      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach(track => track.stop());
+        clearInterval(recordingTimerRef.current);
+        if (recordingRequest.current !== request) return;
+        mediaRecorderRef.current = null;
+        setIsRecording(false);
+        setRecordingTime(0);
+        if (request.cancelled || !chunks.length) { recordingRequest.current = null; return; }
+        const mime = recorder.mimeType || chunks[0].type || 'audio/webm';
+        const extension = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+        setUploading(true);
+        try {
+          const fd = new FormData();
+          fd.append('file', new Blob(chunks, { type: mime }), `voice-note.${extension}`);
+          fd.append('type', 'voice');
+          const response = await fetch(`${API_BASE_URL}/api/upload`, { method: 'POST', body: fd });
+          const data = await response.json();
+          if (!response.ok || !data.url) throw new Error(data.error || 'Upload failed');
+          if (recordingRequest.current !== request) return;
+          const payload = { text: '', media: [{ type: 'voice', url: data.url, duration: data.duration || 0 }] };
+          if (replyTo) payload.reply_to = { id: replyTo.id, text: replyTo.text, from: replyTo.from, fromName: replyTo.fromName };
+          onSend(payload);
+          onCancelReply?.();
+        } catch (error) {
+          if (recordingRequest.current === request) Lexum.alert({ title: 'Voice note could not send', message: error.message });
+        } finally {
+          if (recordingRequest.current === request) {
+            recordingRequest.current = null;
+            setUploading(false);
+          }
+        }
+      };
+      recorder.start();
+      mediaRecorderRef.current = recorder;
+      setShowAttachMenu(false);
+      setShowEmojiPicker(false);
+      setIsRecording(true);
+      setRecordingTime(0);
+      recordingTimerRef.current = setInterval(() => setRecordingTime(time => time + 1), 1000);
+    } catch (error) {
+      stream?.getTracks().forEach(track => track.stop());
+      if (recordingRequest.current !== request) return;
+      recordingRequest.current = null;
+      Lexum.alert({ title: 'Voice note unavailable', message: error.message || 'Check your microphone permission.' });
+    }
   };
 
-  const stopRecording = () => {
-  if (mediaRecorderRef.current?.state === "recording") {
-  mediaRecorderRef.current.stop();
-  setIsRecording(false);
-  }
-  };
-
-  const cancelRecording = () => {
-  isCancelledRef.current = true;
-  stopRecording();
+  const finishRecording = cancelled => {
+    const recorder = mediaRecorderRef.current;
+    if (recorder?.state !== 'recording' || !recordingRequest.current) return;
+    recordingRequest.current.cancelled = cancelled;
+    recorder.stop();
   };
 
   // ─── Input handling ────────────────────────────────────────────────────────
@@ -3769,6 +3712,16 @@ const ChatInput = ({
   )}
 
   {/* Main input bar */}
+  {isRecording ? (
+    <div className="flex min-h-11 min-w-0 w-full max-w-[320px] items-center gap-2 rounded-full bg-white px-3">
+      <button type="button" onClick={() => finishRecording(true)} aria-label="Discard voice note"
+        className="flex h-10 shrink-0 items-center text-red-700">{Icons.trash}</button>
+      <div className="flex min-w-0 flex-1 items-center gap-2 text-sm tabular-nums text-gray-900">
+        <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-red-600" />
+        {Math.floor(recordingTime / 60)}:{String(recordingTime % 60).padStart(2, '0')}
+      </div>
+    </div>
+  ) : (
   <div className="flex-1 bg-white  rounded-lg flex items-end p-0.5 md:p-1 shadow-sm border border-gray-200  overflow-visible min-w-0">
   <div className="flex items-end">
   <button
@@ -3844,29 +3797,19 @@ const ChatInput = ({
   </div>
   </div>
 
+  )}
+
   {/* Send / Mic button */}
   <button
-  onClick={() => showSend ? send() : (isRecording ? stopRecording() : startRecording())}
+  onClick={() => isRecording ? finishRecording(false) : showSend ? send() : startRecording()}
+  aria-label={isRecording ? 'Send voice note' : showSend ? 'Send message' : 'Record voice note'}
   disabled={uploading}
   className={`w-11 h-11 rounded-full shadow-[0_4px_12px_rgba(0,0,0,0.15)] flex items-center justify-center transition-all duration-300 transform active:scale-90 ${isRecording ? "bg-red-500 animate-pulse" : ""
   } text-white text-center border-2 border-white/20`}
   style={!isRecording ? { background: `linear-gradient(135deg, var(--safari-green), color-mix(in srgb, var(--safari-green) 80%, black))`, boxShadow: `0 8px 20px color-mix(in srgb, var(--safari-green) 30%, transparent)` } : {}}
   >
-  {uploading ? Icons.loading : isRecording ? Icons.mic : showSend ? (editingMessage ? Icons.check : Icons.send) : Icons.mic}
+  {uploading ? Icons.loading : isRecording ? Icons.send : showSend ? (editingMessage ? Icons.check : Icons.send) : Icons.mic}
   </button>
-
-  {/* Recording overlay */}
-  {isRecording && (
-  <div className="absolute left-2 right-16 bottom-2 h-14 bg-white  rounded-full flex items-center px-4 shadow-md z-10 animate-slide-up">
-  <div className="w-3 h-3 bg-red-500 rounded-full animate-pulse mr-3" />
-  <span className="text-gray-800  font-mono flex-1">
-  {Math.floor(recordingTime / 60)}:{String(recordingTime % 60).padStart(2, "0")}
-  </span>
-  <button onClick={cancelRecording} className="text-red-500 font-bold px-4 hover:bg-red-50 rounded-full py-1">
-  Cancel
-  </button>
-  </div>
-  )}
 
   <input type="file" ref={fileInputRef} multiple accept="image/*,video/*,audio/*" className="hidden" onChange={handleFileChange} />
   <input type="file" ref={cameraInputRef} accept="image/*" capture="environment" className="hidden" onChange={handleFileChange} />
@@ -4113,7 +4056,6 @@ const BottomBar = ({ activeTab, onTabChange, onProfileClick, totalUnreadChats, t
   ...(LOUDA_EMBEDDED ? [{ id: '__back', icon: Icons.arrowLeft, label: 'Back' }] : []),
   { id: "chats", icon: Icons.chat, label: "Chats" },
   { id: "status", icon: Icons.status, label: "Status" },
-  // { id: "calls", icon: Icons.phone, label: "Calls" },
   { id: "settings", icon: Icons.settings, label: "Settings" },
   ];
 
@@ -4269,11 +4211,6 @@ const BottomBar = ({ activeTab, onTabChange, onProfileClick, totalUnreadChats, t
   else if (item.id === "__back") {
   if (window.Lexum?.navigate) window.Lexum.navigate('/');
   }
-  else if (item.id === "calls")
-  Lexum.alert({
-  title: "Calls",
-  message: "Voice and video calls coming soon!",
-  });
   else onTabChange(item.id);
   }}
   >
@@ -6716,6 +6653,7 @@ const MediaGalleryTab = ({ userId, onViewMedia, onShare }) => {
 // ─── Profile Viewer (Fullscreen) ───
 
 const MobileHome = () => {
+  const [callRequest, setCallRequest] = useState(null);
   const [user, setUser] = useState(null);
   const [contacts, setContacts] = useState([]);
   const [groups, setGroups] = useState([]);
@@ -6732,6 +6670,7 @@ const MobileHome = () => {
   const [statuses, setStatuses] = useState([]);
   const [showStatusCreator, setShowStatusCreator] = useState(false);
   const [viewerTarget, setViewerTarget] = useState(null);
+  const [viewerStatusId, setViewerStatusId] = useState(null);
   const [showStatusCamera, setShowStatusCamera] = useState(false);
   const [statusCameraMedia, setStatusCameraMedia] = useState(null);
 
@@ -7554,7 +7493,7 @@ const MobileHome = () => {
   setMessages(prev => [...prev, message]);
   // Auto-translate incoming messages from others
   if (autoTranslate && message.from !== userId && message.text) {
-  handleTranslate(message.id, message.text);
+  if (!readMessageEnvelope(message.text).call) handleTranslate(message.id, readMessageEnvelope(message.text).text);
   }
   // Auto-mark as read if the message is from someone else
   if (message.from !== userId) {
@@ -7570,7 +7509,7 @@ const MobileHome = () => {
   setContacts(prev => prev.map(c => c.id === message.from ? {
   ...c,
   unreadCount: (c.unreadCount || 0) + 1,
-  lastMessage: message.text || 'Media',
+  lastMessage: readMessageEnvelope(message.text).text || 'Media',
   lastMessageTime: message.timestamp,
   lastMessageStatus: 'received'
   } : c));
@@ -7590,7 +7529,7 @@ const MobileHome = () => {
   setMessages(prev => [...prev, message]);
   // Auto-translate incoming group messages from others
   if (autoTranslate && message.from !== userId && message.text) {
-  handleTranslate(message.id, message.text);
+  if (!readMessageEnvelope(message.text).call) handleTranslate(message.id, readMessageEnvelope(message.text).text);
   }
   // Auto-mark as read if the message is from someone else
   if (message.from !== userId) {
@@ -7610,7 +7549,7 @@ const MobileHome = () => {
   return {
   ...g,
   unreadCount: (g.unreadCount || 0) + 1,
-  lastMessage: senderName ? `${senderName}: ${message.text || 'Media'}` : (message.text || 'Media'),
+  lastMessage: senderName ? `${senderName}: ${readMessageEnvelope(message.text).text || 'Media'}` : (readMessageEnvelope(message.text).text || 'Media'),
   lastMessageTime: message.timestamp,
   lastMessageStatus: 'received'
   };
@@ -8419,13 +8358,14 @@ const MobileHome = () => {
   };
 
   const handleSend = (msg) => {
-    console.log(`[DEBUG] Handling send message: isGroup=${selectedChat.isGroup}`);
+    if (!selectedChat || !socket) return;
+    const message = { ...msg, clientRef: Date.now().toString(36) + Math.random().toString(36).slice(2) };
     if (selectedChat.isGroup) {
-      socket.emit('send-group-message', { groupId: selectedChat.id, message: msg });
+      socket.emit('send-group-message', { groupId: selectedChat.id, message });
     } else {
-      socket.emit('send-message', { chatId: selectedChat.chatId, toUserId: selectedChat.id, message: msg });
+      socket.emit('send-message', { chatId: selectedChat.chatId, toUserId: selectedChat.id, message });
     }
-    fireLoudaPushNotify(selectedChat, msg, user);
+    fireLoudaPushNotify(selectedChat, message, user);
   };
 
   const handleEditMessage = (messageId, newText) => {
@@ -8625,8 +8565,9 @@ const MobileHome = () => {
   useEffect(() => {
   const handleOpenStatus = (e) => {
   const statusId = e.detail;
-  const status = statuses.find(s => s.id === statusId);
+  const status = statuses.find(s => String(s.id) === String(statusId));
   if (status) {
+  setViewerStatusId(String(status.id));
   setViewerTarget(status.user_id);
   } else {
   Lexum.alert({ title: 'Status Expired', message: 'This status is no longer available.' });
@@ -8758,6 +8699,7 @@ const MobileHome = () => {
 
   return (
   <div className="h-screen bg-[#f0f2f5]  flex flex-col overflow-hidden">
+  <Calls key={user.id} user={user} apiUrl={API_BASE_URL} contacts={contacts} request={callRequest} close={() => setCallRequest(null)} />
   {textmobMode && textmobUser && (
   <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-[#fbf9f6] ">
   {(!isInIframe || textmobUser.external) ? (
@@ -9006,7 +8948,7 @@ const MobileHome = () => {
   <button onClick={() => { handleTabChange('gallery'); setMobileMenuOpen(false); }} className="w-full p-4 flex items-center gap-4 text-base font-bold text-gray-700  bg-purple-50  rounded-lg active:scale-[0.98] transition">
   <span className="text-purple-600 scale-125">{Icons.image}</span> Media Gallery
   </button>
-  <button onClick={() => { Lexum.alert({ title: 'Calls', message: 'Voice and video calls coming soon!' }); setMobileMenuOpen(false); }} className="w-full p-4 flex items-center gap-4 text-base font-bold text-gray-700  bg-brand-50  rounded-lg active:scale-[0.98] transition">
+  <button onClick={() => { setCallRequest({}); setMobileMenuOpen(false); }} className="w-full p-4 flex items-center gap-4 text-base font-bold text-gray-700  bg-brand-50  rounded-lg active:scale-[0.98] transition">
   <span className="text-brand-500 scale-125">{Icons.phone}</span> Calls
   </button>
   <div className="pt-4 pb-2">
@@ -9092,6 +9034,7 @@ const MobileHome = () => {
   <>
   <ChatHeader
   chat={selectedChat}
+  onCall={() => setCallRequest({ contact: selectedChat, media: 'voice' })}
   hasUnviewedStatus={!selectedChat.isGroup && statuses.some(s => s.user_id === (selectedChat.chatId ? selectedChat.id : selectedChat.id) && new Date(s.expires_at) > new Date() && (!s.views || !s.views.some(v => v.user_id === user.id)))}
   isTyping={!!typingRegistry[selectedChat.id]}
   statusText={(() => {
@@ -9540,18 +9483,12 @@ const MobileHome = () => {
   user={user}
   statuses={statuses}
   targetUserId={viewerTarget}
+  initialStatusId={viewerStatusId}
   contacts={contacts}
   API_BASE_URL={API_BASE_URL}
-  onClose={() => setViewerTarget(null)}
+  onClose={() => { setViewerTarget(null); setViewerStatusId(null); }}
   Icons={Icons}
   socket={socket}
-  onReply={(targetId, text, status) => {
-  const contact = contacts.find(c => c.id === targetId);
-  if (contact) {
-  setSelectedChat(contact);
-  setReplyTo({ id: status.id, text: `Status Reply: ${text}`, from: status.user_id, fromName: contact.name, quotedStatusId: status.id, quotedStatusPreview: status.type === 'text' ? status.content : 'Media' });
-  }
-  }}
   />
   )}
   </AnimatePresence>

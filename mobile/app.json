@@ -2,7 +2,7 @@
   "expo": {
     "name": "Textmob",
     "slug": "mobile",
-    "version": "1.6",
+    "version": "1.7",
     "scheme": "textmob",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -26,8 +26,8 @@
         "backgroundColor": "#09090b"
       },
       "package": "com.bossprogrammer20.mobile",
-      "versionCode": 8,
-      "blockedPermissions": ["android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"],
+      "versionCode": 11,
+      "blockedPermissions": ["android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK", "android.permission.SYSTEM_ALERT_WINDOW"],
       "softwareKeyboardLayoutMode": "resize",
       "googleServicesFile": "./google-services.json"
     },
@@ -88,6 +88,13 @@
       ],
       "expo-status-bar",
       "expo-video",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Allow Textmob to use your camera for Louda video calls.",
+          "microphonePermission": "Allow Textmob to use your microphone for Louda calls."
+        }
+      ],
       "./plugins/withResourceConfigs"
     ]
   }

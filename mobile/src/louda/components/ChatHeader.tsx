@@ -20,6 +20,7 @@ export const ChatHeader = memo(function ChatHeader({
   onOpenArchived,
   onShowChatInfo,
   onSearchClick,
+  onCall,
   hasUnviewedStatus,
 }: {
   chat: any;
@@ -32,6 +33,7 @@ export const ChatHeader = memo(function ChatHeader({
   onOpenArchived?: () => void;
   onShowChatInfo?: () => void;
   onSearchClick?: () => void;
+  onCall?: () => void;
   hasUnviewedStatus?: boolean;
 }) {
   const { p } = useLoudaTheme();
@@ -131,6 +133,11 @@ export const ChatHeader = memo(function ChatHeader({
         </View>
       </Ripple>
 
+      {onCall && (
+        <Ripple accessibilityLabel="Call contact" accessibilityRole="button" onPress={onCall} style={s.iconBtn}>
+          <Icons.phone size={19} color={p.headerText} />
+        </Ripple>
+      )}
       {!!onSearchClick && (
         <Ripple accessibilityLabel="Search this chat" onPress={onSearchClick} style={s.iconBtn} hitSlop={8}>
           <Icons.search size={20} color={p.textSecondary} />

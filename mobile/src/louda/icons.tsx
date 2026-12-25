@@ -45,6 +45,7 @@ export const Icons = {
   search: feather('search'),
   lock: feather('lock'),
   chevronRight: feather('chevron-right'),
+  chevronDown: feather('chevron-down'),
   phone: feather('phone'),
   edit: feather('edit-2'),
   block: feather('slash'),

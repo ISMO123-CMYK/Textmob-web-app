@@ -151,14 +151,14 @@ export function drainPendingIntents(): { type: string; detail: any }[] {
   return pendingIntents.splice(0, pendingIntents.length);
 }
 
-export async function openChatWith(username: string, opts?: { focusComposer?: boolean }) {
-  if (!username) return;
-  emitIntent('louda:open-chat', { username, focusComposer: !!opts?.focusComposer });
+export async function openChatWith(username: string, opts?: { focusComposer?: boolean; messageRef?: string; peerId?: string }) {
+  if (!username && !opts?.peerId) return;
+  emitIntent('louda:open-chat', { username, focusComposer: !!opts?.focusComposer, messageRef: opts?.messageRef, peerId: opts?.peerId });
 }
 
-export async function openGroupChatWith(groupId: string) {
+export async function openGroupChatWith(groupId: string, opts?: { focusComposer?: boolean; messageRef?: string }) {
   if (!groupId) return;
-  emitIntent('louda:open-group', { groupId });
+  emitIntent('louda:open-group', { groupId, focusComposer: !!opts?.focusComposer, messageRef: opts?.messageRef });
 }
 
 export function sharePostToLouda(post: any) {
