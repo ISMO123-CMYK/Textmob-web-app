@@ -1,5 +1,5 @@
 const { Router } = require('express');
-const { createHmac, timingSafeEqual, randomBytes } = require('node:crypto');
+const { createHmac, timingSafeEqual } = require('node:crypto');
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const normalizePhone = phone => {
@@ -12,10 +12,9 @@ const SYSTEM_CONTACTS = new Set(['11111111-1111-1111-1111-111111111111', '222222
 const equal = (a, b) => typeof a === 'string' && typeof b === 'string' &&
     Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-// Both issuers and the socket namespace run in the same Textmob process.
-const secret = randomBytes(32).toString('hex');
-
 function signSession(aud, sub, duration) {
+    const secret = process.env.LOUDA_CALL_SECRET || '';
+    if (secret.length < 32) return undefined;
     const claims = Buffer.from(JSON.stringify({ aud, sub, exp: Date.now() + duration })).toString('base64url');
     return `${claims}.${createHmac('sha256', secret).update(claims).digest('base64url')}`;
 }
@@ -24,7 +23,7 @@ function readLoginSession(header) {
     try {
         const match = /^Bearer ([\w-]+)\.([\w-]+)$/.exec(header || '');
         if (!match || header.length > 2048) return null;
-        const expected = createHmac('sha256', secret).update(match[1]).digest('base64url');
+        const expected = createHmac('sha256', process.env.LOUDA_CALL_SECRET).update(match[1]).digest('base64url');
         if (!equal(expected, match[2])) return null;
         const claims = JSON.parse(Buffer.from(match[1], 'base64url').toString());
         return claims.aud === 'textmob-call-login' && typeof claims.sub === 'string' && claims.exp > Date.now() ? claims.sub : null;
@@ -38,6 +37,16 @@ module.exports = function callRoutes({ textmob, louda, saveCallLog }) {
         if (error) throw error;
         return data;
     }
+    function configured(req, res, next) {
+        if ((process.env.LOUDA_CALL_SECRET || '').length < 32) return res.sendStatus(503);
+        next();
+    }
+    function internal(req, res, next) {
+        if (!equal(req.get('authorization'), `Bearer ${process.env.LOUDA_CALL_SECRET}`)) return res.sendStatus(401);
+        next();
+    }
+    router.use(configured);
+
     router.post('/session', async (req, res, next) => {
         try {
             const username = readLoginSession(req.get('authorization'));
@@ -56,29 +65,40 @@ module.exports = function callRoutes({ textmob, louda, saveCallLog }) {
         } catch (error) { next(error); }
     });
 
-    async function authorize(from, to) {
-        if (![from, to].every(id => typeof id === 'string' && UUID.test(id)) || from === to ||
-            SYSTEM_CONTACTS.has(from) || SYSTEM_CONTACTS.has(to)) return null;
-        const [caller, recipient] = await Promise.all([
-            findUser(from, 'username,full_name,preferences,contacts'),
-            findUser(to, 'username,full_name,preferences'),
-        ]);
-        if (!caller || !recipient || caller.preferences?.blocked_users?.includes(to) ||
-            recipient.preferences?.blocked_users?.includes(from)) return null;
-        if (!caller.contacts?.some(contact => contact.id === to)) {
-            const { data, error } = await louda.from('chats').select('participant_ids')
-                .contains('participant_ids', [from, to]).limit(1).maybeSingle();
-            if (error) throw error;
-            if (data?.participant_ids?.length !== 2) return null;
-        }
-        return { fromName: caller.full_name || caller.username, toName: recipient.full_name || recipient.username };
-    }
+    router.use('/internal', internal);
+    router.post('/internal/authorize', async (req, res, next) => {
+        try {
+            const { from, to } = req.body || {};
+            if (![from, to].every(id => typeof id === 'string' && UUID.test(id)) || from === to ||
+                SYSTEM_CONTACTS.has(from) || SYSTEM_CONTACTS.has(to)) return res.sendStatus(403);
+            const [caller, recipient] = await Promise.all([
+                findUser(from, 'username,full_name,preferences,contacts'),
+                findUser(to, 'username,full_name,preferences'),
+            ]);
+            if (!caller || !recipient || caller.preferences?.blocked_users?.includes(to) ||
+                recipient.preferences?.blocked_users?.includes(from)) return res.sendStatus(403);
+            if (!caller.contacts?.some(contact => contact.id === to)) {
+                const { data, error } = await louda.from('chats').select('participant_ids')
+                    .contains('participant_ids', [from, to]).limit(1).maybeSingle();
+                if (error) throw error;
+                if (data?.participant_ids?.length !== 2) return res.sendStatus(403);
+            }
+            res.json({ fromName: caller.full_name || caller.username, toName: recipient.full_name || recipient.username });
+        } catch (error) { next(error); }
+    });
 
-    function saveLog({ id, from, to, media, outcome, seconds }) {
-        const metadata = encodeURIComponent(JSON.stringify({ id, media, outcome, seconds }));
-        return saveCallLog(from, to, id, `[louda:v1:call:${metadata}]`);
-    }
-    return { router, authorize, saveLog, secret };
+    router.post('/internal/log', async (req, res, next) => {
+        try {
+            const { id, from, to, media, outcome, seconds } = req.body || {};
+            if (![id, from, to].every(value => typeof value === 'string' && UUID.test(value)) || from === to ||
+                !['voice', 'video'].includes(media) || !['completed', 'missed', 'declined', 'cancelled', 'failed'].includes(outcome) ||
+                !Number.isInteger(seconds) || seconds < 0 || seconds > 86400 || SYSTEM_CONTACTS.has(from) || SYSTEM_CONTACTS.has(to)) return res.sendStatus(400);
+            const metadata = encodeURIComponent(JSON.stringify({ id, media, outcome, seconds }));
+            const chatId = await saveCallLog(from, to, id, `[louda:v1:call:${metadata}]`);
+            res.json({ chatId });
+        } catch (error) { next(error); }
+    });
+    return router;
 };
 
 module.exports.createLoginSession = username => signSession('textmob-call-login', username, 30 * 86400000);

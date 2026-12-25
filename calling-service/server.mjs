@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { Server } from 'socket.io';
 
 function readIdentity(token, secret) {
@@ -15,29 +16,22 @@ function readIdentity(token, secret) {
   } catch { return null; }
 }
 
-export function createCallService({ secret, origins, iceServers, authorize, saveLog, notifyIncoming, namespace, ringMs = 30000, connectMs = 25000, port = 0, host = '0.0.0.0', server }) {
-  if (!secret || secret.length < 32) throw new Error('Invalid call signing key');
+export function createCallService({ secret, origins, iceServers, authorize, saveLog, notifyIncoming, ringMs = 30000, connectMs = 25000 }) {
+  if (!secret || secret.length < 32) throw new Error('Configure LOUDA_CALL_SECRET');
   const calls = new Map();
   const busy = new Map();
   const allowed = origin => !origin || origins.includes(origin);
-  // Pass `namespace` to attach to an existing Socket.IO server (Textmob main API).
-  // Without one, this process starts its own HTTP server and serves Socket.IO on it.
-  // Call with a namespace from Textmob's main server to host calls on that one instead.
-  const attached = namespace !== undefined;
-  const http = namespace || server || createServer((req, res) => {
+  const http = createServer((req, res) => {
     const ok = req.url === '/healthz' || req.url === '/';
     res.writeHead(ok ? 200 : 404, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok, service: 'louda-calls' }));
   });
-  const io = namespace || new Server(http, {
+  const io = new Server(http, {
     cors: { origin: (origin, cb) => cb(null, allowed(origin)) },
     allowRequest: (req, cb) => cb(null, allowed(req.headers.origin)),
     maxHttpBufferSize: 40 * 1024,
     perMessageDeflate: false,
   });
-  if (server && !namespace) throw new Error('Pass http.Server with namespace when reusing a server.');
-  if (!namespace && http && !http.listening) http.listen(port, host);
-
 
   async function persist(log) {
     for (const delay of [0, 500, 2000, 8000]) {
@@ -180,14 +174,39 @@ export function createCallService({ secret, origins, iceServers, authorize, save
   return { http, io };
 }
 
-export function callIceServers(user) {
-  const { TURN_URLS, TURN_SHARED_SECRET, STUN_URL } = process.env;
-  const servers = [{ urls: STUN_URL || 'stun:stun.l.google.com:19302' }];
-  if (TURN_URLS && TURN_SHARED_SECRET) {
-    const username = `${Math.floor(Date.now() / 1000) + 8 * 3600}:${user}`;
-    const credential = createHmac('sha1', TURN_SHARED_SECRET).update(username).digest('base64');
-    servers.push({ urls: TURN_URLS.split(',').map(url => url.trim()), username, credential });
-  }
-  return servers;
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const { LOUDA_CALL_SECRET: secret, TEXTMOB_API_URL, CALL_ORIGINS, TURN_URLS, TURN_SHARED_SECRET, STUN_URL } = process.env;
+  if (!TEXTMOB_API_URL || !CALL_ORIGINS) throw new Error('Configure TEXTMOB_API_URL and CALL_ORIGINS');
+  if (Boolean(TURN_URLS) !== Boolean(TURN_SHARED_SECRET)) throw new Error('Configure both TURN_URLS and TURN_SHARED_SECRET');
+  const internal = async (path, body) => {
+    const response = await fetch(new URL(`/api/calls/internal/${path}`, TEXTMOB_API_URL), {
+      method: 'POST', headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(path === 'log' ? 12000 : 5000),
+    });
+    if (!response.ok) throw new Error(`Louda API ${response.status}`);
+    return response.json();
+  };
+  const { http } = createCallService({
+    secret,
+    origins: [...CALL_ORIGINS.split(',').map(origin => origin.trim()), process.env.RENDER_EXTERNAL_URL].filter(Boolean),
+    iceServers: user => {
+      const servers = [{ urls: STUN_URL || 'stun:stun.l.google.com:19302' }];
+      if (TURN_URLS && TURN_SHARED_SECRET) {
+        const username = `${Math.floor(Date.now() / 1000) + 8 * 3600}:${user}`;
+        const credential = createHmac('sha1', TURN_SHARED_SECRET).update(username).digest('base64');
+        servers.push({ urls: TURN_URLS.split(',').map(url => url.trim()), username, credential });
+      }
+      return servers;
+    },
+    authorize: (from, to) => internal('authorize', { from, to }),
+    saveLog: log => internal('log', log),
+    notifyIncoming: TEXTMOB_API_URL ? async invite => {
+      const response = await fetch(new URL('/api/louda/call-notify', TEXTMOB_API_URL), {
+        method: 'POST', headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
+        body: JSON.stringify(invite), signal: AbortSignal.timeout(7000),
+      });
+      if (!response.ok) throw new Error('Call push request failed');
+    } : undefined,
+  });
+  http.listen(process.env.PORT || 3000, '0.0.0.0');
 }
-

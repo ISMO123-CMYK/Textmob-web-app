@@ -1026,6 +1026,7 @@ app.get("/live/:postId/:file", async (req, res) => {
 
 // Array of domains to ping
 const domains = [
+  'https://textmob-web-app-dxqt.onrender.com/healthz',
   'https://textmob-web-app.onrender.com',
   'https://louda-back-end.onrender.com',
   'https://astrasearch-r1re.onrender.com',
@@ -3472,12 +3473,11 @@ const LOUDA_AI_USERNAME = 'louda_ai';
 const LOUDA_AI_ID = '11111111-1111-1111-1111-111111111111';
 const LOUDA_BACKEND_URL = process.env.LOUDA_BACKEND_URL || 'https://louda-back-end.onrender.com';
 let loudaReportSocketModule;
-const loudaCalls = require('./server/loudaCalls')({
+app.use('/api/calls', require('./server/loudaCalls')({
   textmob: supabase,
   louda: loudaSupabase,
   saveCallLog: require('./server/loudaCallLog')({ louda: loudaSupabase, origin: LOUDA_BACKEND_URL }),
-});
-app.use('/api/calls', loudaCalls.router);
+}));
 
 
 async function loudaChatWithOwner(toUserId) {
@@ -4837,26 +4837,47 @@ async function runPushSweep() {
   }
 }
 
-async function sendIncomingLoudaCall({ id, to, media, fromName, expiresAt, token }) {
-  const recipients = await resolvePushRecipients([to]);
-  const remaining = Math.ceil((expiresAt - Date.now()) / 1000);
-  if (remaining <= 0) return;
-  const messages = recipients.flatMap(recipient => recipient.tokens.map(device => ({
-    to: device,
-    title: media === "video" ? "Incoming video call" : "Incoming voice call",
-    body: typeof fromName === "string" ? fromName.trim().slice(0, 80) || "Louda" : "Louda",
-    sound: "default",
-    priority: "high",
-    channelId: "louda-calls",
-    categoryId: "louda-call",
-    ttl: remaining,
-    expiration: Math.floor(expiresAt / 1000),
-    data: { type: "louda-call", callId: id, expiresAt, token, recipientUsername: recipient.username },
-  })));
-  const results = messages.length ? await sendExpoPushMessages(messages) : [];
-  const queued = results.reduce((total, result) => total + (Array.isArray(result.data) ? result.data.filter(ticket => ticket.status === "ok").length : 0), 0);
-  if (messages.length && !queued) throw new Error('Call notifications could not be queued');
-}
+// The call service has already authenticated and authorized the caller.
+app.post("/api/louda/call-notify", async (req, res) => {
+  const secret = process.env.LOUDA_CALL_SECRET || "";
+  const provided = Buffer.from(req.get("authorization") || "");
+  const expected = Buffer.from(`Bearer ${secret}`);
+  if (secret.length < 32 || provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) {
+    return res.sendStatus(401);
+  }
+  const { id, to, media, fromName, expiresAt, token } = req.body || {};
+  const ttl = Math.ceil((expiresAt - Date.now()) / 1000);
+  const validId = value => typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value);
+  if (!validId(id) || !validId(to) || !["voice", "video"].includes(media) || !Number.isFinite(ttl) ||
+      ttl <= 0 || ttl > 60 || typeof token !== "string" || token.length > 1024) {
+    return res.sendStatus(400);
+  }
+
+  try {
+    const recipients = await resolvePushRecipients([to]);
+    const remaining = Math.ceil((expiresAt - Date.now()) / 1000);
+    if (remaining <= 0) return res.json({ ok: true, queued: 0 });
+    const messages = recipients.flatMap(recipient => recipient.tokens.map(device => ({
+      to: device,
+      title: media === "video" ? "Incoming video call" : "Incoming voice call",
+      body: typeof fromName === "string" ? fromName.trim().slice(0, 80) || "Louda" : "Louda",
+      sound: "default",
+      priority: "high",
+      channelId: "louda-calls",
+      categoryId: "louda-call",
+      ttl: remaining,
+      expiration: Math.floor(expiresAt / 1000),
+      data: { type: "louda-call", callId: id, expiresAt, token, recipientUsername: recipient.username },
+    })));
+    const results = messages.length ? await sendExpoPushMessages(messages) : [];
+    const queued = results.reduce((total, result) => total + (Array.isArray(result.data) ? result.data.filter(ticket => ticket.status === "ok").length : 0), 0);
+    if (messages.length && !queued) return res.sendStatus(502);
+    res.json({ ok: true, queued });
+  } catch (error) {
+    console.error("[CALL PUSH]", error.message);
+    res.sendStatus(502);
+  }
+});
 
 /**
  * POST /api/louda/message-notify
@@ -16184,19 +16205,8 @@ setInterval(() => {
 }, 5 * 60 * 1000);
 
 if (require.main === module) {
-  import('./calling-service/server.mjs').then(({ createCallService, callIceServers }) => {
-    createCallService({
-      namespace: io.of('/calls'),
-      secret: loudaCalls.secret,
-      iceServers: callIceServers,
-      authorize: loudaCalls.authorize,
-      saveLog: loudaCalls.saveLog,
-      notifyIncoming: sendIncomingLoudaCall,
-    });
-    server.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
-  }).catch(error => {
-    console.error('Textmob server startup failed:', error.message);
-    process.exit(1);
+  server.listen(PORT, () => {
+    console.log(`Server running on http://localhost:${PORT}`);
   });
 }
 

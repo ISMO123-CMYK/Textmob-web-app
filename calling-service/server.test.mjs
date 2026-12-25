@@ -137,28 +137,3 @@ test('a push invite rings an offline user, opens the exact call, and cannot star
   assert.equal((await end).outcome, 'completed');
   assert.equal(logs.length, 1);
 });
-
-test('Textmob can host authenticated calls on its existing Socket.IO namespace', async t => {
-  const { createServer } = await import('node:http');
-  const { Server } = await import('socket.io');
-  const http = createServer();
-  const io = new Server(http);
-  createCallService({
-    secret, namespace: io.of('/calls'),
-    iceServers: () => [], authorize: async () => null, saveLog: async () => {},
-  });
-  const listening = once(http, 'listening');
-  http.listen(0, '127.0.0.1');
-  await listening;
-  const url = `http://127.0.0.1:${http.address().port}/calls`;
-  const caller = connect(url, { auth: { token: token('alice') }, reconnection: false });
-  const invalid = connect(url, { auth: { token: 'invalid' }, reconnection: false });
-  t.after(async () => {
-    caller.close();
-    invalid.close();
-    await io.close();
-  });
-  const [, rejected] = await Promise.all([wait(caller, 'connect'), wait(invalid, 'connect_error')]);
-  assert.match(rejected.message, /expired/);
-  assert.deepEqual(await emit(caller, 'call:config', null), { iceServers: [], incoming: null });
-});

@@ -3,6 +3,7 @@ import { ChevronDown, Mic, MicOff, Phone, PhoneOff, Video, VideoOff, X } from 'l
 import { io } from 'socket.io-client';
 import { callableContacts, createCallClient, getCallToken, initialCallState } from '../../../mobile/src/louda/callClient';
 
+const CALL_URL = import.meta.env.VITE_LOUDA_CALL_URL || 'https://textmob-web-app-dxqt.onrender.com';
 
 function CallMedia({ stream, video, muted }) {
   const setMedia = element => {
@@ -23,7 +24,7 @@ export function Calls({ user, apiUrl, contacts, request, close }) {
   const [errorId, setErrorId] = useState(null);
   const [unlockRequest, setUnlockRequest] = useState(null);
   const client = useMemo(() => createCallClient({
-    openSocket: token => io(`${apiUrl}/calls`, { auth: { token }, tryAllTransports: true }),
+    openSocket: token => io(CALL_URL, { auth: { token }, tryAllTransports: true }),
     capture: kind => {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Calls require microphone access over HTTPS.');
       return navigator.mediaDevices.getUserMedia({
@@ -65,7 +66,7 @@ export function Calls({ user, apiUrl, contacts, request, close }) {
   }
 
   useEffect(() => {
-    if (request && apiUrl && !state.online && !state.connecting) void connectCalls();
+    if (request && CALL_URL && !state.online && !state.connecting) void connectCalls();
   }, [request, client]);
 
   if (!request && !state.call) return null;
@@ -121,7 +122,7 @@ export function Calls({ user, apiUrl, contacts, request, close }) {
               <button className={action + ' bg-red-700 text-white'} onClick={() => client.end()}><PhoneOff size={16} /> {call.phase === 'incoming' ? 'Decline' : 'End call'}</button>
             </div>
           </>
-        ) : !apiUrl ? <p className="m-0 text-sm">Calling is unavailable on this server.</p> : !state.online ? (
+        ) : !CALL_URL ? <p className="m-0 text-sm">Calling is unavailable on this server.</p> : !state.online ? (
           <div>
             {unlocking || state.connecting ? <p role="status">Connecting…</p> :
               <button className={action} onClick={connectCalls}>Retry connection</button>}
