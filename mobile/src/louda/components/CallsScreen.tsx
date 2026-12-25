@@ -14,7 +14,6 @@ import { callableContacts, createCallClient, getCallToken, initialCallState, typ
 import { CallStream, captureCall, createCallPeer } from './CallMedia';
 import { useLoudaTheme } from './primitives';
 
-const URL = process.env.EXPO_PUBLIC_LOUDA_CALL_URL || 'https://textmob-web-app-dxqt.onrender.com';
 export type CallRequest = { contact?: CallContact; media: CallMedia };
 
 export function CallsScreen({ userId, contacts, request, invite, close }: {
@@ -35,7 +34,7 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
   const [authError, setAuthError] = useState('');
   const [usedRequest, setUsedRequest] = useState<CallRequest | null>(null);
   const client = useMemo(() => createCallClient({
-    openSocket: token => io(URL!, { auth: { token }, tryAllTransports: true }),
+    openSocket: token => io(`${API_BASE_URL}/calls`, { auth: { token }, tryAllTransports: true }),
     capture: captureCall,
     createPeer: createCallPeer,
     onChange: setState,
@@ -61,7 +60,6 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
     if (state.call && state.call.id !== invite.callId) return;
     connectedInvite.current = invite;
     setMinimized(false);
-    if (!URL) return;
     setAuthError('');
     if (state.call?.id !== invite.callId) void client.recoverIncoming(invite.token, invite.callId);
   }, [client, foreground, invite, state.call]);
@@ -103,7 +101,7 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
   }
 
   useEffect(() => {
-    if (request && !invite && URL && (!state.online || state.scoped) && !state.connecting && !state.call) void connectCalls();
+    if (request && !invite && (!state.online || state.scoped) && !state.connecting && !state.call) void connectCalls();
   }, [request, invite, userId, username, client]);
 
   const call = state.call;
@@ -166,7 +164,7 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
               </>}
             {action(call.phase === 'incoming' ? 'Decline' : 'End call', client.end, { fill: '#b91c1c' })}
           </View>
-        </> : !URL ? <Text style={{ color: p.textMuted }}>Calling is unavailable on this server.</Text>
+        </>
           : invite ? (state.connecting ? <Text style={{ color: p.textMuted }}>Opening call…</Text> : null)
           : !state.online || state.scoped ? <>
           {busy || state.connecting ? <Text style={{ color: p.textMuted }}>Connecting…</Text> :
