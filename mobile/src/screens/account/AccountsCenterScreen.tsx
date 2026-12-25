@@ -29,6 +29,49 @@ import { PushNotificationsSection } from '../../components/PushNotificationsSect
 
 const DEFAULT_PIC = 'https://api.dicebear.com/10.x/adventurer-neutral/png?seed=textmob&backgroundColor=18181b';
 
+const SECTIONS = [
+  {
+    label: 'Dashboard',
+    items: [
+      { key: 'home', label: 'Overview', icon: 'home' },
+      { key: 'monetize', label: 'Wallet & Earnings', icon: 'cash' },
+      { key: 'analytics', label: 'Analytics', icon: 'bar-chart' },
+    ],
+  },
+  {
+    label: 'Content',
+    items: [
+      { key: 'composer', label: 'Create', icon: 'add-circle' },
+      { key: 'posts', label: 'My Posts', icon: 'document-text' },
+      { key: 'snaps', label: 'Snaps Studio', icon: 'videocam' },
+    ],
+  },
+  {
+    label: 'Growth',
+    items: [
+      { key: 'grow', label: 'Milestones', icon: 'trending-up' },
+      { key: 'leaderboard', label: 'Leaderboard', icon: 'trophy' },
+    ],
+  },
+  {
+    label: 'Push Notifications',
+    items: [
+      { key: 'push', label: 'Push Notifications', icon: 'notifications' },
+    ],
+  },
+  {
+    label: 'Settings',
+    items: [
+      { key: 'verification', label: 'Verification', icon: 'checkmark-circle' },
+      { key: 'profile', label: 'Edit Profile', icon: 'person' },
+      { key: 'prefs', label: 'Preferences', icon: 'settings' },
+      { key: 'report', label: 'Report a bug', icon: 'bug' },
+      { key: 'deleteWeb', label: 'Delete account on web', icon: 'open-outline' },
+      { key: 'logout', label: 'Log Out', icon: 'log-out' },
+    ],
+  },
+] satisfies ReadonlyArray<{ label: string; items: ReadonlyArray<{ key: string; label: string; icon: keyof typeof Ionicons.glyphMap }> }>;
+
 export default function AccountsCenterScreen({ navigation, route }: any) {
   const { colors, isDark } = useTheme();
   const { username, logout } = useAuth();
@@ -106,66 +149,6 @@ export default function AccountsCenterScreen({ navigation, route }: any) {
     }
   };
 
-  const SECTIONS = [
-    {
-      label: 'Dashboard',
-      items: [
-        { key: 'home', label: 'Overview', icon: 'home-outline' as const },
-        { key: 'monetize', label: 'Wallet & Earnings', icon: 'cash-outline' as const },
-        { key: 'analytics', label: 'Analytics', icon: 'bar-chart-outline' as const },
-      ],
-    },
-    {
-      label: 'Content',
-      items: [
-        { key: 'composer', label: 'Create', icon: 'add-circle-outline' as const },
-        { key: 'posts', label: 'My Posts', icon: 'document-text-outline' as const },
-        { key: 'snaps', label: 'Snaps Studio', icon: 'videocam-outline' as const },
-      ],
-    },
-    {
-      label: 'Growth',
-      items: [
-        { key: 'grow', label: 'Milestones', icon: 'trending-up-outline' as const },
-        { key: 'leaderboard', label: 'Leaderboard', icon: 'trophy-outline' as const },
-      ],
-    },
-    {
-      label: 'Push Notifications',
-      items: [
-        { key: 'push', label: 'Push Notifications', icon: 'notifications-outline' as const },
-      ],
-    },
-    {
-      label: 'Settings',
-      items: [
-        { key: 'verification', label: 'Verification', icon: 'checkmark-circle-outline' as const },
-        { key: 'profile', label: 'Edit Profile', icon: 'person-outline' as const },
-        { key: 'prefs', label: 'Preferences', icon: 'settings-outline' as const },
-        { key: 'report', label: 'Report a bug', icon: 'bug-outline' as const },
-        { key: 'deleteWeb', label: 'Delete account on web', icon: 'open-outline' as const },
-        { key: 'logout', label: 'Log Out', icon: 'log-out-outline' as const },
-      ],
-    },
-  ];
-
-  const iconMap: Record<string, { focused: keyof typeof Ionicons.glyphMap; unfocused: keyof typeof Ionicons.glyphMap }> = {
-    'bug-outline': { focused: 'bug', unfocused: 'bug-outline' },
-    'home-outline': { focused: 'home', unfocused: 'home-outline' },
-    'cash-outline': { focused: 'cash', unfocused: 'cash-outline' },
-    'checkmark-circle-outline': { focused: 'checkmark-circle', unfocused: 'checkmark-circle-outline' },
-    'bar-chart-outline': { focused: 'bar-chart', unfocused: 'bar-chart-outline' },
-    'add-circle-outline': { focused: 'add-circle', unfocused: 'add-circle-outline' },
-    'document-text-outline': { focused: 'document-text', unfocused: 'document-text-outline' },
-    'videocam-outline': { focused: 'videocam', unfocused: 'videocam-outline' },
-    'trending-up-outline': { focused: 'trending-up', unfocused: 'trending-up-outline' },
-    'trophy-outline': { focused: 'trophy', unfocused: 'trophy-outline' },
-    'person-outline': { focused: 'person', unfocused: 'person-outline' },
-    'settings-outline': { focused: 'settings', unfocused: 'settings-outline' },
-    'notifications-outline': { focused: 'notifications', unfocused: 'notifications-outline' },
-    'log-out-outline': { focused: 'log-out', unfocused: 'log-out-outline' },
-  };
-
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={[styles.header, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
@@ -198,22 +181,19 @@ export default function AccountsCenterScreen({ navigation, route }: any) {
             <View key={si} style={{ marginTop: 16, paddingHorizontal: 12 }}>
               <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>{section.label}</Text>
               <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                {section.items.map((item, ii) => {
-                  const im = iconMap[item.icon];
-                  return (
+                {section.items.map((item, ii) => (
                     <Ripple
                       key={item.key}
                       style={[styles.menuRow, ii < section.items.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }]}
                       onPress={() => handleNav(item.key)}
                     >
                       <View style={[styles.menuIcon, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#f3f4f6' }]}>
-                        <Ionicons name={im.focused} size={18} color={item.key === 'logout' ? '#dc2626' : colors.primary} />
+                        <Ionicons name={item.icon} size={18} color={item.key === 'logout' ? '#dc2626' : colors.primary} />
                       </View>
                       <Text style={[styles.menuText, { color: item.key === 'logout' ? '#dc2626' : colors.textPrimary }]}>{item.label}</Text>
                       <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
                     </Ripple>
-                  );
-                })}
+                ))}
               </View>
             </View>
           ))}

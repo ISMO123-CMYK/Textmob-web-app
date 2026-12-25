@@ -165,12 +165,12 @@ export default function CreateEventScreen({ navigation }: any) {
         </View>
 
         {/* Preview */}
-        {(title.trim() || date) && (
+        {Boolean(title.trim() || date) && (
           <View style={[s.previewCard, { borderColor: colors.border }]}>
             <View style={s.previewBar} />
             <View style={s.previewContent}>
               <Text style={[s.previewLabel, { color: colors.textSecondary }]}>Preview</Text>
-              {date && time && (
+              {Boolean(date && time) && (
                 <View style={s.previewDateBadge}>
                   <Ionicons name="calendar-outline" size={11} color="#2B3EE8" />
                   <Text style={s.previewDateText}>
@@ -181,8 +181,8 @@ export default function CreateEventScreen({ navigation }: any) {
                   </Text>
                 </View>
               )}
-              {title.trim() && <Text style={[s.previewTitle, { color: colors.textPrimary }]}>{title.trim()}</Text>}
-              {location.trim() && (
+              {Boolean(title.trim()) && <Text style={[s.previewTitle, { color: colors.textPrimary }]}>{title.trim()}</Text>}
+              {Boolean(location.trim()) && (
                 <View style={s.previewLocationRow}>
                   <Ionicons name="location-outline" size={11} color={colors.textSecondary} />
                   <Text style={[s.previewLocation, { color: colors.textSecondary }]}>{location.trim()}</Text>
