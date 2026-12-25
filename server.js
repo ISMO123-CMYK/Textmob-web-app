@@ -3471,6 +3471,12 @@ const LOUDA_AI_USERNAME = 'louda_ai';
 const LOUDA_AI_ID = '11111111-1111-1111-1111-111111111111';
 const LOUDA_BACKEND_URL = process.env.LOUDA_BACKEND_URL || 'https://louda-back-end.onrender.com';
 let loudaReportSocketModule;
+app.use('/api/calls', require('./server/loudaCalls')({
+  textmob: supabase,
+  louda: loudaSupabase,
+  saveCallLog: require('./server/loudaCallLog')({ louda: loudaSupabase, origin: LOUDA_BACKEND_URL }),
+}));
+
 
 async function loudaChatWithOwner(toUserId) {
   const res = await fetch(`${LOUDA_BACKEND_URL}/api/chats/${LOUDA_AI_ID}/${toUserId}`);

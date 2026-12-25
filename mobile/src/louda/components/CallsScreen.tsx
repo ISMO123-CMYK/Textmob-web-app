@@ -6,7 +6,7 @@ import type { IncomingCallAction } from '../push';
 import { io } from 'socket.io-client';
 import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
-import { LOUDA_API_URL } from '../constants';
+import { API_BASE_URL } from '../../api/client';
 import { Icons } from '../icons';
 import { callableContacts, createCallClient, getCallToken, initialCallState, type CallContact, type CallMedia } from '../callClient';
 import { CallStream, captureCall, createCallPeer } from './CallMedia';
@@ -87,7 +87,7 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
     setBusy(true);
     setAuthError('');
     try {
-      const token = await getCallToken(LOUDA_API_URL, userId, password);
+      const token = await getCallToken(API_BASE_URL, userId, password);
       if (mounted.current) client.connect(token);
     }
     catch (error) { setAuthError((error as Error).message); }

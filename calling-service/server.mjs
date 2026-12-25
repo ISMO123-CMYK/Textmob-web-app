@@ -175,13 +175,13 @@ export function createCallService({ secret, origins, iceServers, authorize, save
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { LOUDA_CALL_SECRET: secret, LOUDA_API_URL, TEXTMOB_API_URL, CALL_ORIGINS, TURN_URLS, TURN_SHARED_SECRET, STUN_URL } = process.env;
-  if (!LOUDA_API_URL || !CALL_ORIGINS) throw new Error('Configure LOUDA_API_URL and CALL_ORIGINS');
+  const { LOUDA_CALL_SECRET: secret, TEXTMOB_API_URL, CALL_ORIGINS, TURN_URLS, TURN_SHARED_SECRET, STUN_URL } = process.env;
+  if (!TEXTMOB_API_URL || !CALL_ORIGINS) throw new Error('Configure TEXTMOB_API_URL and CALL_ORIGINS');
   if (Boolean(TURN_URLS) !== Boolean(TURN_SHARED_SECRET)) throw new Error('Configure both TURN_URLS and TURN_SHARED_SECRET');
   const internal = async (path, body) => {
-    const response = await fetch(new URL(`/api/calls/internal/${path}`, LOUDA_API_URL), {
+    const response = await fetch(new URL(`/api/calls/internal/${path}`, TEXTMOB_API_URL), {
       method: 'POST', headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(5000),
+      body: JSON.stringify(body), signal: AbortSignal.timeout(path === 'log' ? 12000 : 5000),
     });
     if (!response.ok) throw new Error(`Louda API ${response.status}`);
     return response.json();

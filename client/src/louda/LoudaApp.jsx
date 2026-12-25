@@ -8699,7 +8699,7 @@ const MobileHome = () => {
 
   return (
   <div className="h-screen bg-[#f0f2f5]  flex flex-col overflow-hidden">
-  <Calls key={user.id} user={user} apiUrl={API_BASE_URL} contacts={contacts} request={callRequest} close={() => setCallRequest(null)} />
+  <Calls key={user.id} user={user} apiUrl={TEXMOB_API_URL} contacts={contacts} request={callRequest} close={() => setCallRequest(null)} />
   {textmobMode && textmobUser && (
   <div className="fixed inset-0 z-[300] flex items-center justify-center p-4 bg-[#fbf9f6] ">
   {(!isInIframe || textmobUser.external) ? (
