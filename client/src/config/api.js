@@ -136,6 +136,20 @@ async function apiFetch(endpoint, options = {}) {
 
   const result = await workerFetch(endpoint, options);
 
+  if (endpoint === '/login') {
+    if (result.ok) {
+      try {
+        localStorage.removeItem('textmobCallSession');
+        if (result.data?.callSession && result.data?.user?.username) {
+          localStorage.setItem('textmobCallSession', JSON.stringify({
+            username: result.data.user.username, token: result.data.callSession,
+          }));
+        }
+      } catch { /* Login remains available if storage is disabled. */ }
+    }
+    return new WorkerResponse(result);
+  }
+
   if (result.ok && cacheKey) {
     cacheData(cacheKey, result.data);
   }

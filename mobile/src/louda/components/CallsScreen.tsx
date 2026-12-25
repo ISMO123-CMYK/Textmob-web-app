@@ -1,3 +1,5 @@
+import { storage } from '../../utils/storage';
+import { useAuth } from '../../context/AuthContext';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, FlatList, Modal, Platform, StyleSheet, TextInput, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
@@ -28,7 +30,7 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
   const previousCall = useRef<string | null>(null);
   const mounted = useRef(false);
   const [query, setQuery] = useState('');
-  const [password, setPassword] = useState('');
+  const { username } = useAuth();
   const [busy, setBusy] = useState(false);
   const [authError, setAuthError] = useState('');
   const [usedRequest, setUsedRequest] = useState<CallRequest | null>(null);
@@ -82,17 +84,27 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
       .map(item => Notifications.dismissNotificationAsync(item.request.identifier)))).catch(() => {});
   }, [state.call?.id, state.call?.phase]);
 
-  async function unlock() {
-    if (!password || busy || !userId) return;
+  async function connectCalls() {
+    if (!userId) return;
     setBusy(true);
     setAuthError('');
     try {
-      const token = await getCallToken(API_BASE_URL, userId, password);
+      const session = JSON.parse(await storage.getSecure('textmobCallSession') || 'null');
+      if (!session?.token || session.username !== username) {
+        throw new Error('Sign in to Textmob again to use calls.');
+      }
+      const token = await getCallToken(API_BASE_URL, userId, session.token);
       if (mounted.current) client.connect(token);
+    } catch (error) {
+      setAuthError((error as Error).message);
+    } finally {
+      setBusy(false);
     }
-    catch (error) { setAuthError((error as Error).message); }
-    finally { setBusy(false); setPassword(''); }
   }
+
+  useEffect(() => {
+    if (request && !invite && URL && (!state.online || state.scoped) && !state.connecting && !state.call) void connectCalls();
+  }, [request, invite, userId, username, client]);
 
   const call = state.call;
   const profileTitle = call?.media === 'video' ? 'Video call' : 'Voice call';
@@ -102,7 +114,6 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
     if (invite && !call && state.connecting) client.disconnect();
     else client.end();
     close();
-    setPassword('');
     setAuthError('');
   };
   const action = (label: string, run: () => void, opts?: { fill?: string; disabled?: boolean; icon?: React.ReactNode }) =>
@@ -158,11 +169,8 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
         </> : !URL ? <Text style={{ color: p.textMuted }}>Calling is unavailable on this server.</Text>
           : invite ? (state.connecting ? <Text style={{ color: p.textMuted }}>Opening call…</Text> : null)
           : !state.online || state.scoped ? <>
-          <Text style={{ color: p.text }}>Confirm your account password</Text>
-          <TextInput value={password} secureTextEntry autoComplete="current-password" onChangeText={setPassword}
-            accessibilityLabel="Account password" style={[s.input, { backgroundColor: p.pageBg, color: p.text }]} onSubmitEditing={unlock} />
-          <View style={s.actions}>{action(busy || state.connecting ? 'Connecting…' : 'Enable calls', unlock,
-            { fill: '#047857', disabled: !userId || !password || busy || state.connecting })}</View>
+          {busy || state.connecting ? <Text style={{ color: p.textMuted }}>Connecting…</Text> :
+            action('Retry connection', connectCalls, { disabled: !userId })}
         </> : <>
           <TextInput value={query} onChangeText={setQuery} accessibilityLabel="Search contacts to call" placeholder="Search contacts"
             placeholderTextColor={p.textMuted} style={[s.input, { backgroundColor: p.pageBg, color: p.text }]} />

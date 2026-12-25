@@ -32,11 +32,12 @@ export function callableContacts(contacts: CallContact[], query: string) {
     (!search || [contact.name, contact.username].some(value => value?.toLowerCase().includes(search))));
 }
 
-export async function getCallToken(apiUrl: string, userId: string, password: string) {
+export async function getCallToken(apiUrl: string, userId: string, loginSession: string) {
   const response = await fetch(`${apiUrl.replace(/\/$/, '')}/api/calls/session`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId, password }),
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${loginSession}` }, body: JSON.stringify({ userId }),
   });
-  if (response.status === 401) throw new Error('Check your account password and try again.');
+  if (response.status === 401) throw new Error('Sign in to Textmob again to use calls.');
+  if (response.status === 403) throw new Error('This Louda account could not be linked to your Textmob sign-in.');
   if (response.status === 429) throw new Error('Too many attempts. Try again in a few minutes.');
   if (!response.ok) throw new Error('Calling is unavailable right now.');
   const payload = await response.json();

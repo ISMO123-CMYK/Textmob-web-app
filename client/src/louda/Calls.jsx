@@ -19,7 +19,6 @@ export function Calls({ user, apiUrl, contacts, request, close }) {
   const [minimized, setMinimized] = useState(false);
   const mounted = useRef(false);
   const [query, setQuery] = useState('');
-  const [password, setPassword] = useState('');
   const [unlocking, setUnlocking] = useState(false);
   const [authError, setAuthError] = useState('');
   const [errorId, setErrorId] = useState(null);
@@ -48,24 +47,33 @@ export function Calls({ user, apiUrl, contacts, request, close }) {
     }
   }, [client, request, state.online, unlockRequest]);
 
+  async function connectCalls() {
+    setUnlocking(true);
+    setAuthError('');
+    setErrorId(request);
+    try {
+      const session = JSON.parse(localStorage.getItem('textmobCallSession') || 'null');
+      if (!session?.token || session.username !== localStorage.getItem('currentUser')) {
+        throw new Error('Sign in to Textmob again to use calls.');
+      }
+      const token = await getCallToken(apiUrl, user.id, session.token);
+      if (mounted.current) client.connect(token);
+    } catch (error) {
+      setAuthError(error.message);
+    } finally {
+      setUnlocking(false);
+    }
+  }
+
+  useEffect(() => {
+    if (request && CALL_URL && !state.online && !state.connecting) void connectCalls();
+  }, [request, client]);
+
   if (!request && !state.call) return null;
   const call = state.call;
   const rows = callableContacts(contacts, query);
   const action = 'inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full border border-current/15 px-3 text-sm font-semibold';
   const status = call && { incoming: 'Incoming', dialing: 'Ringing…', connecting: 'Connecting…', active: 'Connected' }[call.phase];
-  async function unlock(event) {
-    event.preventDefault();
-    if (unlocking || !password) return;
-    setUnlocking(true);
-    setAuthError('');
-    try {
-      const token = await getCallToken(apiUrl, user.id, password);
-      if (mounted.current) client.connect(token);
-    }
-    catch (error) { setAuthError(error.message); setErrorId(request); }
-    finally { setUnlocking(false); setPassword(''); }
-  }
-
   const remoteAudio = state.remote && <CallMedia stream={state.remote} />;
   if (call && minimized) return <>
     {remoteAudio}
@@ -115,13 +123,10 @@ export function Calls({ user, apiUrl, contacts, request, close }) {
             </div>
           </>
         ) : !CALL_URL ? <p className="m-0 text-sm">Calling is unavailable on this server.</p> : !state.online ? (
-          <form onSubmit={unlock} className="flex flex-col gap-3">
-            <label className="flex flex-col gap-1 text-sm">Confirm your account password
-              <input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)}
-                className="min-h-11 rounded-lg border border-current/20 bg-transparent px-3" />
-            </label>
-            <button className={action + ' self-start bg-emerald-700 text-white'} disabled={!password || unlocking || state.connecting}>{unlocking || state.connecting ? 'Connecting…' : 'Enable calls'}</button>
-          </form>
+          <div>
+            {unlocking || state.connecting ? <p role="status">Connecting…</p> :
+              <button className={action} onClick={connectCalls}>Retry connection</button>}
+          </div>
         ) : (
           <>
             <input aria-label="Search contacts to call" placeholder="Search contacts" value={query} onChange={event => setQuery(event.target.value)}

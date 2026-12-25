@@ -176,6 +176,7 @@ export function ensureLoudaSession() {
   disconnectLoudaSocket();
   try {
     localStorage.removeItem('userId');
+    if (!localStorage.getItem('currentUser')) localStorage.removeItem('textmobCallSession');
   } catch { /* noop */ }
   sessionPromise = null;
   window.dispatchEvent(new CustomEvent('louda:session', { detail: { loudaUserId: null } }));

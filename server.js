@@ -1634,7 +1634,8 @@ app.post("/login", async (req, res) => {
     ).catch(e => console.error("Email notification failed:", e));
 
     const { password: ignoredPassword, ...profile } = user;
-    res.json({ message: "Login successful", user: profile });
+    const callSession = require("./server/loudaCalls").createLoginSession(user.username);
+    res.set("Cache-Control", "no-store").json({ message: "Login successful", user: profile, callSession });
   } catch (error) {
     console.error("[LOGIN CRITICAL ERROR]:", error);
     res.status(500).json({ error: "Internal server error" });

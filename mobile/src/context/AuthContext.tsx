@@ -69,6 +69,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unregisterTokenFor(name).catch(() => {}),
       clearPushPreferences(),
       storage.removeSecure(KEYS.CURRENT_USER),
+      storage.removeSecure('textmobCallSession'),
       storage.removeStore(KEYS.CACHED_PROFILE_PIC),
       storage.removeStore(KEYS.PENDING_CREDENTIALS),
       storage.removeStore('CACHED_USER_PROFILE_' + name),
@@ -218,6 +219,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           await storage.setStore(KEYS.PENDING_CREDENTIALS, JSON.stringify({ username: u.username, password, profile_pic }));
         }
 
+        if (res.data.callSession) {
+          await storage.setSecure('textmobCallSession', JSON.stringify({
+            username: u.username, token: res.data.callSession,
+          })).catch(() => {});
+        } else {
+          await storage.removeSecure('textmobCallSession').catch(() => {});
+        }
         await storage.setSecure(KEYS.CURRENT_USER, u.username);
         setUser(u);
         await storage.setStore('CACHED_USER_PROFILE_' + u.username, JSON.stringify(u));

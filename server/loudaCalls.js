@@ -12,9 +12,26 @@ const SYSTEM_CONTACTS = new Set(['11111111-1111-1111-1111-111111111111', '222222
 const equal = (a, b) => typeof a === 'string' && typeof b === 'string' &&
     Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
+function signSession(aud, sub, duration) {
+    const secret = process.env.LOUDA_CALL_SECRET || '';
+    if (secret.length < 32) return undefined;
+    const claims = Buffer.from(JSON.stringify({ aud, sub, exp: Date.now() + duration })).toString('base64url');
+    return `${claims}.${createHmac('sha256', secret).update(claims).digest('base64url')}`;
+}
+
+function readLoginSession(header) {
+    try {
+        const match = /^Bearer ([\w-]+)\.([\w-]+)$/.exec(header || '');
+        if (!match || header.length > 2048) return null;
+        const expected = createHmac('sha256', process.env.LOUDA_CALL_SECRET).update(match[1]).digest('base64url');
+        if (!equal(expected, match[2])) return null;
+        const claims = JSON.parse(Buffer.from(match[1], 'base64url').toString());
+        return claims.aud === 'textmob-call-login' && typeof claims.sub === 'string' && claims.exp > Date.now() ? claims.sub : null;
+    } catch { return null; }
+}
+
 module.exports = function callRoutes({ textmob, louda, saveCallLog }) {
     const router = Router();
-    const attempts = new Map();
     async function findUser(id, columns) {
         const { data, error } = await louda.from('users').select(columns).eq('id', id).maybeSingle();
         if (error) throw error;
@@ -32,28 +49,19 @@ module.exports = function callRoutes({ textmob, louda, saveCallLog }) {
 
     router.post('/session', async (req, res, next) => {
         try {
-            const { userId, password } = req.body || {};
-            if (!UUID.test(userId || '') || typeof password !== 'string' || !password || password.length > 512) return res.sendStatus(400);
-            const now = Date.now();
-            for (const [key, entry] of attempts) if (entry.until < now) attempts.delete(key);
-            const keys = [`account:${userId}`, `ip:${req.ip}`];
-            for (const key of keys) {
-                const entry = attempts.get(key) || { count: 0, until: now + 600000 };
-                attempts.set(key, entry);
-                if (++entry.count > (key.startsWith('ip:') ? 100 : 8)) return res.sendStatus(429);
-            }
+            const username = readLoginSession(req.get('authorization'));
+            if (!username) return res.sendStatus(401);
+            const { userId } = req.body || {};
+            if (typeof userId !== 'string' || !UUID.test(userId) || SYSTEM_CONTACTS.has(userId)) return res.sendStatus(400);
             const user = await findUser(userId, 'id,username,phone');
-            if (!user || SYSTEM_CONTACTS.has(userId)) return res.sendStatus(401);
-            const { data: profile, error } = await textmob.from('users').select('password,disabled,phone').eq('username', user.username).maybeSingle();
-            if (error) return next(error);
+            if (!user || user.username !== username) return res.sendStatus(403);
+            const { data: profile, error } = await textmob.from('users').select('disabled,phone').eq('username', username).maybeSingle();
+            if (error) throw error;
             const phone = normalizePhone(user.phone);
-            const linked = profile && phone && normalizePhone(profile.phone) === phone;
-            const allowed = linked && String(profile.disabled) !== 'true' && equal(password, profile.password);
-            if (!allowed) return res.sendStatus(401);
-            attempts.delete(keys[0]);
-            const claims = Buffer.from(JSON.stringify({ aud: 'louda-calls', sub: userId, exp: now + 8 * 3600000 })).toString('base64url');
-            const signature = createHmac('sha256', process.env.LOUDA_CALL_SECRET).update(claims).digest('base64url');
-            res.set('Cache-Control', 'no-store').json({ token: `${claims}.${signature}` });
+            if (!profile || String(profile.disabled) === 'true' || !phone || phone !== normalizePhone(profile.phone)) {
+                return res.sendStatus(403);
+            }
+            res.set('Cache-Control', 'no-store').json({ token: signSession('louda-calls', userId, 8 * 3600000) });
         } catch (error) { next(error); }
     });
 
@@ -92,3 +100,5 @@ module.exports = function callRoutes({ textmob, louda, saveCallLog }) {
     });
     return router;
 };
+
+module.exports.createLoginSession = username => signSession('textmob-call-login', username, 30 * 86400000);

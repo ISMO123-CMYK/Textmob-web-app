@@ -26,6 +26,7 @@ export function isDisabledUser(u: Pick<User, 'disabled'> | null | undefined): bo
 export interface LoginResponse {
   message: string;
   user: User;
+  callSession?: string;
 }
 
 export async function loginAPI(identifier: string, password: string) {
