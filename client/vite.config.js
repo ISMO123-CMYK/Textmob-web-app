@@ -2,16 +2,17 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { resolve } from 'path'
 
-function deleteRoute(req, res, next) {
-  if (req.url.split('?')[0] === '/delete') req.url = '/delete.html'
+function legalRoutes(req, res, next) {
+  const path = req.url.split('?')[0]
+  if (path === '/delete' || path === '/child-safety') req.url = `${path}.html`
   next()
 }
 
 export default defineConfig({
   plugins: [react(), {
-    name: 'account-deletion-route',
-    configureServer(server) { server.middlewares.use(deleteRoute) },
-    configurePreviewServer(server) { server.middlewares.use(deleteRoute) },
+    name: 'legal-page-routes',
+    configureServer(server) { server.middlewares.use(legalRoutes) },
+    configurePreviewServer(server) { server.middlewares.use(legalRoutes) },
   }],
   resolve: {
     extensions: ['.js', '.jsx', '.ts', '.tsx', '.json'],
@@ -20,6 +21,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         deletion: resolve(__dirname, 'delete.html'),
+        childSafety: resolve(__dirname, 'child-safety.html'),
         main: resolve(__dirname, 'index.html'),
         about: resolve(__dirname, 'about.html'),
         terms: resolve(__dirname, 'terms.html'),

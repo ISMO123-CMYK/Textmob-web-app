@@ -22,6 +22,7 @@
     ],
     "rewrites": [
       { "source": "/delete", "destination": "/delete.html" },
+      { "source": "/child-safety", "destination": "/child-safety.html" },
       {
         "source": "**",
         "destination": "/index.html"
