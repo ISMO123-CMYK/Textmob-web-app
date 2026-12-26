@@ -2,7 +2,7 @@
   "expo": {
     "name": "Textmob",
     "slug": "mobile",
-    "version": "1.7",
+    "version": "1.8",
     "scheme": "textmob",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -26,7 +26,7 @@
         "backgroundColor": "#09090b"
       },
       "package": "com.bossprogrammer20.mobile",
-      "versionCode": 14,
+      "versionCode": 15,
       "blockedPermissions": ["android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK", "android.permission.SYSTEM_ALERT_WINDOW"],
       "softwareKeyboardLayoutMode": "resize",
       "googleServicesFile": "./google-services.json"

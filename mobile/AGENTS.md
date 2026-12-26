@@ -2,6 +2,10 @@
 
 Mobile app (Expo SDK 57 / RN 0.86.3 / TypeScript 6 strict).
 
+## Android releases
+
+For each new release, increase both the version name and Android version code. Run `node bump-version.js` from the repository root before building. Keep the APK and AAB for the same release on matching versions. Verify both fields in each signed artifact before sharing.
+
 ## Verify
 
 ```bash
