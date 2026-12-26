@@ -2,6 +2,7 @@ const fs = require('fs');
 const fsp = require('fs').promises;
 const path = require('path');
 const crypto = require('crypto');
+const { Readable } = require('stream');
 
 class LocalDirStorage {
   constructor(rootDir) {
@@ -29,6 +30,19 @@ class LocalDirStorage {
       if (e.code === 'ENOENT') return null;
       throw e;
     }
+  }
+
+  async getStream(key) {
+    const full = this._resolve(key);
+    return new Promise((resolve, reject) => {
+      const s = fs.createReadStream(full);
+      s.once('open', () => resolve(s));
+      s.once('error', (e) => {
+        s.destroy();
+        if (e.code === 'ENOENT') resolve(null);
+        else reject(e);
+      });
+    });
   }
 
   async list(prefix) {
@@ -171,6 +185,18 @@ class B2Storage {
     if (!res.ok) throw new Error('B2 download failed: ' + res.status + ' ' + (await res.text()));
     const ab = await res.arrayBuffer();
     return Buffer.from(ab);
+  }
+
+  async getStream(key) {
+    if (!this.authToken) await this._authorize();
+    const res = await this._req(
+      this.downloadUrl + '/file/' + this.bucket + '/' + key.split('/').map(encodeURIComponent).join('/'),
+      {}
+    );
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error('B2 download failed: ' + res.status + ' ' + (await res.text()));
+    if (!res.body) return null;
+    return Readable.fromWeb(res.body);
   }
 
   async list(prefix) {

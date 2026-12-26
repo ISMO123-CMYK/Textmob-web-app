@@ -1,6 +1,5 @@
 "use strict";
 
-const sharp = require("sharp");
 const cloudinary = require("cloudinary").v2;
 const ffmpegStatic = require("ffmpeg-static");
 const { spawn } = require("child_process");
@@ -8,6 +7,15 @@ const os = require("os");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+
+// sharp loads native libraries and allocates a libvips cache at require time.
+// Uploads are relatively rare, so defer loading it until an image is actually
+// processed instead of paying that RSS cost on every boot / idle instance.
+let sharpLib = null;
+function sharp(...args) {
+  if (!sharpLib) sharpLib = require("sharp");
+  return sharpLib(...args);
+}
 
 // Every image we store is resized+re-encoded to JPEG at a small set of widths.
 // The width is encoded as a `__<width>` suffix on the Cloudinary public_id, so

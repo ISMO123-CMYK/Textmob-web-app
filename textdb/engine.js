@@ -69,9 +69,13 @@ class Engine {
     this.db.exec('PRAGMA journal_mode = WAL');
     this.db.exec('PRAGMA synchronous = NORMAL');
     this.db.exec('PRAGMA busy_timeout = 5000');
-    this.db.exec('PRAGMA cache_size = -16000');
-    this.db.exec('PRAGMA temp_store = MEMORY');
+    // Render free tier has 512 MB total RAM. Keep SQLite's page cache modest
+    // and spill temp sorts to disk instead of allocating them in memory.
+    const cacheKb = Number(process.env.TEXTDB_SQLITE_CACHE_KB || 4096);
+    this.db.exec('PRAGMA cache_size = -' + (Number.isFinite(cacheKb) && cacheKb > 0 ? Math.floor(cacheKb) : 4096));
+    this.db.exec('PRAGMA temp_store = FILE');
     this.schemaCache = new Map();
+    this.tableCache = new Set();
     this.stmtCache = new Map();
     this.db.exec(`CREATE TABLE IF NOT EXISTS "__tables" (name TEXT PRIMARY KEY, schema_json TEXT NOT NULL, created_at TEXT)`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS "__meta" (k TEXT PRIMARY KEY, v TEXT)`);
@@ -84,7 +88,7 @@ class Engine {
     let stmt = this.stmtCache.get(sql);
     if (!stmt) {
       stmt = this.db.prepare(sql);
-      if (this.stmtCache.size > 2000) {
+      if (this.stmtCache.size > 500) {
         const first = this.stmtCache.keys().next().value;
         this.stmtCache.delete(first);
       }
@@ -110,7 +114,9 @@ class Engine {
   }
 
   tableExists(name) {
+    if (this.tableCache.has(name)) return true;
     const r = this.rawGet("SELECT name FROM sqlite_master WHERE type='table' AND name=?", [name]);
+    if (r) this.tableCache.add(name);
     return !!r;
   }
 
@@ -152,6 +158,7 @@ class Engine {
     }
     const sql = 'CREATE TABLE IF NOT EXISTS ' + ident(name) + ' (' + parts.join(', ') + ')';
     this.db.exec(sql);
+    this.tableCache.add(name);
     this.saveSchema(name, cols.id ? cols : Object.assign({ id: 'text' }, cols));
   }
 
@@ -182,7 +189,7 @@ class Engine {
     let cols = schema.cols;
     let changed = false;
     let existing = null;
-    for (const [k, v] of Object.entries(row)) {
+    for (const [k, v] of Object.entries(row || {})) {
       if (!(k in cols)) {
         if (!existing) existing = new Set(this.rawAll('PRAGMA table_info(' + ident(table) + ')').map(c => c.name));
         const kind = inferKind([v]);
@@ -193,6 +200,44 @@ class Engine {
     }
     if (changed) this.saveSchema(table, cols);
     return this.getSchema(table);
+  }
+
+  // Bulk variant: walks the schema once instead of running tableExists +
+  // PRAGMA table_info for every row (important when restoring/importing).
+  ensureColumnsForRows(table, rows) {
+    const schema = this.ensureTable(table);
+    let cols = schema.cols;
+    let changed = false;
+    let existing = null;
+    for (const row of rows) {
+      for (const [k, v] of Object.entries(row || {})) {
+        if (k in cols) continue;
+        if (!existing) existing = new Set(this.rawAll('PRAGMA table_info(' + ident(table) + ')').map(c => c.name));
+        const kind = inferKind([v]);
+        if (!existing.has(k)) {
+          this.addColumn(table, k, kind);
+          existing.add(k);
+        }
+        cols = Object.assign({}, cols, { [k]: kind });
+        changed = true;
+      }
+    }
+    if (changed) this.saveSchema(table, cols);
+    return this.getSchema(table);
+  }
+
+  getMeta(key) {
+    try {
+      const r = this.rawGet('SELECT v FROM __meta WHERE k = ?', [key]);
+      return r ? r.v : null;
+    } catch (_) { return null; }
+  }
+
+  setMeta(key, value) {
+    this.rawRun(
+      'INSERT INTO __meta(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v',
+      [key, String(value)]
+    );
   }
 
   encodeRow(table, row) {
@@ -229,7 +274,7 @@ class Engine {
       if (withDefaults.timestamp === undefined && schema.cols.timestamp) withDefaults.timestamp = nowIso;
       prepared.push(withDefaults);
     }
-    for (const row of prepared) this.ensureColumns(table, row);
+    this.ensureColumnsForRows(table, prepared);
     const finalSchema = this.getSchema(table);
     const cols = Object.keys(finalSchema.cols).filter(c => prepared.some(r => r[c] !== undefined));
     const sql = 'INSERT INTO ' + ident(table) + ' (' + cols.map(ident).join(', ') + ') VALUES (' + cols.map(() => '?').join(', ') + ')';
@@ -256,7 +301,7 @@ class Engine {
       if (withDefaults.created_at === undefined && schema.cols.created_at) withDefaults.created_at = nowIso;
       prepared.push(withDefaults);
     }
-    for (const row of prepared) this.ensureColumns(table, row);
+    this.ensureColumnsForRows(table, prepared);
     const finalSchema = this.getSchema(table);
     const cols = Object.keys(finalSchema.cols).filter(c => prepared.some(r => r[c] !== undefined));
     const sql =
@@ -352,6 +397,23 @@ class Engine {
     this.db.exec("VACUUM INTO '" + escaped + "'");
   }
 
+  checkpoint() {
+    try { return this.rawGet('PRAGMA wal_checkpoint(TRUNCATE)', []); } catch (_) { return null; }
+  }
+
+  optimize() {
+    try { this.db.exec('PRAGMA optimize'); } catch (_) {}
+    try { this.db.exec('PRAGMA wal_checkpoint(PASSIVE)'); } catch (_) {}
+  }
+
+  // Manual maintenance only: rebuilds the file to reclaim free pages. Blocks
+  // synchronous SQLite work while running, so never call it automatically.
+  compact() {
+    try { this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch (_) {}
+    this.db.exec('VACUUM');
+    try { this.db.exec('PRAGMA optimize'); } catch (_) {}
+  }
+
   listTables() {
     const rows = this.rawAll(
       "SELECT t.name, t.schema_json, (SELECT COUNT(*) FROM sqlite_master m WHERE m.type='table' AND m.name = t.name) AS exists_ok FROM __tables t WHERE t.name NOT LIKE '\\_\\_%' ESCAPE '\\' ORDER BY t.name",
@@ -398,6 +460,7 @@ class Engine {
     this.db.exec('DROP TABLE IF EXISTS ' + ident(name));
     this.rawRun('DELETE FROM __tables WHERE name = ?', [name]);
     this.schemaCache.delete(name);
+    this.tableCache.delete(name);
     for (const k of Array.from(this.stmtCache.keys())) {
       if (k.includes(ident(name))) this.stmtCache.delete(k);
     }

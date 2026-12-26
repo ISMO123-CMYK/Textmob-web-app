@@ -1,0 +1,26 @@
+# Render blueprint for the Textmob API (Render free tier: 512 MB RAM / 0.1 CPU).
+# If the service is already created in the dashboard, copy these two commands
+# into Settings -> Build & Deploy instead (Render does not require blueprints).
+services:
+  - type: web
+    name: asilfcismail
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev --no-audit --no-fund
+    startCommand: node --expose-gc --max-old-space-size=384 server.js
+    healthCheckPath: /_healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22.14.0"
+      - key: TEXTDB_LRU_MAX_MB
+        value: "16"
+      - key: TEXTDB_SQLITE_CACHE_KB
+        value: "4096"
+      - key: TEXTDB_SNAPSHOT_INTERVAL_MS
+        value: "900000"
+      - key: MEMORY_SOFT_LIMIT_MB
+        value: "340"
+      - key: MEMORY_HARD_LIMIT_MB
+        value: "430"
