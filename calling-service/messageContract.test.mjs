@@ -19,3 +19,13 @@ test('call outcomes render as readable chat messages and malformed headers stay 
     assert.equal(readMessageEnvelope(text).text, text);
   }
 });
+
+test('stored status previews hide metadata and keep group senders', async () => {
+  const { chatPreview } = await import('../mobile/src/louda/messageEnvelope.ts');
+  const reply = encodeStatusReply('That looks fun 🔥', { id: 7, type: 'text', content: 'Outside' });
+  assert.equal(chatPreview('You: ' + reply), 'That looks fun 🔥');
+  assert.equal(chatPreview('Ada: ' + reply), 'Ada: That looks fun 🔥');
+  assert.equal(chatPreview(reply.slice(0, 35)), 'Status reply');
+  assert.equal(chatPreview('I told You: [notes]'), 'I told You: [notes]');
+  assert.equal(chatPreview(null), '');
+});

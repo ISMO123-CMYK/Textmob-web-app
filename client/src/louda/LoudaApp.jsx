@@ -1,6 +1,6 @@
 import { Calls } from './Calls.jsx';
 import { VoiceNote as AudioPlayer } from './VoiceNote.jsx';
-import { readMessageEnvelope, statusQuote } from '../../../mobile/src/louda/messageEnvelope';
+import { chatPreview, readMessageEnvelope, statusQuote } from '../../../mobile/src/louda/messageEnvelope';
 import { DEFAULT_AVATAR } from '../utils/defaultAvatar.js';
 import React, { useState, useEffect, useRef, useMemo, memo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
@@ -8,7 +8,7 @@ import { io } from 'socket.io-client';
 import { motion, AnimatePresence } from 'framer-motion';
 import { LinkPreview, StatusTab, StatusCreator, StatusViewer } from './StatusComponents';
 import { requestPushPermission, listenForForegroundMessages } from './firebase';
-import { drainPendingIntents, refreshLoudaPresence } from '../bridge/connector.js';
+import { drainPendingIntents, refreshLoudaPresence, lookupLoudaProfile } from '../bridge/connector.js';
 import { API_BASE_URL as TEXMOB_API_URL, apiFetch } from '../config/api';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://louda-back-end.onrender.com';
@@ -827,7 +827,7 @@ const ChatItem = memo(({ chat, onClick, isActive, isGroup = false, onContextMenu
   )}
   </span>
   )}
-  <span className="truncate">{chat.lastMessage?.replace('You: ', '') || 'No messages yet'}</span>
+  <span className="truncate">{chatPreview(chat.lastMessage || chat.lastMessageText) || 'No messages yet'}</span>
   </div>
   )}
   {Number(chat.unreadCount) > 0 && !isActive && !isSelected && !isTyping && (
@@ -6878,7 +6878,7 @@ const MobileHome = () => {
   try {
   const me = localStorage.getItem('userId');
   if (!me) return;
-  const v = await fetch(`${API_BASE_URL}/api/textmob/verify?userId=${encodeURIComponent(username)}`).then((r) => r.json());
+  const v = await lookupLoudaProfile(username);
   if (!v || !v.textmobUser) {
   Lexum.alert({ title: 'Not found', message: `Could not find @${username}` });
   return;
@@ -8991,7 +8991,7 @@ const MobileHome = () => {
   ) : memoizedChats.filter(c => {
   if (!searchQuery) return true;
   const q = searchQuery.toLowerCase();
-  return (c.name || '').toLowerCase().includes(q) || (c.lastMessageText || '').toLowerCase().includes(q);
+  return (c.name || '').toLowerCase().includes(q) || chatPreview(c.lastMessage || c.lastMessageText).toLowerCase().includes(q);
   }).length === 0 ? (
   <div className="flex flex-col items-center justify-center h-full p-10 text-center gap-3 select-none">
   <div className="w-16 h-16 bg-gray-100  rounded-full flex items-center justify-center text-3xl opacity-40">💬</div>
@@ -9002,7 +9002,7 @@ const MobileHome = () => {
   memoizedChats.filter(c => {
   if (!searchQuery) return true;
   const q = searchQuery.toLowerCase();
-  return (c.name || '').toLowerCase().includes(q) || (c.lastMessageText || '').toLowerCase().includes(q);
+  return (c.name || '').toLowerCase().includes(q) || chatPreview(c.lastMessage || c.lastMessageText).toLowerCase().includes(q);
   }).map(c => (
   <ChatItem
   key={c.id}

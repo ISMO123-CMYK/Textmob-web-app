@@ -1,4 +1,5 @@
-﻿import React, { useCallback, useMemo, useState } from 'react';
+import { chatPreview } from '../messageEnvelope';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   View,
   TextInput,
@@ -69,7 +70,7 @@ export function ChatListPane({ onOpenCalls }: { onOpenCalls: () => void }) {
         if (!q) return true;
         return (
           (c.name || '').toLowerCase().includes(q) ||
-          String(c.lastMessage || c.lastMessageText || '').toLowerCase().includes(q) ||
+          chatPreview(c.lastMessage || c.lastMessageText).toLowerCase().includes(q) ||
           String(c.username || '').toLowerCase().includes(q.replace(/^@/, ''))
         );
       });

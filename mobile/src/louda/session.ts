@@ -83,13 +83,7 @@ export function ensureLoudaSession(): Promise<{ loudaUserId: string; profile: an
     const username = await getTextmobUser();
     assertCurrent();
     if (!username) throw new Error('Not logged in to Textmob');
-    const existing = await getLoudaUserId();
-
-    const verifyRes = await loudaFetch(`/api/textmob/verify?userId=${encodeURIComponent(username)}`);
-    const verify: any = await verifyRes.json().catch(() => ({}));
-    if (!verifyRes.ok || verify.error) {
-      throw new Error(verify.error || 'Textmob account not found in Louda');
-    }
+    const verify = await textmobVerify(username);
     assertCurrent();
     const profile = mapTextmobProfile(verify.textmobUser || { username });
 
@@ -99,17 +93,16 @@ export function ensureLoudaSession(): Promise<{ loudaUserId: string; profile: an
       return { loudaUserId: verify.loudaUserId, profile, isNew: false };
     }
 
-    if (!profile.phone) throw new Error('Add a phone number to connect Louda');
+    if (!/^\+[1-9]\d{7,14}$/.test(profile.phone || '')) throw new Error('Add a phone number to connect Louda');
     const connected: any = await textmobConnect({
       userId: profile.username,
       phone: profile.phone,
       full_name: profile.full_name,
       avatar_url: profile.avatar_url,
       email: profile.email,
-      currentSessionUserId: existing || undefined,
     });
     assertCurrent();
-    if (connected.error || !connected.userId) throw new Error(connected.message || connected.error || 'Failed to connect Louda');
+    if (connected.error || !connected.userId || (connected.username && connected.username !== username)) throw new Error(connected.message || connected.error || 'Failed to connect Louda');
     await setLoudaUserId(connected.userId);
     assertCurrent();
     return { loudaUserId: connected.userId, profile, isNew: true };

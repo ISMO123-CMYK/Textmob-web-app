@@ -82,8 +82,6 @@ export default function SignupForm({ switchToLogin }) {
       const res = await apiFetch('/signup', { method: 'POST', body });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      localStorage.setItem('currentUser', form.username);
-      provisionLoudaSession(); // auto-register + log in Louda in the background
       setSuccess(true);
     } catch (e) {
       window.showNotification({ title: 'Signup Failed', message: e.message || 'Please try again', type: 'error' });
@@ -101,6 +99,8 @@ export default function SignupForm({ switchToLogin }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
+      localStorage.setItem('currentUser', data.user.username);
+      provisionLoudaSession();
       if (window.Lexum) window.Lexum.navigate('/');
       else window.location.href = '/';
     } catch (e) {

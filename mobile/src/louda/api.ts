@@ -1,3 +1,5 @@
+import { resolveLoudaProfile } from './profileLookup';
+import { apiFetch } from '../api/client';
 import { appendMedia, isChatMedia } from '../utils/media';
 // Louda REST API — exact endpoints used by web LoudaApp.jsx + bridge/connector.js.
 import { LOUDA_API_URL, LOUDA_PROD_URL } from './constants';
@@ -72,7 +74,14 @@ export const getUserById = (userId: string) => req(`/api/user/${encodeURICompone
 export const getUserByPhone = (phone: string) => req(`/api/user/by-phone?phone=${encodeURIComponent(phone)}`).catch(() => null);
 
 // ─── Textmob bridge ───
-export const textmobVerify = (userId: string) => req(`/api/textmob/verify?userId=${encodeURIComponent(userId)}`);
+export async function textmobVerify(username: string) {
+  const id = encodeURIComponent(username);
+  const response = await loudaFetch(`/api/textmob/verify?userId=${id}`);
+  return resolveLoudaProfile(username, response, async () => {
+    const profile = await apiFetch(`/profile/${id}`, { cache: 'no-store' });
+    return profile.ok ? profile.data : null;
+  });
+}
 export const textmobConnect = (payload: any) => req('/api/textmob/connect', jsonBody(payload));
 export const textmobSearch = (query: string) => req(`/api/textmob/search?query=${encodeURIComponent(query)}`).catch(() => []);
 

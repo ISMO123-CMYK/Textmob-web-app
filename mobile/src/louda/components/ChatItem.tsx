@@ -1,4 +1,5 @@
-﻿import React, { memo, useState } from 'react';
+import { chatPreview } from '../messageEnvelope';
+import React, { memo, useState } from 'react';
 import { View, Image, StyleSheet } from 'react-native';
 import { Text } from '../../components/Text';
 import { Ripple } from '../../components/Ripple';
@@ -168,7 +169,7 @@ export const ChatItem = memo(function ChatItem({
                 </Text>
               )}
               <Text numberOfLines={1} style={[s.preview, { color: p.textSecondary }]}>
-                {chat.lastMessage?.replace('You: ', '') || 'No messages yet'}
+                {chatPreview(chat.lastMessage || chat.lastMessageText) || 'No messages yet'}
               </Text>
             </View>
           )}

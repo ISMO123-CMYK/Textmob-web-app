@@ -297,7 +297,7 @@ test('Louda rejects documents before building an upload', async () => {
   let attempted = false;
   const { uploadFile } = load('src/louda/api.ts', {
     '../utils/media': { ...media, appendMedia: () => { attempted = true; } },
-    './constants': {}, '../api/client': {}, '../utils/multipart': {},
+    './profileLookup': load('src/louda/profileLookup.ts'), './constants': {}, '../api/client': {}, '../utils/multipart': {},
   });
   for (const type of ['application/pdf', 'text/csv', 'text/plain', 'application/octet-stream', undefined]) {
     await assert.rejects(uploadFile({ uri: 'file:///cache/notes', type }), /Only photos/);
@@ -424,4 +424,75 @@ test('sign-in distinguishes interrupted requests, bad credentials and throttling
     const login = loginFixture(async () => Response.json({ error: status === 403 ? 'disabled' : 'Invalid identifier' }, { status }));
     assert.match((await login('fixture', 'test')).error, message);
   }
+});
+
+function loudaSignupFixture({ verify, profile, connect }) {
+  const stored = new Map();
+  const api = load('src/louda/api.ts', {
+    './profileLookup': load('src/louda/profileLookup.ts'),
+    './constants': { LOUDA_API_URL: 'https://example.invalid' },
+    '../utils/media': {}, '../utils/multipart': {},
+    '../api/client': { apiFetch: profile },
+  }, (url, req) => url.includes('/verify?') ? verify() : connect(JSON.parse(req.body)));
+  const session = load('src/louda/session.ts', {
+    './api': api, './pendingShare': { setPendingChatShare() {} }, './socket': { disconnectLoudaSocket() {} },
+    './utils': load('src/louda/utils.ts', { '../components/Alerts': {}, './constants': {} }),
+    '../utils/storage': {
+      getSecure: async () => 'fresh', setStore: async (key, value) => stored.set(key, value),
+      removeStore: async key => stored.delete(key), getStore: async key => stored.get(key),
+    },
+  });
+  return { session, stored };
+}
+const missingMirror = () => Response.json({ error: 'Textmob user not found' }, { status: 404 });
+const freshProfile = { username: 'fresh', fullname: 'Fresh User', phone: '08012345678' };
+
+test('new TextDB users connect once despite missing mirror and concurrent startup', async () => {
+  let calls = 0;
+  const { session, stored } = loudaSignupFixture({
+    verify: missingMirror,
+    profile: async path => { assert.equal(path, '/profile/fresh'); return { ok: true, data: freshProfile }; },
+    connect: body => {
+      calls++;
+      assert.equal(body.userId, 'fresh');
+      assert.equal(body.phone, '+2348012345678');
+      assert.equal(body.full_name, 'Fresh User');
+      return Response.json({ userId: 'linked' }, { status: 201 });
+    },
+  });
+  const [a, b] = await Promise.all([session.ensureLoudaSession(), session.ensureLoudaSession()]);
+  assert.equal(calls, 1);
+  assert.equal(a.loudaUserId, b.loudaUserId);
+  assert.equal(stored.get('loudaUserId'), 'linked');
+});
+
+test('existing users skip provisioning, failed verification allows retry', async () => {
+  let count = 0;
+  const { session } = loudaSignupFixture({
+    verify: () => ++count === 1 ? Response.json({ error: 'offline' }, { status: 503 }) :
+      Response.json({ textmobUser: freshProfile, alreadyInLouda: true, loudaUserId: 'old' }),
+  });
+  await assert.rejects(session.ensureLoudaSession(), /offline/);
+  assert.equal((await session.ensureLoudaSession()).loudaUserId, 'old');
+});
+
+test('missing phones, account conflicts, wrong profiles and late logins cannot bind a session', async () => {
+  for (const [data, message] of [
+    [{ ...freshProfile, phone: null }, /phone number/],
+    [{ ...freshProfile, username: 'other' }, /confirm/],
+    [freshProfile, /Identity Conflict/],
+  ]) {
+    const { session, stored } = loudaSignupFixture({
+      verify: missingMirror, profile: async () => ({ ok: true, data }),
+      connect: () => Response.json({ error: 'Identity Conflict' }, { status: 409 }),
+    });
+    await assert.rejects(session.ensureLoudaSession(), message);
+    assert.equal(stored.size, 0);
+  }
+  const { session, stored } = loudaSignupFixture({
+    verify: missingMirror, profile: async () => ({ ok: true, data: freshProfile }),
+    connect: async () => { await session.clearLoudaSession(); return Response.json({ userId: 'stale' }); },
+  });
+  await assert.rejects(session.ensureLoudaSession(), /account changed/);
+  assert.equal(stored.size, 0);
 });

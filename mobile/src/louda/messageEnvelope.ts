@@ -36,3 +36,19 @@ export function readMessageEnvelope(value: unknown) {
 export function statusQuote(status: Status) {
   return { id: status.id, quotedStatusId: status.id, fromName: 'Status reply', text: status.preview };
 }
+
+// Stored chat previews may include an outbound marker or a group sender.
+export function chatPreview(value: unknown) {
+  if (typeof value !== 'string') return '';
+  const text = value.replace(/^You: /, '');
+  const start = text.indexOf('[louda:v1:');
+  if (start < 0 || (start && !text.slice(0, start).endsWith(': '))) return text;
+  const prefix = text.slice(0, start);
+  const raw = text.slice(start);
+  const { text: body, status, call } = readMessageEnvelope(raw);
+  if (status) return prefix + (body.trim() || 'Status reply');
+  if (call) return prefix + body;
+  // Some saved previews truncate the encoded metadata before the closing bracket.
+  if (/^\[louda:v1:status:%7B[^\]]*$/i.test(raw)) return prefix + 'Status reply';
+  return text;
+}

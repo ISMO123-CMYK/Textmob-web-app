@@ -17,6 +17,7 @@
  *  'louda:share'     { kind, payload }  - Louda UI should prefill forward/compose
  *  'louda:session'   { loudaUserId }    - session established / cleared
  */
+import { resolveLoudaProfile } from '../../../mobile/src/louda/profileLookup';
 import { io } from 'socket.io-client';
 import { apiFetch } from '../config/api';
 
@@ -103,6 +104,16 @@ function setLoudaUserId(id) {
   window.dispatchEvent(new CustomEvent('louda:session', { detail: { loudaUserId: id || null } }));
 }
 
+export async function lookupLoudaProfile(username) {
+  const id = encodeURIComponent(username);
+  const response = await loudaFetch(`/api/textmob/verify?userId=${id}`);
+  return resolveLoudaProfile(username, response, async () => {
+    const profile = await apiFetch(`/profile/${id}`);
+    return profile.ok ? profile.json() : null;
+  });
+}
+
+let sessionOwner = '';
 let sessionPromise = null;
 
 /**
@@ -111,40 +122,25 @@ let sessionPromise = null;
  * Idempotent - concurrent callers share one in-flight request.
  */
 export function ensureLoudaSession() {
-  if (sessionPromise) return sessionPromise;
-  sessionPromise = (async () => {
-    const username = getTextmobUser();
+  const username = getTextmobUser();
+  if (sessionPromise && sessionOwner === username) return sessionPromise;
+  if (sessionPromise) clearLoudaSession();
+  sessionOwner = username;
+  const pending = (async () => {
     if (!username) throw new Error('Not logged in to Textmob');
-    const existing = getLoudaUserId();
-
-    const verifyRes = await loudaFetch(
-      `/api/textmob/verify?userId=${encodeURIComponent(username)}`
-    );
-    let verify = await verifyRes.json().catch(() => ({}));
-    if (!verifyRes.ok || verify.error) {
-      // Fresh Textmob signups are not visible to Louda's Textmob mirror yet.
-      // Fall back to the local profile so provisioning still runs instead of
-      // leaving the account unable to open Messages.
-      const profileRes = await apiFetch(`/profile/${encodeURIComponent(username)}`);
-      const localProfile = await profileRes.json().catch(() => ({}));
-      if (!profileRes.ok || !localProfile?.username) {
-        throw new Error(verify.error || 'Textmob account not found in Louda');
-      }
-      verify = { textmobUser: localProfile, alreadyInLouda: false };
-    }
+    const assertCurrent = () => {
+      if (sessionPromise !== pending || getTextmobUser() !== username) throw new Error('Account changed. Please reopen Messages.');
+    };
+    const verify = await lookupLoudaProfile(username);
+    assertCurrent();
     const profile = mapTextmobProfile(verify.textmobUser || { username });
 
     if (verify.alreadyInLouda && verify.loudaUserId) {
-      if (existing && existing !== verify.loudaUserId) {
-        try {
-          localStorage.removeItem('userId');
-        } catch { /* noop */ }
-      }
       setLoudaUserId(verify.loudaUserId);
       return { loudaUserId: verify.loudaUserId, profile, isNew: false };
     }
 
-    if (!profile.phone) throw new Error('Add a phone number to connect Louda');
+    if (!/^\+[1-9]\d{7,14}$/.test(profile.phone || '')) throw new Error('Add a phone number to connect Louda');
     const connectRes = await loudaFetch(`/api/textmob/connect`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -154,11 +150,11 @@ export function ensureLoudaSession() {
         full_name: profile.full_name,
         avatar_url: profile.avatar_url,
         email: profile.email,
-        currentSessionUserId: existing || undefined,
       }),
     });
     const connected = await connectRes.json().catch(() => ({}));
-    if (!connectRes.ok || connected.error) {
+    assertCurrent();
+    if (!connectRes.ok || connected.error || !connected.userId || (connected.username && connected.username !== username)) {
       throw new Error(connected.message || connected.error || 'Failed to connect Louda');
     }
     setLoudaUserId(connected.userId);
@@ -166,8 +162,9 @@ export function ensureLoudaSession() {
   })();
 
   // Allow retry after failure; keep success cached for the page lifetime.
-  sessionPromise.catch(() => {
-    sessionPromise = null;
+  sessionPromise = pending;
+  pending.catch(() => {
+    if (sessionPromise === pending) sessionPromise = null;
   });
   return sessionPromise;
 }
