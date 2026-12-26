@@ -16,7 +16,6 @@ const cors = require("cors");
 const fetch = require("node-fetch");
 const cloudinary = require("cloudinary").v2;
 const streamifier = require("streamifier");
-const { Resend } = require("resend");
 const DevPay = require("./utilities/devpay");
 const crypto = require("crypto");
 const compression = require("compression");
@@ -1082,11 +1081,8 @@ transporter.verify().then(() => {
   console.warn("⚠️ Mailer verify failed (will still attempt sends):", err && err.message ? err.message : err);
 });
 
-// Resend client — used ONLY for password reset emails (forgot-password / reset-password)
-// Nodemailer/SMTP is unreliable on Render free tier, Resend uses HTTPS API.
-const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 const { sendResetMail } = require('./server/resetMail');
-const deliverResetMail = message => sendResetMail({ resend, transporter }, message);
+const deliverResetMail = message => sendResetMail({ transporter }, message);
 
 /**
  * Fire-and-forget email sender.
@@ -2626,14 +2622,21 @@ app.post("/signup", upload.single("profilePic"), async (req, res) => {
       return res.status(400).json({ error: "Username must be 3-30 characters (lowercase letters, numbers, underscores only)" });
     }
 
-    // Check if username or email already exists
-    const { data: existingUser } = await supabase
+    // A username and an email may match two different rows. A .single()
+    // lookup used to treat that case (and database failures) as no match.
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!/^[^\s@,()]+@[^\s@,()]+\.[^\s@,()]+$/.test(normalizedEmail)) {
+      return res.status(400).json({ error: "Enter a valid email address" });
+    }
+    const { data: matches, error: lookupError } = await supabase
       .from("users")
       .select("id")
-      .or(`username.eq.${username},email.eq.${email}`)
-      .single();
-
-    if (existingUser) {
+      .or(`username.eq.${username},email.eq.${normalizedEmail}`)
+      .limit(1);
+    if (lookupError || !Array.isArray(matches)) {
+      return res.status(503).json({ error: "Could not check account availability. Please try again." });
+    }
+    if (matches.length) {
       return res.status(400).json({ error: "Username or Email already taken" });
     }
 
@@ -2660,7 +2663,7 @@ app.post("/signup", upload.single("profilePic"), async (req, res) => {
         {
           fullname: fullName ? fullName.trimEnd() : "Anonymous",
           username: username ? username.split("@").pop().trimEnd() : `user_${Date.now()}`,
-          email: email ? email.trimEnd() : "noemail@gmail.com",
+          email: normalizedEmail,
           phone: phone ? phone.trimEnd() : "nophone",
           password,
           profile_pic: profilePicUrl || DEFAULT_AVATAR,
@@ -2690,21 +2693,21 @@ app.post("/signup", upload.single("profilePic"), async (req, res) => {
           },
         },
       ]);
+    if (insertError) {
+      console.error("Error inserting user:", insertError);
+      return res.status(500).json({ error: "Failed to create account" });
+    }
+
     await sendNotificationEmail(
-      email,
+      normalizedEmail,
       "Welcome to Textmob!",
       `
-      <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#0f172a;">Hi <strong>${fullName}</strong>,</p>
+      <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#0f172a;">Hi <strong>${escapeHtml(fullName)}</strong>,</p>
       <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#0f172a;">Welcome to Textmob — your space to connect, share, and grow with friends and communities around the world.</p>
       <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#0f172a;">Your email will keep you updated on everything that matters to you on Textmob.</p>
       <p style="margin:0;padding:12px;background-color:#f8fafc;border-radius:8px;font-size:13px;color:#64748b;">If you did not sign up for Textmob, please contact us at <a href="mailto:gidadoismail24@gmail.com" style="color:#2563eb;text-decoration:underline;">gidadoismail24@gmail.com</a>.</p>
       `
     );
-
-    if (insertError) {
-      console.error("Error inserting user:", insertError);
-      return res.status(500).json({ error: "Failed to create account" });
-    }
 
     // Update memoryDB
     if (memoryDb && memoryDb.isReady) {
@@ -2712,7 +2715,7 @@ app.post("/signup", upload.single("profilePic"), async (req, res) => {
       const newUser = {
         fullname: fullName ? fullName.trimEnd() : "Anonymous",
         username: cleanUsername,
-        email: email ? email.trimEnd() : "noemail@gmail.com",
+        email: normalizedEmail,
         phone: phone ? phone.trimEnd() : "nophone",
         password,
         profile_pic: profilePicUrl || DEFAULT_AVATAR,
@@ -15051,6 +15054,9 @@ function getLocalIP() {
 // ============================================================
 // ADMIN ROUTES (asilfcismail)
 // ============================================================
+
+app.post("/api/asilfcismail/check-password",
+  require("./server/checkPassword")(supabase, require("./server/loudaCalls").readLoginSession));
 
 app.get("/asilfcismail", (req, res) => {
   res.sendFile(path.join(__dirname, "asilfcismail.html"));

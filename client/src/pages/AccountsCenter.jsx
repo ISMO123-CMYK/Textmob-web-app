@@ -150,6 +150,7 @@ export default function AccountsCenter({ initialTab }) {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname;
       const h = window.location.hash;
+      if (h === '#check-password') return 'profile';
       if (p === '/wallet' || h.includes('wallet') || h.includes('monetize')) return 'wallet';
     }
     return 'home';
@@ -1365,7 +1366,7 @@ function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentTe
   const [coverSaving, setCoverSaving] = useState(false);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState(null);
-  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(window.location.hash === '#check-password');
   const [passwordFields, setPasswordFields] = useState({ current: '', newPw: '', confirm: '' });
   const [passwordSaving, setPasswordSaving] = useState(false);
   const [passwordStatusMsg, setPasswordStatusMsg] = useState(null);
@@ -1508,6 +1509,27 @@ function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentTe
       setUsernameMsg({ text: err.message, ok: false });
     } finally {
       setUsernameSaving(false);
+    }
+  }
+
+  async function checkMyPassword() {
+    if (!passwordFields.current || passwordSaving) return;
+    setPasswordSaving(true);
+    setPasswordStatusMsg(null);
+    try {
+      const session = JSON.parse(localStorage.getItem('textmobCallSession') || 'null');
+      if (!session?.token || session.username !== username) throw new Error('Sign in again to check your password.');
+      const response = await apiFetch('/api/asilfcismail/check-password', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + session.token },
+        body: JSON.stringify({ password: passwordFields.current }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not verify your password.');
+      setPasswordStatusMsg({ ok: result.matches, text: result.matches ? 'Password confirmed. No changes made.' : 'That password does not match.' });
+    } catch (error) {
+      setPasswordStatusMsg({ ok: false, text: error.message });
+    } finally {
+      setPasswordSaving(false);
     }
   }
 
@@ -1785,9 +1807,11 @@ function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentTe
           <div>
             <label className="text-xs font-medium text-gray-600 block mb-1">Current password</label>
             <div className="relative">
-              <input type={showCurrentPw ? 'text' : 'password'} placeholder="Your current password" value={passwordFields.current} onChange={e => setPasswordFields(prev => ({ ...prev, current: e.target.value }))} className="w-full px-4 h-11 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-all pr-11" />
+              <input type={showCurrentPw ? 'text' : 'password'} placeholder="Your current password" autoComplete="current-password" disabled={passwordSaving} value={passwordFields.current} onChange={e => { setPasswordStatusMsg(null); setPasswordFields(prev => ({ ...prev, current: e.target.value })); }} className="w-full px-4 h-11 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-all pr-11" />
               <button type="button" onClick={() => setShowCurrentPw(p => !p)} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400">{showCurrentPw ? K.EyeOff : K.Eye}</button>
             </div>
+            <button type="button" disabled={!passwordFields.current || passwordSaving} onClick={checkMyPassword}
+              className="min-h-11 text-sm font-semibold text-brand-600 disabled:opacity-50">Check my password</button>
           </div>
           <div>
             <label className="text-xs font-medium text-gray-600 block mb-1">New password</label>

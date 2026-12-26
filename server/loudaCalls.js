@@ -102,3 +102,5 @@ module.exports = function callRoutes({ textmob, louda, saveCallLog }) {
 };
 
 module.exports.createLoginSession = username => signSession('textmob-call-login', username, 30 * 86400000);
+
+module.exports.readLoginSession = readLoginSession;
