@@ -29,3 +29,16 @@ test('stored status previews hide metadata and keep group senders', async () => 
   assert.equal(chatPreview('I told You: [notes]'), 'I told You: [notes]');
   assert.equal(chatPreview(null), '');
 });
+
+test('group previews show the latest sender, own messages, and media without exposing headers', async () => {
+  const { chatPreview, groupPreview } = await import('../mobile/src/louda/messageEnvelope.ts');
+  const group = { members: [{user_id:'r', nickname:'Remi'}], messages: [
+    {from:'me', text:'Hello'}, {from:'r', text:encodeStatusReply('Nice!', {id:'17'}), timestamp:'2026-01-01'},
+  ] };
+  assert.equal(groupPreview(group, 'me').lastMessage, 'Remi: Nice!');
+  assert.equal(groupPreview(group, 'me').lastMessageTime, '2026-01-01');
+  const outgoing = groupPreview(group, 'me', {from:'me', text:'See you'});
+  assert.equal(chatPreview(outgoing.lastMessage, true), 'You: See you');
+  assert.equal(groupPreview(group, 'me', {from:'x',senderName:'Kai'}).lastMessage, 'Kai: Media');
+  assert.equal(groupPreview({}, 'me').lastMessage, 'No messages yet');
+});

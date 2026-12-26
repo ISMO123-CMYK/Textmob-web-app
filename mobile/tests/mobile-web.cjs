@@ -118,12 +118,17 @@ async function smoke(engine) {
       await page.addInitScript(() => localStorage.setItem('currentUser', 'luna'));
       const call = encodeURIComponent(JSON.stringify({ id: 'call-1', media: 'voice', outcome: 'completed', seconds: 71 }));
       const status = encodeURIComponent(JSON.stringify({ id: 's1', preview: 'Friday!' }));
+      fixtures['/api/groups/me'] = [{ id: 'g1', name: 'Study group', members: [{ user_id: 'friend', nickname: 'Remi' }],
+        messages: [{ from: 'friend', timestamp: now, text: `[louda:v1:status:${status}]\nGroup reply` }] }];
+      fixtures['/api/contacts'] = [{ ...contact, lastMessage: `You: [louda:v1:status:${status}]\nMeet at seven?` }];
       fixtures['/api/chats/single/c1'] = { messages: [
         message,
         { ...message, id: 'call-log', text: `[louda:v1:call:${call}]` },
         { ...message, id: 'status-reply', text: `[louda:v1:status:${status}]\nLooks good!` },
       ] };
       await visit('/chats', 'Meet at seven?');
+      await see('Remi: Group reply');
+      assert.doesNotMatch(await page.locator('body').innerText(), /louda:v1/);
       await tap('Remi');
       await see('Voice call · 1:11');
       await see('Looks good!');
@@ -356,7 +361,15 @@ async function smoke(engine) {
     await visit('/auth', screens['/auth']);
     await tap('Create account');
     await see('Your identity');
-    await visit('/auth/forgot-password', 'Find your account');
+    await visit('/auth', 'Welcome back');
+    assert.equal(await page.getByText('Forgot password?').count(), 0);
+    const password = page.getByPlaceholder('Password', { exact: true });
+    await password.fill('fixture');
+    await button('Show password');
+    assert.equal(await password.evaluate(input => input.type), 'text');
+    await button('Hide password');
+    assert.equal(await password.evaluate(input => input.type), 'password');
+    assert.equal(await password.inputValue(), 'fixture');
     await visit('/', 'Welcome back');
     await page.getByPlaceholder('Email, username, or phone').fill('luna');
     await page.getByPlaceholder('Password', { exact: true }).fill('fixture');

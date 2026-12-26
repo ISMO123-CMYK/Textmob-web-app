@@ -1,6 +1,6 @@
 import { Calls } from './Calls.jsx';
 import { VoiceNote as AudioPlayer } from './VoiceNote.jsx';
-import { chatPreview, readMessageEnvelope, statusQuote } from '../../../mobile/src/louda/messageEnvelope';
+import { chatPreview, groupPreview, readMessageEnvelope, statusQuote } from '../../../mobile/src/louda/messageEnvelope';
 import { DEFAULT_AVATAR } from '../utils/defaultAvatar.js';
 import React, { useState, useEffect, useRef, useMemo, memo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
@@ -827,7 +827,7 @@ const ChatItem = memo(({ chat, onClick, isActive, isGroup = false, onContextMenu
   )}
   </span>
   )}
-  <span className="truncate">{chatPreview(chat.lastMessage || chat.lastMessageText) || 'No messages yet'}</span>
+  <span className="truncate">{chatPreview(chat.lastMessage || chat.lastMessageText, isGroup || chat.isGroup) || 'No messages yet'}</span>
   </div>
   )}
   {Number(chat.unreadCount) > 0 && !isActive && !isSelected && !isTyping && (
@@ -7265,7 +7265,7 @@ const MobileHome = () => {
   throw new Error(data.error || 'Failed to load groups');
   }
   console.log(`[DEBUG] Groups loaded: count=${data.length}`);
-  setGroups(data.map(g => ({ ...g, lastMessage: g.last_message_preview || 'No messages yet' })));
+  setGroups(data.map(g => ({ ...g, ...groupPreview(g, userId) })));
   localStorage.setItem('myGroups', JSON.stringify(data));
   } catch (e) {
   console.error('[ERROR] Error loading groups:', e);
@@ -7525,7 +7525,12 @@ const MobileHome = () => {
   playNotificationSound();
   }
 
-  if (currentChat && currentChat.isGroup && currentChat.id === groupId) {
+  const active = currentChat?.isGroup && currentChat.id === groupId;
+  setGroups(rows => rows.map(g => g.id !== groupId ? g : {
+    ...g, ...groupPreview(g, userId, message),
+    unreadCount: active ? 0 : (g.unreadCount || 0) + (message.from === userId ? 0 : 1),
+  }));
+  if (active) {
   setMessages(prev => [...prev, message]);
   // Auto-translate incoming group messages from others
   if (autoTranslate && message.from !== userId && message.text) {
@@ -7538,22 +7543,6 @@ const MobileHome = () => {
   messageIds: [message.id],
   isGroup: true
   });
-  }
-  } else {
-  // Not in chat, update group list instantly
-  if (message.from !== userId) {
-  setGroups(prev => prev.map(g => {
-  if (g.id !== groupId) return g;
-  const senderMember = g.members?.find(m => m.user_id === message.from);
-  const senderName = senderMember ? (senderMember.nickname || senderMember.real_name || '').split(' ')[0] : '';
-  return {
-  ...g,
-  unreadCount: (g.unreadCount || 0) + 1,
-  lastMessage: senderName ? `${senderName}: ${readMessageEnvelope(message.text).text || 'Media'}` : (readMessageEnvelope(message.text).text || 'Media'),
-  lastMessageTime: message.timestamp,
-  lastMessageStatus: 'received'
-  };
-  }));
   }
   }
   });

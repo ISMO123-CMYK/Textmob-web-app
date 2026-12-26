@@ -169,7 +169,7 @@ export const ChatItem = memo(function ChatItem({
                 </Text>
               )}
               <Text numberOfLines={1} style={[s.preview, { color: p.textSecondary }]}>
-                {chatPreview(chat.lastMessage || chat.lastMessageText) || 'No messages yet'}
+                {chatPreview(chat.lastMessage || chat.lastMessageText, isGroup || chat.isGroup) || 'No messages yet'}
               </Text>
             </View>
           )}

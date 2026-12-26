@@ -1,4 +1,4 @@
-import { readMessageEnvelope } from './messageEnvelope';
+import { groupPreview, readMessageEnvelope } from './messageEnvelope';
 // Native port of the MobileHome brain (LoudaApp.jsx:6692-9072).
 // State, data loading, socket wiring and every handler the web component keeps
 // in its own closure — exposed through one context so screens can render it.
@@ -492,7 +492,7 @@ export function LoudaStoreProvider({
           data.map((g: any) => ({
             ...g,
             members: uniqByField(g.members, 'user_id'),
-            lastMessage: g.last_message_preview || 'No messages yet',
+            ...groupPreview(g, id),
           })),
         ),
       );
@@ -756,8 +756,13 @@ export function LoudaStoreProvider({
 
     on('new-group-message', ({ groupId, message }: any) => {
       const currentChat = selectedChatRef.current;
-      if (currentChat && currentChat.isGroup && currentChat.id === groupId) {
-        setGroups(rows => rows.map(g => g.id === groupId ? { ...g, ...preview(message) } : g));
+      const active = currentChat?.isGroup && currentChat.id === groupId;
+      const viewer = uid();
+      setGroups(rows => rows.map(g => g.id !== groupId ? g : {
+        ...g, ...groupPreview(g, viewer, message),
+        unreadCount: active ? 0 : (g.unreadCount || 0) + (message.from === viewer ? 0 : 1),
+      }));
+      if (active) {
         setMessages((prev) => appendUniqueMsg(prev, message));
         if (autoTranslate() && message.from !== uid() && message.text) {
           handleTranslate(message.id, message.text);
@@ -765,25 +770,6 @@ export function LoudaStoreProvider({
         if (message.from !== uid()) {
           emitLoudaSocket('mark-read', { chatId: groupId, messageIds: [message.id], isGroup: true });
         }
-      } else if (message.from !== uid()) {
-        setGroups((prev) =>
-          prev.map((g) => {
-            if (g.id !== groupId) return g;
-            const senderMember = g.members?.find((m: any) => m.user_id === message.from);
-            const senderName = senderMember
-              ? (senderMember.nickname || senderMember.real_name || '').split(' ')[0]
-              : '';
-            return {
-              ...g,
-              unreadCount: (g.unreadCount || 0) + 1,
-              lastMessage: senderName
-                ? `${senderName}: ${readMessageEnvelope(message.text).text || 'Media'}`
-                : readMessageEnvelope(message.text).text || 'Media',
-              lastMessageTime: message.timestamp,
-              lastMessageStatus: 'received',
-            };
-          }),
-        );
       }
     });
 

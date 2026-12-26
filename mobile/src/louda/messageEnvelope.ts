@@ -38,9 +38,9 @@ export function statusQuote(status: Status) {
 }
 
 // Stored chat previews may include an outbound marker or a group sender.
-export function chatPreview(value: unknown) {
+export function chatPreview(value: unknown, keepSender = false) {
   if (typeof value !== 'string') return '';
-  const text = value.replace(/^You: /, '');
+  const text = keepSender ? value : value.replace(/^You: /, '');
   const start = text.indexOf('[louda:v1:');
   if (start < 0 || (start && !text.slice(0, start).endsWith(': '))) return text;
   const prefix = text.slice(0, start);
@@ -51,4 +51,25 @@ export function chatPreview(value: unknown) {
   // Some saved previews truncate the encoded metadata before the closing bracket.
   if (/^\[louda:v1:status:%7B[^\]]*$/i.test(raw)) return prefix + 'Status reply';
   return text;
+}
+
+// The groups response includes the message array in send order. Use its tail
+// so reopening the inbox needs no extra request per group.
+export function groupPreview(group: any, viewer: string, incoming?: any) {
+  const history = group.messages;
+  const last = incoming ?? (Array.isArray(history) ? history[history.length - 1] : null);
+  const sender = last?.from ?? group.last_message_sender_id;
+  const member = sender && Array.isArray(group.members)
+    ? group.members.find((m: any) => String(m.user_id) === String(sender)) : null;
+  const own = sender != null && String(sender) === String(viewer);
+  const name = own ? 'You' : member?.nickname || member?.real_name ||
+    last?.senderName || group.membersMap?.[sender]?.name || group.last_message_sender_name;
+  const saved = group.last_message_preview || group.lastMessage;
+  const content = last?.text || (incoming ? 'Media' : saved);
+  const preview = chatPreview(content) || (last ? 'Media' : 'No messages yet');
+  return {
+    lastMessage: name && (content || last) ? `${name}: ${preview}` : preview,
+    lastMessageTime: last?.timestamp || last?.created_at || group.last_message_at || group.lastMessageTime,
+    lastMessageStatus: own ? last?.status || 'sent' : 'received',
+  };
 }
