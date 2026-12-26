@@ -5,16 +5,22 @@
 //   node bump-version.js patch      → bump patch (1.0.0 → 1.0.1)
 //   node bump-version.js 1.5        → set the exact version (e.g. 1.7)
 //
-// Updates BOTH mobile/app.json (expo.version + android.versionCode) and
-// mobile/package.json so every build carries one consistent number.
-// After running it: build the APK, replace public/apk/thetextmobapp.apk,
-// then publish the new version from the admin panel (asilfcismail → App Updates).
+// Run once per release, before building APK and AAB artifacts.
+// Update the generated native project too when it exists.
 
 const fs = require('fs');
 const path = require('path');
 
 const APP_JSON = path.join(__dirname, 'mobile', 'app.json');
 const PKG_JSON = path.join(__dirname, 'mobile', 'package.json');
+
+const GRADLE = path.join(__dirname, 'mobile', 'android', 'app', 'build.gradle');
+
+function compareVersions(a, b) {
+  const left = splitVersion(a);
+  const right = splitVersion(b);
+  return (left[0] - right[0]) || (left[1] - right[1]) || ((left[2] || 0) - (right[2] || 0));
+}
 
 function fail(msg) {
   console.error('Error:', msg);
@@ -106,7 +112,17 @@ function main() {
   const oldCode = app.expo && app.expo.android && app.expo.android.versionCode
     ? parseInt(app.expo.android.versionCode, 10)
     : 1;
-  const nextCode = oldCode + 1;
+  const gradle = fs.existsSync(GRADLE) ? fs.readFileSync(GRADLE, 'utf8') : null;
+  const namePattern = /^(\s*versionName\s+)["']([\d.]+)["']/m;
+  const codePattern = /^(\s*versionCode\s+)(\d+)/m;
+  const nativeName = gradle?.match(namePattern)?.[2];
+  const nativeCode = gradle?.match(codePattern)?.[2];
+  if (gradle !== null && (!nativeName || !nativeCode)) fail('Cannot identify native Android version fields.');
+  for (const current of [oldVersion, pkg.version, nativeName]) {
+    if (current && compareVersions(nextVersion, current) <= 0) fail('Version must be newer than ' + current);
+  }
+  const nextCode = Math.max(oldCode, Number(nativeCode || 0)) + 1;
+  if (!Number.isSafeInteger(nextCode) || nextCode > 2100000000) fail('Invalid Android version code.');
 
   app.expo.version = nextVersion;
   if (!app.expo.android) app.expo.android = {};
@@ -118,17 +134,16 @@ function main() {
     ['versionCode', String(nextCode)],
   ], app);
   const pkgOut = emit(pkgRaw, [['version', JSON.stringify(nextVersion)]], pkg);
+  if (gradle !== null) {
+    const updated = gradle.replace(namePattern, (_, prefix) => prefix + JSON.stringify(nextVersion))
+      .replace(codePattern, (_, prefix) => prefix + nextCode);
+    fs.writeFileSync(GRADLE, updated);
+  }
   fs.writeFileSync(APP_JSON, appOut);
   fs.writeFileSync(PKG_JSON, pkgOut);
 
   console.log('Version bumped: ' + oldVersion + ' → ' + nextVersion);
   console.log('Android versionCode: ' + oldCode + ' → ' + nextCode);
-  console.log('Updated: mobile/app.json + mobile/package.json');
-  console.log('');
-  console.log('Next steps:');
-  console.log('  1. Build the APK (eas build -p android)');
-  console.log('  2. Replace public/apk/thetextmobapp.apk with the new build');
-  console.log('  3. Admin panel → App Updates → Publish v' + nextVersion);
 }
 
 main();
