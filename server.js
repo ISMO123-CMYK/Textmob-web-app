@@ -1084,7 +1084,9 @@ transporter.verify().then(() => {
 
 // Resend client — used ONLY for password reset emails (forgot-password / reset-password)
 // Nodemailer/SMTP is unreliable on Render free tier, Resend uses HTTPS API.
-const resend = new Resend(process.env.RESEND_API_KEY);
+const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
+const { sendResetMail } = require('./server/resetMail');
+const deliverResetMail = message => sendResetMail({ resend, transporter }, message);
 
 /**
  * Fire-and-forget email sender.
@@ -1647,36 +1649,26 @@ app.post("/forgot-password", async (req, res) => {
   try {
     const { identifier } = req.body;
 
-    if (!identifier) {
-      return res.status(400).json({ error: "Identifier is required" });
+    const account = typeof identifier === 'string' ? identifier.trim() : '';
+    if (!account || account.length > 254 || /[,()\r\n]/.test(account)) {
+      return res.status(400).json({ error: "Enter your username or email." });
     }
 
-    // Check if user exists
-    const { data: user, error: userError } = await supabase
-      .from("users")
-      .select("id, fullname, email")
-      .or(`username.eq.${identifier.trimEnd()},fullname.eq.${identifier.trimEnd()},email.eq.${identifier.trimEnd()},phone.eq.${identifier.trimEnd()}`)
-      .single();
-
-    if (userError || !user) {
-      return res.status(404).json({ error: "User with this identifier not found" });
+    const query = supabase.from("users").select("id, fullname, email");
+    const { data: matches, error } = await (account.includes('@')
+      ? query.eq("email", account.toLowerCase())
+      : query.or(`username.eq.${account},fullname.eq.${account},phone.eq.${account}`)).limit(2);
+    if (error || !Array.isArray(matches)) {
+      console.error('[reset] Account lookup failed', error?.code);
+      return res.status(503).json({ error: "Account lookup unavailable. Try again later." });
     }
-
-    // Generate 4-digit code
-    const resetCode = Math.floor(1000 + Math.random() * 9000).toString();
-
-    // Store reset code in array
-    cleanExpiredCodes();
-    resetCodes.push({
-      userId: user.id,
-      resetCode,
-      expiresAt: Date.now() + 15 * 60 * 1000, // 15 minutes expiry
-      identifier: identifier.trimEnd()
-    });
-
-    // Send email with reset code
-    const mailOptions = {
-      from: `"Textmob" <${process.env.SMTP_USER}>`,
+    if (matches.length !== 1 || !matches[0].email) {
+      console.warn('[reset] Lookup:', !matches.length ? 'no match' : matches.length > 1 ? 'multiple matches' : 'missing email');
+      return res.status(404).json({ error: "Couldn't identify one account. Try your username." });
+    }
+    const user = matches[0];
+    const resetCode = crypto.randomInt(1000, 10000).toString();
+    const sent = await deliverResetMail({
       to: user.email,
       subject: "Password Reset Request — Textmob",
       html: `<!DOCTYPE html>
@@ -1691,7 +1683,7 @@ app.post("/forgot-password", async (req, res) => {
         </td></tr>
         <tr><td style="padding:0 24px 16px;"><table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td style="border-bottom:1px solid #e5e7eb;height:1px;line-height:1px;font-size:1px;">&nbsp;</td></tr></table></td></tr>
         <tr><td style="padding:8px 24px 24px;font-size:15px;line-height:1.6;color:#0f172a;">
-          <p style="margin:0 0 16px;">Hi ${user.fullname},</p>
+          <p style="margin:0 0 16px;">Hi ${escapeHtml(user.fullname)},</p>
           <p style="margin:0 0 16px;">We received a request to reset your Textmob password. Your verification code is:</p>
           <p style="margin:0 0 16px;font-size:32px;font-weight:700;color:#2563eb;letter-spacing:4px;text-align:center;">${resetCode}</p>
           <p style="margin:0 0 16px;padding:12px;background-color:#f8fafc;border-radius:8px;font-size:13px;color:#64748b;">This code is valid for 15 minutes. If you didn't request this, please ignore this email.</p>
@@ -1709,18 +1701,17 @@ app.post("/forgot-password", async (req, res) => {
   </table>
 </body>
 </html>`
-    };
-
-    await resend.emails.send({
-      from: process.env.RESEND_FROM || "onboarding@resend.dev",
-      to: user.email,
-      subject: "Password Reset Request — Textmob",
-      html: mailOptions.html
     });
+    if (!sent) return res.status(503).json({ error: "Could not send the reset email. Try again later." });
 
-    res.json({ email: user.email, message: "Password reset code sent to your email" });
-  } catch (error) {
-    console.error("Forgot Password Error:", error);
+    cleanExpiredCodes();
+    for (let i = resetCodes.length - 1; i >= 0; i--) {
+      if (resetCodes[i].userId === user.id) resetCodes.splice(i, 1);
+    }
+    resetCodes.push({ userId: user.id, resetCode, expiresAt: Date.now() + 15 * 60 * 1000, identifier: account });
+    res.json({ message: "Password reset email accepted for delivery" });
+  } catch {
+    console.error("[reset] Could not process request");
     res.status(500).json({ error: "Internal server error" });
   }
 });
@@ -1736,7 +1727,7 @@ app.post("/verify-reset-code", async (req, res) => {
 
     cleanExpiredCodes();
     const resetEntry = resetCodes.find(
-      entry => entry.resetCode === code && entry.identifier === identifier.trimEnd() && entry.expiresAt > Date.now()
+      entry => entry.resetCode === code && entry.identifier === identifier.trim() && entry.expiresAt > Date.now()
     );
 
     if (!resetEntry) {
@@ -1761,7 +1752,7 @@ app.post("/reset-password", async (req, res) => {
 
     cleanExpiredCodes();
     const resetEntry = resetCodes.find(
-      entry => entry.resetCode === code && entry.identifier === identifier.trimEnd() && entry.expiresAt > Date.now()
+      entry => entry.resetCode === code && entry.identifier === identifier.trim() && entry.expiresAt > Date.now()
     );
 
     if (!resetEntry) {
@@ -1789,8 +1780,7 @@ app.post("/reset-password", async (req, res) => {
       .eq("id", resetEntry.userId)
       .single();
 
-    await resend.emails.send({
-      from: process.env.RESEND_FROM || "onboarding@resend.dev",
+    if (user?.email) await deliverResetMail({
       to: user.email,
       subject: "Password Reset Successful — Textmob",
       html: `<!DOCTYPE html>
@@ -1805,7 +1795,7 @@ app.post("/reset-password", async (req, res) => {
         </td></tr>
         <tr><td style="padding:0 24px 16px;"><table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td style="border-bottom:1px solid #e5e7eb;height:1px;line-height:1px;font-size:1px;">&nbsp;</td></tr></table></td></tr>
         <tr><td style="padding:8px 24px 24px;font-size:15px;line-height:1.6;color:#0f172a;">
-          <p style="margin:0 0 16px;">Hi ${user.fullname},</p>
+          <p style="margin:0 0 16px;">Hi ${escapeHtml(user.fullname)},</p>
           <p style="margin:0 0 16px;">Your Textmob password has been successfully reset.</p>
           <p style="margin:0;padding:12px;background-color:#f8fafc;border-radius:8px;font-size:13px;color:#64748b;">If this wasn't you, please contact us immediately at gidadoismail24@gmail.com.</p>
         </td></tr>

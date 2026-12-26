@@ -21,7 +21,7 @@ Resend is a pure HTTPS API (no SMTP), so it works on Render free tier.
 **Files:**
 - `package.json` — added `resend` (`^6.18.1`)
 - `.env` — added:
-  - `RESEND_API_KEY=re_WEZ7aYbs_MTCCZf8HLXmBVjhzs3Et6oQU`
+  - `RESEND_API_KEY=<set in Render secrets>`
   - `RESEND_FROM=onboarding@resend.dev`
 - `server.js`:
   - `require("resend")` + `const resend = new Resend(process.env.RESEND_API_KEY || "...")`
@@ -29,7 +29,7 @@ Resend is a pure HTTPS API (no SMTP), so it works on Render free tier.
   - `POST /reset-password` — confirmation email now uses `resend.emails.send()`
 
 `RESEND_FROM` only delivers to the Resend account-verified email
-(`gidadoismail24@gmail.com`) until you verify your own domain in Resend.
+until you verify your own domain in Resend.
 Set `RESEND_API_KEY` / `RESEND_FROM` in the Render dashboard — `.env` is not committed.
 
 **Unchanged:** all other emails (welcome, notifications, new-login, weekly recap)
