@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import LoginForm from './LoginForm';
 import SignupForm from './SignupForm';
-import ForgotPasswordForm from './ForgotPasswordForm';
 import AuthSideBranding from './AuthSideBranding';
 import SavedAccountsSidebar from './SavedAccountsSidebar';
 import ManageAccountsModal from './ManageAccountsModal';
@@ -90,7 +89,6 @@ export default function AuthPage() {
             {view === 'login' && (
               <LoginForm
                 switchToSignup={() => setView('signup')}
-                switchToForgotPassword={() => setView('forgot')}
                 savedAccounts={savedAccounts}
                 onAutoLogin={autoLogin}
                 onRemoveAccount={removeAccount}
@@ -98,7 +96,6 @@ export default function AuthPage() {
               />
             )}
             {view === 'signup' && <SignupForm switchToLogin={() => setView('login')} />}
-            {view === 'forgot' && <ForgotPasswordForm switchToLogin={() => setView('login')} />}
           </div>
 
           <p className="text-center text-[11px] text-gray-400 mt-4">

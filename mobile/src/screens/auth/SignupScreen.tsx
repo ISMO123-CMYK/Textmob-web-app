@@ -1,4 +1,5 @@
-﻿import React, { useState, useEffect } from 'react';
+import PasswordInput from '../../components/PasswordInput';
+import React, { useState, useEffect } from 'react';
 import {
   View, TextInput, StyleSheet,
   ActivityIndicator, ScrollView, KeyboardAvoidingView, Platform,
@@ -225,6 +226,15 @@ export default function SignupScreen({ navigation, route }: { navigation: any; r
                       </Ripple>
                       <Text style={s.selectArrow}>▼</Text>
                     </View>
+                  ) : field.type === 'password' ? (
+                    <PasswordInput
+                      style={s.input}
+                      placeholder={field.label}
+                      placeholderTextColor={colors.textSecondary}
+                      value={form[field.name]}
+                      autoComplete="new-password"
+                      onChangeText={v => updateField(field.name, v)}
+                    />
                   ) : (
                     <TextInput
                       style={s.input}
@@ -232,7 +242,6 @@ export default function SignupScreen({ navigation, route }: { navigation: any; r
                       placeholderTextColor={colors.textSecondary}
                       value={form[field.name]}
                       onChangeText={(v) => updateField(field.name, v)}
-                      secureTextEntry={field.type === 'password'}
                       autoCapitalize={field.name === 'email' ? 'none' : 'sentences'}
                       autoCorrect={false}
                       keyboardType={field.type === 'email' ? 'email-address' : field.type === 'phone' ? 'phone-pad' : 'default'}

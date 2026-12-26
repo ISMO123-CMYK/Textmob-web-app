@@ -19,14 +19,14 @@ export default function FormInput({
         value={value}
         onChange={onChange}
         required={required}
-        className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-brand-400 focus:bg-white transition-colors pr-10"
+        className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-brand-400 focus:bg-white transition-colors pr-12"
       />
       {isPassword && (
         <button
           type="button"
           onClick={() => setShowPassword(prev => !prev)}
-          className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 transition-colors"
-          tabIndex={-1}
+          className="absolute right-0 w-11 h-11 flex items-center justify-center top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 transition-colors"
+          aria-label={showPassword ? "Hide password" : "Show password"}
         >
           {showPassword ? (
             <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2">

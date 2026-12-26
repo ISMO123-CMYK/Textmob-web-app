@@ -6,7 +6,6 @@ import { provisionLoudaSession } from '../../bridge/connector.js';
 
 export default function LoginForm({
   switchToSignup,
-  switchToForgotPassword,
   savedAccounts,
   onAutoLogin,
   onRemoveAccount,
@@ -16,7 +15,6 @@ export default function LoginForm({
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [attempts, setAttempts] = useState(0);
 
   async function handleLogin(id, pw) {
     setLoading(true);
@@ -28,11 +26,9 @@ export default function LoginForm({
       });
       const data = await res.json();
       if (!res.ok) {
-        const newAttempts = attempts + 1;
-        setAttempts(newAttempts);
         window.showNotification({
-          title: newAttempts >= 5 ? 'Account Locked' : 'Login Failed',
-          message: newAttempts >= 5 ? 'Too many attempts. Please reset your password.' : data.error,
+          title: 'Login Failed',
+          message: data.error || "Please try again.",
           type: 'error',
         });
         return;
@@ -132,9 +128,6 @@ export default function LoginForm({
           </div>
           <span className="text-xs text-gray-600 font-medium">Remember me</span>
         </label>
-        <button onClick={switchToForgotPassword} className="text-xs font-bold text-brand-600 active:opacity-70 transition-opacity">
-          Forgot password?
-        </button>
       </div>
 
       <button onClick={onSubmit} disabled={loading} className="w-full h-11 rounded-full bg-brand-600 text-white text-sm font-bold active:scale-[0.98] disabled:opacity-50 transition-colors">

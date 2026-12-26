@@ -48,7 +48,6 @@ export const linking = {
       },
       Login: 'auth',
       Signup: 'auth/signup',
-      ForgotPassword: 'auth/forgot-password',
       Onboarding: 'onboarding',
     },
   },

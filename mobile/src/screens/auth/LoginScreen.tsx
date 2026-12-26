@@ -1,4 +1,5 @@
-﻿import React, { useState, useEffect } from 'react';
+import PasswordInput from '../../components/PasswordInput';
+import React, { useState, useEffect } from 'react';
 import {
   View, TextInput, StyleSheet, Image,
   ActivityIndicator, Linking, ScrollView, KeyboardAvoidingView, Platform,
@@ -103,10 +104,6 @@ export default function LoginScreen({ navigation, route }: { navigation: any; ro
     navigation.navigate('Signup');
   }
 
-  function switchToForgotPassword() {
-    navigation.navigate('ForgotPassword');
-  }
-
   const s = makeStyles(colors, isDark);
 
   return (
@@ -197,7 +194,7 @@ export default function LoginScreen({ navigation, route }: { navigation: any; ro
                 autoCapitalize="none"
                 autoCorrect={false}
               />
-              <TextInput
+              <PasswordInput
                 style={s.input}
                 placeholder="Password"
                 placeholderTextColor={colors.textSecondary}
@@ -206,7 +203,6 @@ export default function LoginScreen({ navigation, route }: { navigation: any; ro
                 autoComplete="current-password"
                 returnKeyType="go"
                 onSubmitEditing={() => !isLoading && handleLogin(identifier, password)}
-                secureTextEntry
               />
             </View>
 
@@ -232,9 +228,6 @@ export default function LoginScreen({ navigation, route }: { navigation: any; ro
                   )}
                 </View>
                 <Text style={s.rememberLabel}>Remember me</Text>
-              </Ripple>
-              <Ripple onPress={switchToForgotPassword}>
-                <Text style={s.forgotLink}>Forgot password?</Text>
               </Ripple>
             </View>
 
@@ -394,7 +387,6 @@ function makeStyles(colors: any, isDark: boolean) {
     checkboxActive: { backgroundColor: '#2B3EE8', borderColor: '#2B3EE8' },
     checkmark: { color: '#fff', fontSize: 10, fontWeight: '800' },
     rememberLabel: { fontSize: 12, fontWeight: '500', color: colors.textSecondary },
-    forgotLink: { fontSize: 12, fontWeight: '700', color: '#2B3EE8' },
     primaryBtn: {
       height: 44,
       borderRadius: 22,
