@@ -386,3 +386,42 @@ test('Activity and its badge use the newest notifications, reminders are grouped
   assert.equal(reminders(user, ['a'])[0].message.data.postId, 179);
   assert.deepEqual(reminders({ ...user, disabled: 'true' }, ['a']), []);
 });
+
+function loginFixture(fetch) {
+  const client = load('src/api/client.ts', { '../utils/storage': {} }, fetch);
+  return load('src/api/auth.ts', { './client': client }).loginAPI;
+}
+
+test('sign-in survives a slow start and preserves password whitespace', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const login = loginFixture(async (url, { signal, body }) => {
+    assert.equal(url, 'https://asilfcismail.onrender.com/login');
+    assert.deepEqual(JSON.parse(body), { identifier: 'fixture', password: ' test ' });
+    t.mock.timers.tick(60000);
+    assert.equal(signal.aborted, false);
+    return Response.json({ user: { username: 'fixture' } });
+  });
+  assert.equal((await login(' fixture ', ' test ')).ok, true);
+});
+
+test('Expo cancellation on timeout is readable and never resubmits credentials', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let calls = 0;
+  const login = loginFixture(async (_, { signal }) => {
+    calls++;
+    t.mock.timers.tick(75000);
+    assert.equal(signal.aborted, true);
+    throw new TypeError('fetch failed: Fetch request has been canceled');
+  });
+  assert.match((await login('fixture', 'test')).error, /too long/);
+  assert.equal(calls, 1);
+});
+
+test('sign-in distinguishes interrupted requests, bad credentials and throttling', async () => {
+  const canceled = loginFixture(async () => { throw new TypeError('fetch failed: Fetch request has been canceled'); });
+  assert.match((await canceled('fixture', 'test')).error, /connection/);
+  for (const [status, message] of [[400, /Invalid identifier/], [403, /disabled/], [429, /wait/], [503, /temporarily unavailable/]]) {
+    const login = loginFixture(async () => Response.json({ error: status === 403 ? 'disabled' : 'Invalid identifier' }, { status }));
+    assert.match((await login('fixture', 'test')).error, message);
+  }
+});

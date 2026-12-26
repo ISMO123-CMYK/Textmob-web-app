@@ -27,7 +27,7 @@ export default function LoginScreen({ navigation, route }: { navigation: any; ro
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
-  const [attempts, setAttempts] = useState(0);
+  const [slowLogin, setSlowLogin] = useState(false);
   const [error, setError] = useState('');
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
   const [showSavedAccounts, setShowSavedAccounts] = useState(false);
@@ -52,8 +52,18 @@ export default function LoginScreen({ navigation, route }: { navigation: any; ro
     });
   }
 
+  useEffect(() => {
+    if (!isLoading) {
+      setSlowLogin(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowLogin(true), 8000);
+    return () => clearTimeout(timer);
+  }, [isLoading]);
+
   async function handleLogin(id: string, pw: string) {
-    if (!id || !pw) {
+    if (isLoading) return;
+    if (!id.trim() || !pw) {
       setError('Please fill in all fields');
       return;
     }
@@ -67,17 +77,13 @@ export default function LoginScreen({ navigation, route }: { navigation: any; ro
         } catch (e) { /* ignore */ }
       }
     } else {
-      const newAttempts = attempts + 1;
-      setAttempts(newAttempts);
-      if (newAttempts >= 5) {
-        setError('Too many attempts. Please reset your password.');
-      } else {
-        setError(result.error || 'Invalid credentials');
-      }
+      setError(result.error || 'Login failed');
     }
   }
 
   async function autoLogin(username: string, pw: string) {
+    if (isLoading) return;
+    setError('');
     const result = await login(username, pw);
     if (!result.success) {
       setError(result.error || 'Login failed');
@@ -205,6 +211,11 @@ export default function LoginScreen({ navigation, route }: { navigation: any; ro
             </View>
 
             {/* Error */}
+            {slowLogin && isLoading && (
+              <Text accessibilityLiveRegion="polite" style={s.rememberLabel}>
+                Still connecting to Textmob. This can take a little over a minute.
+              </Text>
+            )}
             {error ? (
               <Text style={s.errorText}>{error}</Text>
             ) : null}

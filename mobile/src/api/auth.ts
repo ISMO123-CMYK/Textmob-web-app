@@ -30,7 +30,17 @@ export interface LoginResponse {
 }
 
 export async function loginAPI(identifier: string, password: string) {
-  return apiPost<LoginResponse>('/login', { identifier, password });
+  const result = await apiPost<LoginResponse>('/login', { identifier: identifier.trim(), password });
+  if (result.ok || result.status === 400 || result.status === 403) return result;
+  let error = 'Sign-in is temporarily unavailable. Please try again in a minute.';
+  if (result.status === 0) {
+    error = result.error === 'Request timed out'
+      ? 'Sign-in took too long. Please try again.'
+      : 'Sign-in was interrupted. Check your connection and try again.';
+  } else if (result.status === 429) {
+    error = 'Too many sign-in attempts. Please wait a few minutes and try again.';
+  }
+  return { ...result, error };
 }
 
 export async function signupAPI(formData: FormData) {

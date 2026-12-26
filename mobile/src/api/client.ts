@@ -2,6 +2,9 @@ import { getSecure, KEYS } from '../utils/storage';
 
 const API_BASE_URL = 'https://asilfcismail.onrender.com';
 const REQUEST_TIMEOUT = 15000;
+// A cold Render instance can take close to a minute. Never replay a login
+// automatically because a successful request also sends a security email.
+const LOGIN_TIMEOUT = 75000;
 const MAX_RETRIES = 2;
 
 export interface ApiResponse<T = any> {
@@ -86,7 +89,7 @@ export async function apiFetch<T = any>(
     // Fresh controller per attempt. A reused one stays aborted forever, so a
     // timeout retry could never actually re-send anything.
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+    const timeoutId = setTimeout(() => controller.abort(), endpoint === '/login' ? LOGIN_TIMEOUT : REQUEST_TIMEOUT);
     try {
       const finalOptions: RequestInit = {
         ...options,
@@ -154,7 +157,7 @@ export async function apiFetch<T = any>(
 
       return { ok: true, data, status: res.status };
     } catch (err: any) {
-      const isTimeout = err?.name === 'AbortError';
+      const isTimeout = controller.signal.aborted || err?.name === 'AbortError';
       const isNetwork =
         (err instanceof TypeError || err?.name === 'TypeError') &&
         /network request failed|failed to fetch|fetch failed/i.test(err?.message || '');
