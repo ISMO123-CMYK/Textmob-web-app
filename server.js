@@ -1059,20 +1059,10 @@ pingDomains();
 const pingInterval = 5 * 60 * 1000; // 5 minutes in milliseconds
 const url = 'https://asilfcismail.onrender.com'; // Replace with your app URL
 // mailer.js
-const nodemailer = require("nodemailer");
+const { createMailTransport } = require("./server/mailTransport");
 
-// Create transporter using environment variables (set these on Render)
-// SMTP_USER: e.g. sharpbrainspublishers@gmail.com
-// SMTP_PASS: e.g. Gmail App Password (recommended) or SMTP password
-const transporter = nodemailer.createTransport({
-  service: "gmail",
-  port: 465,
-  secure: true,
-  auth: {
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS
-  }
-});
+// Gmail HTTPS on Render Free, SMTP where outbound mail ports are available.
+const transporter = createMailTransport();
 
 // Optional: verify transporter at startup (won't crash app; only logs)
 transporter.verify().then(() => {
@@ -1295,11 +1285,11 @@ function sendNotificationEmail(to, subject, message) {
   // Fire-and-forget: we don't await this promise. We handle success/error in then/catch.
   transporter.sendMail(mailOptions)
     .then(info => {
-      console.log("✅ Email queued/sent to", to, "messageId:", info && info.messageId ? info.messageId : "(no id)");
+      console.log("[mail] Notification accepted", info.messageId);
     })
     .catch(err => {
       // Log but do not throw — caller won't be affected
-      console.error("⚠️ Failed to send email to", to, ":", err && err.message ? err.message : err);
+      console.error("[mail] Notification failed", err?.code || "unknown");
     });
 }
 
