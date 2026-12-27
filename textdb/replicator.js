@@ -21,7 +21,7 @@ class Replicator {
   constructor(engines, storage, opts) {
     this.engines = engines;
     this.storage = storage;
-    this.intervalMs = (opts && opts.intervalMs) || 5 * 60 * 1000;
+    this.intervalMs = (opts && opts.intervalMs) || 30 * 60 * 1000;
     this.keep = (opts && opts.keep) || 10;
     this.tmpDir = (opts && opts.tmpDir) || path.join(require('os').tmpdir(), 'textdb-snapshots');
     try { fs.mkdirSync(this.tmpDir, { recursive: true }); } catch {}
@@ -77,7 +77,9 @@ class Replicator {
     const ts = new Date().toISOString();
     const tmpFile = path.join(this.tmpDir, ns + '-' + tsSlug() + '.db');
     try {
-      engine.vacuumInto(tmpFile);
+      const method = typeof engine.snapshotTo === 'function'
+        ? engine.snapshotTo(tmpFile)
+        : (engine.vacuumInto(tmpFile), 'vacuum');
       const gz = tmpFile + '.gz';
       const gzipLevel = Math.max(1, Math.min(9, Number(process.env.TEXTDB_GZIP_LEVEL || 4)));
       await pipeline(fs.createReadStream(tmpFile), zlib.createGzip({ level: gzipLevel }), fs.createWriteStream(gz));
@@ -90,7 +92,7 @@ class Replicator {
       this.lastSnapshot[ns] = manifest;
       try { engine.checkpoint(); } catch (_) {}
       await this._prune(ns);
-      console.log('[textdb:replicator] snapshot ' + ns + ' (' + (buf.length / 1024 / 1024).toFixed(1) + 'MB gz) -> ' + name);
+      console.log('[textdb:replicator] snapshot ' + ns + ' (' + method + ', ' + (buf.length / 1024 / 1024).toFixed(1) + 'MB gz) -> ' + name);
     } catch (e) {
       console.error('[textdb:replicator] snapshot failed for ' + ns + ':', e.message);
     } finally {

@@ -20,7 +20,7 @@ server.js ──> supabase / supabase2 (shim clients)
    ▼            ▼                        ▼
  textdb/     textdb/outbox.js       textdb/replicator.js
  lru.js      write-behind           periodic full snapshots
- 96MB cap    row events → B2        VACUUM INTO → gzip → B2
+ 16MB cap    row events → B2        VACUUM INTO → gzip → B2
  24h TTL     data/<ns>/<tbl>/<id>.json
 ```
 
@@ -28,11 +28,11 @@ server.js ──> supabase / supabase2 (shim clients)
 
 | File | Job |
 |---|---|
-| `textdb/engine.js` | SQLite engine: WAL, prepared-stmt cache, schema inference (text/num/bool/json), auto-create columns, insert/upsert, transactions, VACUUM INTO, admin schema ops (listTables/tableInfo/addColumn/dropColumn/dropTable/enqueueOutbox) |
+| `textdb/engine.js` | SQLite engine: WAL, prepared-stmt cache, schema inference (text/num/bool/json), auto-create columns, insert/upsert, transactions, fast snapshot (WAL checkpoint + copy) / VACUUM INTO, admin schema ops (listTables/tableInfo/addColumn/dropColumn/dropTable/enqueueOutbox) |
 | `textdb/shim.js` | `TextDbClient` + `QueryBuilder` — drop-in for supabase-js. Filters: eq/neq/gt/gte/lt/lte/in/is/like/ilike/not/or/contains (PostgREST `@>` via json_each). Embeds via FK-name heuristics (`user_id`→users, `username`→users, `group_id`→groups…). Read cache in LRU (default 30s per query, 24h row TTL, byte-capped). Refuses unfiltered update/delete. |
 | `textdb/lru.js` | Byte-capped LRU (default 96MB) with TTL + prefix invalidation |
 | `textdb/outbox.js` | `OutboxWorker` — drains `__outbox` tables every 500ms → B2 `PutObject` as one JSON per row. 3 retries (4s/16s/64s backoff) → `__outbox_failed` dead-letter table. |
-| `textdb/replicator.js` | `Replicator` — every 5 min: `VACUUM INTO` each engine → gzip → `snapshots/<ns>/snap-<ts>.db.gz` + `manifest-<ns>.json` (sha256). Keeps last 10. |
+| `textdb/replicator.js` | `Replicator` — every 30 min (skipped when no writes): WAL checkpoint + fast file copy → gzip → `snapshots/<ns>/snap-<ts>.db.gz` + `manifest-<ns>.json` (sha256). Keeps last 10. |
 | `textdb/b2.js` | B2 client (native API, zero deps): authorize, upload (sha1 header), paginated list, delete. Falls back to local-dir emulation when `TEXTDB_B2_*` unset. |
 | `textdb/index.js` | `openTextDbSync()` — opens engines, restore-on-boot from B2 if local DB missing, starts outbox+replicator, SIGTERM flush+snapshot. Exposes `supabase` and `supabase2` (same single-DB client), `stats()`. |
 | `textdb/admin.js` + `admin.html` | Dashboard at `/blackbaze-admin` (see below). |
@@ -76,7 +76,7 @@ Engine file: `server/data/textdb/main.db` (single SQLite). Namespace in B2 paths
 3. `OutboxWorker` (every 500ms) uploads each event as
    `data/<ns>/<table>/<row-id>.json` to B2, then deletes the `__outbox` row.
 4. Failed 3× → moved to `__outbox_failed` (inspect via admin dashboard / raw SQL), never lost silently.
-5. Every 5 min `Replicator` also uploads a full compressed snapshot per namespace + manifest.
+5. Every 30 min `Replicator` also uploads a full compressed snapshot per namespace + manifest (skipped if there were no writes since the last snapshot; uses WAL checkpoint + file copy rather than VACUUM so it does not block the event loop for tens of seconds).
 
 So B2 holds two layers: **row-level events** (near-real-time) and **periodic full snapshots** (cheap restores).
 
@@ -86,6 +86,39 @@ So B2 holds two layers: **row-level events** (near-real-time) and **periodic ful
   from B2 (manifest → gzip stream → sha256 verify → rename), then **replay** any
   `data/<ns>/…` objects newer than the snapshot timestamp.
 - Local DB present? → open directly (fast path; B2 is just cold storage).
+
+## Manual maintenance (dashboard + CLI + HTTP)
+
+The memory guard runs automatically (soft/hard RSS thresholds), and every action is
+also available on demand:
+
+| Action | Dashboard button | CLI (`npm run ops -- …`) | HTTP (Bearer admin token) |
+|---|---|---|---|
+| Health / RSS / boot state | Overview | `status` / `health` | `GET /_healthz`, `GET /blackbaze-admin/api/ops/status` |
+| Run GC + trim caches | Run GC + trim caches | `gc` | `POST /blackbaze-admin/api/ops/gc` |
+| Clear TextDB LRU cache | Clear LRU cache | `clear-cache` | `POST /blackbaze-admin/api/ops/clear-cache` |
+| SQLite `PRAGMA optimize` + checkpoint | Optimize DB | `optimize` | `POST /blackbaze-admin/api/ops/optimize` |
+| `VACUUM` (blocking — use while idle) | Compact DB | `compact` | `POST /blackbaze-admin/api/ops/compact` |
+| Flush pending row events to B2 | Flush outbox | `flush` | `POST /blackbaze-admin/api/flush` |
+| Upload a full snapshot now | Snapshot now | `snapshot` | `POST /blackbaze-admin/api/snapshot` |
+| List B2 objects | Objects page | `objects [prefix]` | `GET /blackbaze-admin/api/objects?prefix=` |
+| Lightweight runtime counters | — | `db-stats` | `GET /_db-stats`, `GET /_memory` |
+
+Remote CLI (no dependencies, logs in with the admin password, auto-refreshes the
+12h token per command):
+
+```sh
+node textdb/scripts/ops.js --url https://asilfcismail.onrender.com --password "$TEXTDB_ADMIN_PASSWORD" status
+node textdb/scripts/ops.js --url https://asilfcismail.onrender.com gc
+node textdb/scripts/ops.js --url https://asilfcismail.onrender.com optimize
+node textdb/scripts/ops.js --url https://asilfcismail.onrender.com flush
+node textdb/scripts/ops.js --url https://asilfcismail.onrender.com snapshot
+# env shortcuts: OPS_URL=... TEXTDB_ADMIN_PASSWORD=...
+```
+
+`/_healthz` stays cheap and answers even while a cold restore is still running
+(`dbReady:false`); Render uses it for health checks. `/_db-stats` also returns early
+while restoring unless you pass `?wait=1`.
 
 ## Admin dashboard — `/blackbaze-admin`
 
@@ -132,13 +165,35 @@ TEXTDB_B2_KEY_ID=…               # B2 application key (bucket-scoped)
 TEXTDB_B2_APP_KEY=…              # B2 secret
 TEXTDB_B2_BUCKET=TextDB          # bucket name (case-sensitive)
 TEXTDB_QUERY_TTL_MS=30000        # per-query LRU TTL
-TEXTDB_LRU_MAX_MB=96             # hot-cache byte cap
+TEXTDB_LRU_MAX_MB=16             # hot-cache byte cap (was 96; Render free tier)
+TEXTDB_SQLITE_CACHE_KB=4096      # SQLite page cache per engine
 TEXTDB_TTL_MS=86400000           # row TTL in LRU (24h)
 TEXTDB_OUTBOX_INTERVAL_MS=500    # row-event drain interval
-TEXTDB_SNAPSHOT_INTERVAL_MS=300000  # full snapshot every 5 min
+TEXTDB_SNAPSHOT_INTERVAL_MS=1800000 # full snapshot every 30 min (skipped if no writes)
 TEXTDB_SNAPSHOT_KEEP=10          # snapshots kept per namespace
+TEXTDB_GZIP_LEVEL=4              # snapshot gzip level (1-9; lower = less CPU)
+TEXTDB_REPLAY_CONCURRENCY=6      # parallel B2 row-event fetches during restore
+TEXTDB_REPLAY_BATCH=50           # row events applied per SQLite transaction
+TEXTDB_FORCE_RESTORE=1           # one-shot: discard local DB and restore from B2
+TEXTDB_SHUTDOWN_TIMEOUT_MS=20000 # bounded SIGTERM flush/snapshot before exit
+TEXTDB_SHUTDOWN_SNAPSHOT_TIMEOUT_MS=8000 # best-effort final snapshot budget
+TEXTDB_SNAPSHOT_ON_SHUTDOWN=0    # optional: skip final snapshot, row events are flushed
 TEXTDB_ADMIN_PASSWORD=1375       # dashboard password
 TEXTDB_CLOUD_WRITER=true         # only on the ONE instance that owns the bucket
+```
+
+### Render free-tier runtime limits (server.js)
+
+```
+# Start command: node --expose-gc --max-old-space-size=384 server.js
+MEMORY_SOFT_LIMIT_MB=340         # memory guard trims caches when RSS crosses this
+MEMORY_HARD_LIMIT_MB=430         # aggressive cleanup + GC
+MEMORY_GUARD_INTERVAL_MS=30000
+COMPRESSION_LEVEL=4              # gzip level for API responses
+TEXTDB_LRU_MAX_MB=16
+TEXTDB_SQLITE_CACHE_KB=4096
+TEXTDB_SNAPSHOT_INTERVAL_MS=1800000
+TEXTDB_ADMIN_PASSWORD=...        # change from default 1375 in production
 ```
 
 ## One writer per bucket

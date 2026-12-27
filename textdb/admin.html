@@ -214,7 +214,7 @@ function renderOverview() {
   const ls = s.lastSnapshot && Object.keys(s.lastSnapshot).length ? s.lastSnapshot : null;
   html += card('Last snapshot', ls ? new Date(Object.values(ls)[0] || Date.now()).toLocaleString() : '—', '');
   html += '</div>';
-  html += '<div class="toolbar"><button class="primary" onclick="doSnapshot()">Snapshot now → B2</button><button onclick="doFlush()">Flush outbox → B2</button></div>';
+  html += '<div class="toolbar"><button class="primary" onclick="doSnapshot()">Snapshot now → B2</button><button onclick="doFlush()">Flush outbox → B2</button><button onclick="doGc()">Run GC + trim caches</button><button onclick="doClearCache()">Clear LRU cache</button><button onclick="doOptimize()">Optimize DB</button><button class="danger" onclick="doCompact()">Compact DB (VACUUM)</button></div>';
   for (const ns of ['main']) {
     const tables = OVERVIEW.tables[ns];
     html += '<div class="panel"><div class="panel-h">' + ns + ' namespace<span class="spacer"></span><button onclick="showCreateTable(\'' + ns + '\')">+ New table</button></div><div class="panel-b" style="padding:0"><table class="grid"><tr><th>Table</th><th>Rows</th><th>Columns</th><th></th></tr>';
@@ -419,6 +419,19 @@ async function doSnapshot() {
 }
 async function doFlush() {
   try { const r = await api('/blackbaze-admin/api/flush', { method: 'POST' }); toast('outbox flushed — ' + r.outbox.synced + ' synced', 'ok'); } catch (e) { toast(e.message, 'err'); }
+}
+async function doGc() {
+  try { toast('running cleanup…'); const r = await api('/blackbaze-admin/api/ops/gc', { method: 'POST' }); toast('gc done — RSS ' + r.after.rssMB + 'MB', 'ok'); } catch (e) { toast(e.message, 'err'); }
+}
+async function doClearCache() {
+  try { const r = await api('/blackbaze-admin/api/ops/clear-cache', { method: 'POST' }); toast('LRU cleared — RSS ' + r.after.rssMB + 'MB', 'ok'); loadOverview(); } catch (e) { toast(e.message, 'err'); }
+}
+async function doOptimize() {
+  try { toast('optimizing…'); const r = await api('/blackbaze-admin/api/ops/optimize', { method: 'POST' }); toast('database optimized', 'ok'); } catch (e) { toast(e.message, 'err'); }
+}
+async function doCompact() {
+  if (!confirm('VACUUM rebuilds the database and blocks queries briefly. Run when traffic is low. Continue?')) return;
+  try { toast('compacting (VACUUM)…'); const r = await api('/blackbaze-admin/api/ops/compact', { method: 'POST' }); toast('database compacted', 'ok'); loadOverview(); } catch (e) { toast(e.message, 'err'); }
 }
 
 if (TOKEN) enterApp(); else document.getElementById('pw').focus();

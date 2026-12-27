@@ -5,6 +5,7 @@ const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
+const runtime = require('../server/runtime');
 
 const PASSWORD = process.env.TEXTDB_ADMIN_PASSWORD || '1375';
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
@@ -43,6 +44,10 @@ function verifyToken(token) {
 
 function rateLimited(ip) {
   const now = Date.now();
+  if (loginAttempts.size > 5000) {
+    for (const [k, v] of loginAttempts) if (now > v.resetAt) loginAttempts.delete(k);
+    while (loginAttempts.size > 5000) loginAttempts.delete(loginAttempts.keys().next().value);
+  }
   const rec = loginAttempts.get(ip);
   if (!rec || now > rec.resetAt) {
     loginAttempts.set(ip, { count: 1, resetAt: now + 60000 });
@@ -229,6 +234,47 @@ function createAdminRouter(textDb) {
   }));
 
   // ── maintenance ──
+  router.get('/api/ops/status', auth, wrap(async (req, res) => {
+    const ready = !!textDb.isReady;
+    let stats = null;
+    try { if (ready) stats = textDb.stats(); } catch (e) { stats = { error: String(e.message || e) }; }
+    res.json({
+      ok: true,
+      ready,
+      boot: textDb.boot,
+      memory: runtime.memorySnapshot(),
+      db: stats,
+    });
+  }));
+
+  router.post('/api/ops/gc', auth, wrap(async (req, res) => {
+    const before = runtime.memorySnapshot();
+    const gcRan = runtime.tryGc();
+    const cleaned = runtime.runCleanup('manual');
+    const gcRanAfter = runtime.tryGc();
+    res.json({ ok: true, gcRan: gcRan || gcRanAfter, cleaned, before, after: runtime.memorySnapshot() });
+  }));
+
+  router.post('/api/ops/clear-cache', auth, wrap(async (req, res) => {
+    const before = runtime.memorySnapshot();
+    textDb.clearCache();
+    const cleaned = runtime.runCleanup('manual');
+    res.json({ ok: true, cleared: cleaned, lru: textDb.lru.stats(), before, after: runtime.memorySnapshot() });
+  }));
+
+  router.post('/api/ops/optimize', auth, wrap(async (req, res) => {
+    await textDb.ready;
+    const result = textDb.optimize();
+    res.json({ ok: true, result, lru: textDb.lru.stats(), memory: runtime.memorySnapshot() });
+  }));
+
+  router.post('/api/ops/compact', auth, wrap(async (req, res) => {
+    await textDb.ready;
+    const before = runtime.memorySnapshot();
+    const result = textDb.compact();
+    res.json({ ok: true, result, before, after: runtime.memorySnapshot() });
+  }));
+
   router.post('/api/snapshot', auth, wrap(async (req, res) => {
     await textDb.ready;
     await textDb.replicator.snapshotAll();

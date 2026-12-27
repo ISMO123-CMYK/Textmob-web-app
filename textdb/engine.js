@@ -328,19 +328,23 @@ class Engine {
     this.ensureTable(table);
     const schema = this.getSchema(table);
     const cols = Object.assign({}, schema.cols);
-    const existing = new Set(this.rawAll('PRAGMA table_info(' + ident(table) + ')').map(c => c.name));
+    let existing = null;
     const colSet = new Set([conflictCol]);
     for (const r of rows) for (const k of Object.keys(r)) colSet.add(k);
     let schemaChanged = false;
     for (const k of colSet) {
       if (!(k in cols)) {
+        if (!existing) existing = new Set(this.rawAll('PRAGMA table_info(' + ident(table) + ')').map(c => c.name));
         const v = rows[0][k];
         let kind = inferKind([v]);
         if (kind === 'text' && typeof v === 'string' && (v.startsWith('{') || v.startsWith('['))) {
           try { JSON.parse(v); kind = 'json'; } catch {}
         }
         cols[k] = kind;
-        if (!existing.has(k)) this.addColumn(table, k, kind);
+        if (!existing.has(k)) {
+          this.addColumn(table, k, kind);
+          existing.add(k);
+        }
         schemaChanged = true;
       }
     }
@@ -395,6 +399,24 @@ class Engine {
   vacuumInto(destPath) {
     const escaped = destPath.replace(/'/g, "''");
     this.db.exec("VACUUM INTO '" + escaped + "'");
+  }
+
+  // Fast consistent snapshot for periodic B2 backups. VACUUM INTO rebuilds
+  // every index (tens of seconds / synchronous event-loop block on a ~100MB
+  // DB, far worse on Render's 0.1 CPU). Checkpoint the WAL and copy the main
+  // file instead — the copy is byte-for-byte consistent because Node is
+  // single-threaded and the copy blocks concurrent queries/writes. Falls back
+  // to VACUUM INTO if the checkpoint could not fully drain the WAL.
+  snapshotTo(destPath) {
+    let checkpoint = null;
+    try { checkpoint = this.rawGet('PRAGMA wal_checkpoint(TRUNCATE)', []); } catch {}
+    const busy = checkpoint ? Number(checkpoint.busy || 0) : 0;
+    if (checkpoint && busy === 0) {
+      fs.copyFileSync(this.filePath, destPath);
+      return 'copy';
+    }
+    this.vacuumInto(destPath);
+    return 'vacuum';
   }
 
   checkpoint() {

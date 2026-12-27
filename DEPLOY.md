@@ -133,6 +133,56 @@ Update checks run on app launch. Downloads stream to the device, then trigger An
 
 ---
 
+## Render free-tier operations (512 MB RAM / 0.1 CPU)
+
+Render runs the service from `render.yaml` (or the equivalent dashboard settings):
+
+- **Build:** `npm ci --omit=dev --no-audit --no-fund` (lockfile is tracked, unused heavy deps removed)
+- **Start:** `node --expose-gc --max-old-space-size=384 server.js`
+- **Health check:** `/_healthz` (always cheap; returns `dbReady:false` while TextDB is still restoring, so the port is detected as live immediately)
+- **Node:** >= 22.5.0 (uses built-in `node:sqlite`)
+
+Recommended Render environment variables:
+
+```sh
+NODE_VERSION=22
+TEXTDB_LRU_MAX_MB=16
+TEXTDB_SQLITE_CACHE_KB=4096
+TEXTDB_SNAPSHOT_INTERVAL_MS=1800000
+TEXTDB_GZIP_LEVEL=4
+TEXTDB_SHUTDOWN_SNAPSHOT_TIMEOUT_MS=8000
+MEMORY_SOFT_LIMIT_MB=340
+MEMORY_HARD_LIMIT_MB=430
+COMPRESSION_LEVEL=4
+TEXTDB_ADMIN_PASSWORD=<change-from-default>
+```
+
+Deploy-time behaviour: the server binds its port immediately while TextDB restores
+the latest B2 snapshot (streamed gunzip + sha256, then batched/parallel row-event
+replay). Startup indexing (search) is deferred, keep-alive pingers and SMTP verify are
+off by default, and the request logger is off unless `VERBOSE_HTTP=true`. A one-time
+json repair is guarded by a `__meta` marker so it no longer rescans every table on
+every boot.
+
+Manual maintenance (no SSH needed; run from your machine against the live URL):
+
+```sh
+# optional env: OPS_URL=https://asilfcismail.onrender.com TEXTDB_ADMIN_PASSWORD=...
+npm run ops -- --url https://asilfcismail.onrender.com status
+npm run ops -- --url https://asilfcismail.onrender.com gc
+npm run ops -- --url https://asilfcismail.onrender.com clear-cache
+npm run ops -- --url https://asilfcismail.onrender.com optimize
+npm run ops -- --url https://asilfcismail.onrender.com flush
+npm run ops -- --url https://asilfcismail.onrender.com snapshot
+npm run ops -- --url https://asilfcismail.onrender.com compact   # VACUUM; run while idle
+```
+
+The same actions are buttons on the `/blackbaze-admin` dashboard and HTTP endpoints
+under `/blackbaze-admin/api/ops/*` (Bearer token from `/blackbaze-admin/api/login`).
+See `textdb.md` for the full table and runtime limits.
+
+---
+
 ## Troubleshooting
 
 | Symptom | Cause / Fix |

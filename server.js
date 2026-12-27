@@ -1,26 +1,20 @@
 require("dotenv").config();
 const express = require("express");
-const { GoogleGenAI } = require("@google/genai");
 const http = require("http");
 const multer = require("multer");
 const { createClient } = require("@supabase/supabase-js");
 const axios = require("axios");
 const socketIo = require("socket.io");
-// const NodeMediaServer = require("node-media-server");
-const ffmpeg = require("fluent-ffmpeg");
-const ffmpegPath = require("ffmpeg-static");
-// const { PassThrough } = require("stream");
 const path = require("path");
 const fs = require("fs").promises;
 const cors = require("cors");
 const fetch = require("node-fetch");
 const cloudinary = require("cloudinary").v2;
-const streamifier = require("streamifier");
 const DevPay = require("./utilities/devpay");
 const crypto = require("crypto");
 const compression = require("compression");
-const sharp = require("sharp");
 const { uploadMedia, destroyMedia } = require("./server/media");
+const runtime = require("./server/runtime");
 
 // Initialize database clients.
 // TEXTDB_ENABLED (default: on) -> TextDB (single SQLite + Backblaze B2 durability)
@@ -187,26 +181,42 @@ async function verifyPhoneWithAPI(phone) {
 }
 // ─── End Phone utilities ───
 
-// ffmpeg-static exports the path string directly in recent versions
-ffmpeg.setFfmpegPath(ffmpegPath);
 const app = express();
+app.disable('x-powered-by');
 // A credential can authorize account deletion. Never serialize it in an API response.
 app.set('json replacer', (key, value) => key === 'password' ? undefined : value);
 // gzip every JSON response — this is the single largest bytes-on-the-wire win
 // (compression was never installed before, so every API payload went out raw).
-app.use(compression());
+// Level 4 is noticeably cheaper on Render's 0.1 CPU than the default level 6.
+app.use(compression({ level: Number(process.env.COMPRESSION_LEVEL || 4), threshold: 1024 }));
 app.use(cors()); // Allow all origins
 const server = http.createServer(app); // attach raw HTTP server
 const io = socketIo(server, { cors: { origin: "*", methods: ["GET", "POST"] } });
 const PORT = process.env.PORT || 5000;
 
 app.get('/_healthz', (req, res) => {
-  res.json({ ok: true, db: process.env.TEXTDB_ENABLED === 'false' ? 'supabase' : 'textdb', uptime: process.uptime() });
+  res.json({
+    ok: true,
+    db: process.env.TEXTDB_ENABLED === 'false' ? 'supabase' : 'textdb',
+    dbReady: textDb ? !!textDb.isReady : true,
+    uptime: process.uptime(),
+    memory: runtime.memorySnapshot(),
+  });
 });
 app.get('/_db-stats', async (req, res) => {
   if (!textDb) return res.json({ db: 'supabase' });
+  if (!textDb.isReady && req.query.wait !== '1') {
+    return res.json({ db: 'textdb', ready: false, boot: textDb.boot, memory: runtime.memorySnapshot() });
+  }
   try { await textDb.ready; } catch {}
   res.json(textDb.stats());
+});
+app.get('/_memory', (req, res) => {
+  res.json(runtime.memorySnapshot(textDb ? {
+    dbReady: !!textDb.isReady,
+    lru: textDb.lru.stats(),
+    outbox: textDb.outbox.stats(),
+  } : {}));
 });
 // TextDB admin dashboard (password gate + HMAC token, see textdb/admin.js)
 if (textDb) {
@@ -232,7 +242,32 @@ const tatuEvents = []; // { username, event, metadata, timestamp }
 const tatuCurrentSession = {}; // username -> session key (for heartbeats)
 const tatuDeviceMap = new Map(); // username -> latest device info
 const tatuLocationMap = new Map(); // username -> { country, region, timezone, ip }
-const TATU_MAX_EVENTS = 50000;
+const TATU_MAX_EVENTS = Number(process.env.TATU_MAX_EVENTS || 5000);
+const TATU_MAX_SESSIONS = Number(process.env.TATU_MAX_SESSIONS || 5000);
+
+function trimTatuSessions() {
+  if (tatuSessions.size <= TATU_MAX_SESSIONS) return 0;
+  let removed = 0;
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  for (const [key, s] of tatuSessions) {
+    if (tatuSessions.size <= TATU_MAX_SESSIONS) break;
+    const last = new Date(s.lastSeen).getTime();
+    if (!Number.isFinite(last) || last < cutoff) {
+      tatuSessions.delete(key);
+      if (tatuCurrentSession[s.username] === key) delete tatuCurrentSession[s.username];
+      removed++;
+    }
+  }
+  while (tatuSessions.size > TATU_MAX_SESSIONS) {
+    const key = tatuSessions.keys().next().value;
+    if (key === undefined) break;
+    const s = tatuSessions.get(key);
+    tatuSessions.delete(key);
+    if (s && tatuCurrentSession[s.username] === key) delete tatuCurrentSession[s.username];
+    removed++;
+  }
+  return removed;
+}
 
 const TZ_COUNTRY_MAP = {
   'Africa/Lagos': 'Nigeria', 'Africa/Accra': 'Ghana', 'Africa/Nairobi': 'Kenya',
@@ -295,6 +330,7 @@ app.post("/tatu", express.json(), (req, res) => {
         const key = `${username}|${++tatuSessionSeq}|${now.getTime()}`;
         tatuSessions.set(key, { username, date: ts.slice(0, 10), firstSeen: ts, lastSeen: ts, totalSeconds: 0, sessionId: key });
         tatuCurrentSession[username] = key;
+        trimTatuSessions();
         if (metadata?.device) {
           tatuDeviceMap.set(username, metadata.device);
           tatuLocationMap.set(username, {
@@ -932,6 +968,7 @@ async function isUserDisabled(username) {
   // disabled is TEXT in DB: "true" or "false"
   if (!user) return true;
   const value = String(user.disabled) === "true";
+  if (disabledUserCache.size >= 5000) disabledUserCache.delete(disabledUserCache.keys().next().value);
   disabledUserCache.set(key, { value, expires: Date.now() + DISABLED_CACHE_TTL });
   return value;
 }
@@ -1023,53 +1060,50 @@ app.get("/live/:postId/:file", async (req, res) => {
   }
 });
 
-// Array of domains to ping
-const domains = [
-  'https://textmob-web-app-dxqt.onrender.com/healthz',
-  'https://textmob-web-app.onrender.com',
-  'https://louda-back-end.onrender.com',
-  'https://astrasearch-r1re.onrender.com',
-  'https://mylex.onrender.com',
-  'https://asilfcismail.onrender.com'
-];
-
-// Function to ping domains
-const pingDomains = async () => {
-  console.log(`\n--- Pinging domains at ${new Date().toLocaleTimeString()} ---`);
-
-  for (const domain of domains) {
-    try {
-      const response = await fetch(domain, {
-        method: 'GET',
-        timeout: 10000 // 10 second timeout
-      });
-
-      console.log(`✅ ${domain} - Status: ${response.status} (${response.statusText})`);
-    } catch (error) {
-      console.error(`❌ ${domain} - Error: ${error.message}`);
+// Legacy external keepalive pingers. They ran at boot + every minute, hitting
+// third-party Render apps (including this one) and burning network/CPU on the
+// same 0.1 CPU that serves users. Off unless explicitly enabled for diagnostics.
+if (process.env.ENABLE_PINGERS === 'true') {
+  const domains = [
+    'https://textmob-web-app-dxqt.onrender.com/healthz',
+    'https://textmob-web-app.onrender.com',
+    'https://louda-back-end.onrender.com',
+    'https://astrasearch-r1re.onrender.com',
+    'https://mylex.onrender.com',
+    'https://asilfcismail.onrender.com'
+  ];
+  const pingDomains = async () => {
+    for (const domain of domains) {
+      try {
+        const response = await fetch(domain, { method: 'GET', timeout: 10000 });
+        console.log(`[ping] ${domain} - ${response.status}`);
+      } catch (error) {
+        console.error(`[ping] ${domain} - ${error.message}`);
+      }
     }
-  }
-};
-
-// Run the pinger every minute
-setInterval(pingDomains, 60000); // 60,000 milliseconds = 1 minute
-
-// Initial run immediately
-pingDomains();
-const pingInterval = 5 * 60 * 1000; // 5 minutes in milliseconds
-const url = 'https://asilfcismail.onrender.com'; // Replace with your app URL
+  };
+  setInterval(pingDomains, 60000).unref();
+  setTimeout(pingDomains, 5000).unref();
+  setInterval(async () => {
+    try { await fetch('https://asilfcismail.onrender.com'); } catch (_) {}
+  }, 5 * 60 * 1000).unref();
+}
 // mailer.js
 const { createMailTransport } = require("./server/mailTransport");
 
 // Gmail HTTPS on Render Free, SMTP where outbound mail ports are available.
 const transporter = createMailTransport();
 
-// Optional: verify transporter at startup (won't crash app; only logs)
-transporter.verify().then(() => {
-  console.log("✔️ Mailer ready");
-}).catch(err => {
-  console.warn("⚠️ Mailer verify failed (will still attempt sends):", err && err.message ? err.message : err);
-});
+// Only verify the SMTP connection at boot when explicitly requested. On Render
+// free the outbound 465/587 ports are blocked, so verify() would just hang in
+// the background (and log a failure on every deploy).
+if (process.env.VERIFY_SMTP === 'true') {
+  transporter.verify().then(() => {
+    console.log("✔️ Mailer ready");
+  }).catch(err => {
+    console.warn("⚠️ Mailer verify failed (will still attempt sends):", err && err.message ? err.message : err);
+  });
+}
 
 const { sendResetMail } = require('./server/resetMail');
 const deliverResetMail = message => sendResetMail({ transporter }, message);
@@ -1293,14 +1327,8 @@ function sendNotificationEmail(to, subject, message) {
     });
 }
 
-setInterval(async () => {
-  try {
-    await fetch(url);
-    console.log('Pinged app to keep it awake.');
-  } catch (error) {
-    console.error('Error pinging app:', error);
-  }
-}, pingInterval);
+// Self-keepalive pinger removed (was hitting the app every 5 min from inside
+// the same process). Enable with ENABLE_PINGERS=true only when debugging.
 
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -1695,6 +1723,7 @@ app.post("/forgot-password", async (req, res) => {
       if (resetCodes[i].userId === user.id) resetCodes.splice(i, 1);
     }
     resetCodes.push({ userId: user.id, resetCode, expiresAt: Date.now() + 15 * 60 * 1000, identifier: account });
+    if (resetCodes.length > 1000) resetCodes.splice(0, resetCodes.length - 1000);
     res.json({ message: "Password reset email accepted for delivery" });
   } catch {
     console.error("[reset] Could not process request");
@@ -1878,11 +1907,12 @@ function cacheGet(key) {
   return rec.value;
 }
 function cacheSet(key, value) {
+  if (cach.size >= 1000 && !cach.has(key)) cach.delete(cach.keys().next().value);
   cach.set(key, { ts: Date.now(), value });
 }
 function cacheClear(pattern) {
   if (!pattern) return cach.clear();
-  for (const k of Array.from(cach.keys())) if (k.includes(pattern)) cache.delete(k);
+  for (const k of Array.from(cach.keys())) if (k.includes(pattern)) cach.delete(k);
 }
 
 // ---------- BOT-FACING PROFILE: /u/:username ----------
@@ -2740,46 +2770,79 @@ app.post("/signup", upload.single("profilePic"), async (req, res) => {
 });
 // ─── SmartSearchEngine: token-by-token, key-by-key, AI-like search ───
 class SmartSearchEngine {
-  constructor() {
-    this.docs = [];             // { id, text, metadata }
-    this.docsById = new Map();  // id -> doc (O(1) lookup + dedupe on re-index)
-    this.tokenIndex = {};       // token -> Set<docId>
-    this.prefixIndex = {};      // 1-4 char prefix -> Set<docId>
+  constructor(maxDocs = 10000) {
+    this.maxDocs = Math.max(100, Number(maxDocs) || 10000);
+    this.docsById = new Map();  // id -> doc (insertion order = recency, bounded)
+    this.tokenIndex = new Map(); // token -> Set<docId>
+    this.prefixIndex = new Map(); // 1-4 char prefix -> Set<docId>
   }
 
+  get size() { return this.docsById.size; }
+
   clear() {
-    this.docs = [];
     this.docsById.clear();
-    this.tokenIndex = {};
-    this.prefixIndex = {};
+    this.tokenIndex.clear();
+    this.prefixIndex.clear();
   }
 
   tokenize(text) {
-    return text.toLowerCase().split(/\W+/).filter(Boolean);
+    return String(text || "").toLowerCase().split(/\W+/).filter(Boolean);
+  }
+
+  _unindex(doc) {
+    for (const token of doc.tokens || []) {
+      const set = this.tokenIndex.get(token);
+      if (set) { set.delete(doc.id); if (!set.size) this.tokenIndex.delete(token); }
+    }
+    for (const prefix of doc.prefixes || []) {
+      const set = this.prefixIndex.get(prefix);
+      if (set) { set.delete(doc.id); if (!set.size) this.prefixIndex.delete(prefix); }
+    }
+  }
+
+  _evictOldest() {
+    while (this.docsById.size >= this.maxDocs) {
+      const oldestId = this.docsById.keys().next().value;
+      if (oldestId === undefined) break;
+      const oldest = this.docsById.get(oldestId);
+      if (oldest) this._unindex(oldest);
+      this.docsById.delete(oldestId);
+    }
   }
 
   indexDocument(docId, text, metadata = {}) {
-    // Re-indexing the same id: replace in place — never push duplicates
-    // (the 10-min re-index loop used to append forever → heap OOM on Render).
+    const newText = String(text || "");
     const existing = this.docsById.get(docId);
     if (existing) {
-      existing.text = text;
-      existing.metadata = metadata;
-      return;
+      // Refresh recency so active users/posts stay in the bounded index.
+      this.docsById.delete(docId);
+      this.docsById.set(docId, existing);
+      if (existing.text === newText) {
+        existing.metadata = metadata;
+        return;
+      }
+      this._unindex(existing);
+      this.docsById.delete(docId);
     }
-    const doc = { id: docId, text, metadata };
-    this.docs.push(doc);
-    this.docsById.set(docId, doc);
-    const tokens = this.tokenize(text);
-    tokens.forEach(token => {
-      if (!this.tokenIndex[token]) this.tokenIndex[token] = new Set();
-      this.tokenIndex[token].add(docId);
+    this._evictOldest();
+    const doc = { id: docId, text: newText, metadata, tokens: [], prefixes: [] };
+    const seenPrefixes = new Set();
+    for (const token of new Set(this.tokenize(newText))) {
+      doc.tokens.push(token);
+      let tokenSet = this.tokenIndex.get(token);
+      if (!tokenSet) { tokenSet = new Set(); this.tokenIndex.set(token, tokenSet); }
+      tokenSet.add(docId);
       for (let i = 1; i <= Math.min(4, token.length); i++) {
         const prefix = token.slice(0, i);
-        if (!this.prefixIndex[prefix]) this.prefixIndex[prefix] = new Set();
-        this.prefixIndex[prefix].add(docId);
+        if (seenPrefixes.has(prefix)) continue;
+        seenPrefixes.add(prefix);
+        doc.prefixes.push(prefix);
+        let prefixSet = this.prefixIndex.get(prefix);
+        if (!prefixSet) { prefixSet = new Set(); this.prefixIndex.set(prefix, prefixSet); }
+        prefixSet.add(docId);
       }
-    });
+    }
+    this.docsById.set(docId, doc);
   }
 
   // Score how well a document's text matches a single query token
@@ -2821,14 +2884,16 @@ class SmartSearchEngine {
     let candidates = new Set();
 
     // Try exact token match first, then prefix
-    if (this.tokenIndex[firstToken]) {
-      candidates = new Set(this.tokenIndex[firstToken]);
+    const exact = this.tokenIndex.get(firstToken);
+    if (exact) {
+      candidates = new Set(exact);
     } else {
       // Find via prefix index
       for (let len = Math.min(4, firstToken.length); len >= 1; len--) {
         const prefix = firstToken.slice(0, len);
-        if (this.prefixIndex[prefix]) {
-          candidates = new Set(this.prefixIndex[prefix]);
+        const set = this.prefixIndex.get(prefix);
+        if (set) {
+          candidates = new Set(set);
           break;
         }
       }
@@ -2836,7 +2901,7 @@ class SmartSearchEngine {
 
     // If no candidates found via index, scan all docs
     if (!candidates.size) {
-      this.docs.forEach(d => candidates.add(d.id));
+      for (const d of this.docsById.values()) candidates.add(d.id);
     }
 
     // Phase 2: Score each candidate doc against all query tokens
@@ -2876,23 +2941,28 @@ class SmartSearchEngine {
   }
 }
 
-// Search engine instances
-const userSearchEngine = new SmartSearchEngine();
-const postSearchEngine = new SmartSearchEngine();
+// Search engine instances (bounded so thousands of users/posts can't grow the
+// heap forever; DB LIKE queries remain the source-of-truth fallback).
+const USER_SEARCH_MAX_DOCS = Number(process.env.USER_SEARCH_MAX_DOCS || 20000);
+const POST_SEARCH_MAX_DOCS = Number(process.env.POST_SEARCH_MAX_DOCS || 6000);
+const userSearchEngine = new SmartSearchEngine(USER_SEARCH_MAX_DOCS);
+const postSearchEngine = new SmartSearchEngine(POST_SEARCH_MAX_DOCS);
 
 // Pre-populate user search engine
 async function indexUsers() {
   const { data, error } = await supabase
     .from('users')
-    .select('id, fullname, username, biography, profile_pic');
+    .select('id, fullname, username, biography, profile_pic')
+    .limit(USER_SEARCH_MAX_DOCS);
 
   if (error) {
     console.error("Error fetching users:", error);
     return;
   }
 
-  data.forEach(user => {
-    const docText = `${user.username} ${user.fullname} ${user.biography || ''}`;
+  (data || []).forEach(user => {
+    if (!user || !user.username) return;
+    const docText = `${user.username} ${user.fullname || ''} ${user.biography || ''}`;
     userSearchEngine.indexDocument(user.username, docText, { id: user.id, username: user.username, fullname: user.fullname, profile_pic: user.profile_pic, biography: user.biography });
   });
 }
@@ -2901,29 +2971,42 @@ async function indexUsers() {
 async function indexPosts() {
   const { data, error } = await supabase2
     .from('Posts')
-    .select('id, username, text, created_at, type, hashtags, categories');
+    .select('id, username, text, created_at, type, hashtags, categories')
+    .order('created_at', { ascending: false })
+    .limit(POST_SEARCH_MAX_DOCS);
 
   if (error) {
     console.error("Error fetching posts:", error);
     return;
   }
 
-  data.forEach(post => {
-    const docText = `${post.text || ''} ${post.username} ${Array.isArray(post.hashtags) ? post.hashtags.join(' ') : ''} ${Array.isArray(post.categories) ? post.categories.join(' ') : ''}`;
+  (data || []).forEach(post => {
+    if (!post) return;
+    const docText = `${post.text || ''} ${post.username || ''} ${Array.isArray(post.hashtags) ? post.hashtags.join(' ') : ''} ${Array.isArray(post.categories) ? post.categories.join(' ') : ''}`;
     postSearchEngine.indexDocument(String(post.id), docText, { id: post.id, username: post.username, text: post.text, created_at: post.created_at, type: post.type });
   });
 }
 
-// Initialize search engines on app start
-indexUsers();
-indexPosts();
-
-// Re-index search engines every 10 minutes to keep new content searchable
-setInterval(() => {
-  indexUsers();
-  indexPosts();
-  console.log("[SearchEngine] Re-indexed users and posts");
-}, 10 * 60 * 1000);
+// Initialize search engines after boot has settled (they used to run
+// immediately at require time and fight TextDB restore for CPU/IO), then
+// refresh infrequently. Runs are serialized so overlapping timers can't stack.
+let searchReindexRunning = false;
+async function reindexSearch() {
+  if (searchReindexRunning) return;
+  searchReindexRunning = true;
+  try { await indexUsers(); } catch (e) { console.error("[SearchEngine] indexUsers error:", e && e.message); }
+  try { await indexPosts(); } catch (e) { console.error("[SearchEngine] indexPosts error:", e && e.message); }
+  searchReindexRunning = false;
+}
+const SEARCH_REINDEX_INTERVAL_MS = Number(process.env.SEARCH_REINDEX_INTERVAL_MS || 30 * 60 * 1000);
+const searchStartupTimer = setTimeout(() => {
+  reindexSearch().then(() => console.log("[SearchEngine] Indexed users and posts"));
+}, Number(process.env.SEARCH_INITIAL_INDEX_DELAY_MS || 15000));
+if (searchStartupTimer.unref) searchStartupTimer.unref();
+const searchReindexTimer = setInterval(() => {
+  reindexSearch().then(() => console.log("[SearchEngine] Re-indexed users and posts"));
+}, SEARCH_REINDEX_INTERVAL_MS);
+if (searchReindexTimer.unref) searchReindexTimer.unref();
 
 // Sanitize a free-text query before it is embedded in PostgREST `.or()` filters
 // so commas/parentheses in the query can't break (or inject into) the filter.
@@ -5627,6 +5710,39 @@ let userSnapSeenMap = new Map();
 let snapFeedSessionMap = new Map();
 let userPostSeenMap = new Map(); // username -> Set<postId> for /get-posts
 
+// Keep per-user seen-id sets bounded so thousands of daily users can't grow
+// the heap without limit. Oldest users/ids are evicted first (LRU-ish).
+const SEEN_MAP_MAX_USERS = Number(process.env.SEEN_MAP_MAX_USERS || 2000);
+const SEEN_SET_MAX_IDS = Number(process.env.SEEN_SET_MAX_IDS || 500);
+function trimSeenMap(map, maxUsers = SEEN_MAP_MAX_USERS, maxIds = SEEN_SET_MAX_IDS) {
+  for (const set of map.values()) {
+    if (!set || set.size <= maxIds) continue;
+    let excess = set.size - maxIds;
+    for (const id of set) {
+      if (excess-- <= 0) break;
+      set.delete(id);
+    }
+  }
+  while (map.size > maxUsers) map.delete(map.keys().next().value);
+}
+function trimSeenMaps() {
+  trimSeenMap(userPostSeenMap, SEEN_MAP_MAX_USERS, SEEN_SET_MAX_IDS);
+  trimSeenMap(userSnapSeenMap, SEEN_MAP_MAX_USERS, SEEN_SET_MAX_IDS);
+  while (snapFeedSessionMap.size > 2000) snapFeedSessionMap.delete(snapFeedSessionMap.keys().next().value);
+}
+function touchSeenUser(map, username) {
+  let set = map.get(username);
+  if (!set) {
+    set = new Set();
+    map.set(username, set);
+  } else {
+    map.delete(username);
+    map.set(username, set);
+  }
+  while (map.size > SEEN_MAP_MAX_USERS) map.delete(map.keys().next().value);
+  return set;
+}
+
 // Restore seen maps from persisted cache on startup
 if (memoryDb) {
   const savedPostMap = memoryDb.userPostSeenMap;
@@ -5689,7 +5805,7 @@ app.post("/snaps-feed", express.json(), async (req, res) => {
       rawSeenIds.split(',').filter(Boolean).forEach(id => seen.add(id));
     }
     if (username) {
-      if (!userSnapSeenMap.has(username)) userSnapSeenMap.set(username, new Set());
+      touchSeenUser(userSnapSeenMap, username);
       userSnapSeenMap.get(username).forEach(id => seen.add(id));
       try {
         // `blocked_users` is not a column on `users` — including it made the
@@ -6113,12 +6229,13 @@ const GROQ_KEYS = [
   process.env.GROQ_API_KEY_FALLBACK
 ].filter(Boolean);
 
-const Groq = require('groq-sdk');
+let GroqCtor = null;
 let groqKeyIndex = 0;
 function getGroqClient() {
+  if (!GroqCtor) GroqCtor = require('groq-sdk');
   const apiKey = GROQ_KEYS[groqKeyIndex];
   groqKeyIndex = (groqKeyIndex + 1) % GROQ_KEYS.length;
-  return new Groq({ apiKey });
+  return new GroqCtor({ apiKey });
 }
 
 async function groqChat(messages, options = {}) {
@@ -7791,6 +7908,14 @@ io.on("connection", function (socket) {
       const rateKey = `${socket.id}:${postId}`;
       const now = Date.now();
       if (viewRateLimit.has(rateKey) && now - viewRateLimit.get(rateKey) < 30000) return; // 30s cooldown
+      if (viewRateLimit.size >= 5000) {
+        const cutoff = now - 30000;
+        for (const [k, t] of viewRateLimit) {
+          if (viewRateLimit.size <= 2500) break;
+          if (t <= cutoff) viewRateLimit.delete(k);
+        }
+        while (viewRateLimit.size >= 5000) viewRateLimit.delete(viewRateLimit.keys().next().value);
+      }
       viewRateLimit.set(rateKey, now);
 
       const { data: post, error: fetchErr } = await supabase2
@@ -10507,7 +10632,34 @@ function checkUserOnlineStatus(username) {
   return !!onlineUsers[username];
 }
 
-const SummarizerManager = require("node-summarizer").SummarizerManager;
+// Lightweight extractive bio summarizer (replaces node-summarizer/natural,
+// which pulled a large NLP dependency tree into the boot heap).
+function summarizeBioText(input, maxSentences = 2) {
+  const text = String(input || "").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  const sentences = (text.match(/[^.!?]+[.!?]*/g) || [text])
+    .map(s => s.trim())
+    .filter(s => s.length > 0);
+  if (sentences.length <= maxSentences) return text.slice(0, 500);
+  const freq = {};
+  for (const w of text.toLowerCase().split(/[^a-z0-9']+/)) {
+    if (w.length < 3) continue;
+    freq[w] = (freq[w] || 0) + 1;
+  }
+  const scored = sentences.map((s, idx) => {
+    let score = 0;
+    for (const w of s.toLowerCase().split(/[^a-z0-9']+/)) score += freq[w] || 0;
+    return { s, idx, score: score / Math.max(6, s.length) };
+  });
+  return scored
+    .slice()
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .slice(0, maxSentences)
+    .sort((a, b) => a.idx - b.idx)
+    .map(x => x.s)
+    .join(" ")
+    .slice(0, 500);
+}
 // In-memory post cache
 // -------------------------------------------------------------
 // GET /trending-hashtags
@@ -10873,7 +11025,7 @@ app.post("/get-posts", express.json(), async (req, res) => {
         const serverSeen = memoryDb.getSeenPosts(username);
         serverSeen.forEach(id => clientSeenIds.add(id));
       } else {
-        if (!userPostSeenMap.has(username)) userPostSeenMap.set(username, new Set());
+        touchSeenUser(userPostSeenMap, username);
         userPostSeenMap.get(username).forEach(id => clientSeenIds.add(id));
       }
 
@@ -11033,7 +11185,7 @@ app.post("/get-posts", express.json(), async (req, res) => {
     // ─── Fallback paths (DB query) ───
     const clientSeenIds = new Set((seenIds || '').split(',').filter(Boolean));
     if (username && !isPublic) {
-      if (!userPostSeenMap.has(username)) userPostSeenMap.set(username, new Set());
+      touchSeenUser(userPostSeenMap, username);
       userPostSeenMap.get(username).forEach(id => clientSeenIds.add(id));
     }
     const NOW = Date.now();
@@ -11095,7 +11247,7 @@ app.post("/get-posts", express.json(), async (req, res) => {
           clientSeenIds.add(String(p.id));
           if (username) {
             if (memoryDb && memoryDb.isReady) memoryDb.markPostSeen(username, p.id);
-            else if (!isPublic) { if (!userPostSeenMap.has(username)) userPostSeenMap.set(username, new Set()); userPostSeenMap.get(username).add(String(p.id)); }
+            else if (!isPublic) { touchSeenUser(userPostSeenMap, username); userPostSeenMap.get(username).add(String(p.id)); }
           }
         });
         if (clientSeenIds.size > 2000) {
@@ -11131,7 +11283,7 @@ app.post("/get-posts", express.json(), async (req, res) => {
         clientSeenIds.add(String(p.id));
         if (username) {
           if (memoryDb && memoryDb.isReady) memoryDb.markPostSeen(username, p.id);
-          else if (!isPublic) { if (!userPostSeenMap.has(username)) userPostSeenMap.set(username, new Set()); userPostSeenMap.get(username).add(String(p.id)); }
+          else if (!isPublic) { touchSeenUser(userPostSeenMap, username); userPostSeenMap.get(username).add(String(p.id)); }
         }
       });
       if (clientSeenIds.size > 2000) {
@@ -11234,7 +11386,7 @@ app.post("/get-posts", express.json(), async (req, res) => {
       clientSeenIds.add(String(p.id));
       if (username) {
         if (memoryDb && memoryDb.isReady) memoryDb.markPostSeen(username, p.id);
-        else if (!isPublic) { if (!userPostSeenMap.has(username)) userPostSeenMap.set(username, new Set()); userPostSeenMap.get(username).add(String(p.id)); }
+        else if (!isPublic) { touchSeenUser(userPostSeenMap, username); userPostSeenMap.get(username).add(String(p.id)); }
       }
     });
     if (clientSeenIds.size > 2000) {
@@ -12772,9 +12924,7 @@ app.post('/summarize-bio', async (req, res) => {
   }
 
   try {
-    const summarizer = new SummarizerManager(bio, 2); // Summarize into 2 sentences
-    const summaryObj = await summarizer.getSummaryByRank();
-    res.json({ summary: summaryObj.summary });
+    res.json({ summary: summarizeBioText(bio, 2) });
   } catch (err) {
     res.status(500).json({ error: 'Failed to summarize bio.' });
   }
@@ -12904,11 +13054,15 @@ app.get('/events-feed', async (req, res) => {
   res.json({ events: data });
 });
 
-// request logger
-app.use((req, res, next) => {
-  console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`, req.body);
-  next();
-});
+// Optional request log (off by default: Render log volume + JSON.stringify of
+// bodies costs CPU/IO on every request and the old logger dumped req.body).
+if (process.env.VERBOSE_HTTP === 'true') {
+  app.use((req, res, next) => {
+    if (req.path === '/_healthz') return next();
+    console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
+    next();
+  });
+}
 
 // — GET all groups
 app.get('/groups', async (req, res) => {
@@ -16181,14 +16335,75 @@ app.use((req, res) => {
   return res.sendFile(path.join(__dirname, 'asilfcismail.html'));
 });
 
-// Periodically persist seen maps to disk (every 5 minutes)
-setInterval(() => {
+// Periodically persist seen maps to disk (every 5 minutes) and trim caches.
+function runLightTrim() {
+  trimSeenMaps();
   if (memoryDb && memoryDb.isReady) {
     memoryDb.userPostSeenMap = userPostSeenMap;
     memoryDb.userSnapSeenMap = userSnapSeenMap;
     memoryDb.saveSeenMaps();
   }
-}, 5 * 60 * 1000);
+  // Drop expired disabled-user / preview / reset-code entries.
+  const now = Date.now();
+  for (const [k, v] of disabledUserCache) if (!v || v.expires <= now) disabledUserCache.delete(k);
+  while (disabledUserCache.size > 5000) disabledUserCache.delete(disabledUserCache.keys().next().value);
+  for (const [k, v] of urlPreviewCache) if (!v || v.expires <= now) urlPreviewCache.delete(k);
+  while (urlPreviewCache.size > 500) urlPreviewCache.delete(urlPreviewCache.keys().next().value);
+  while (postLinkPreviewStore.size > 1000) postLinkPreviewStore.delete(postLinkPreviewStore.keys().next().value);
+  for (const [k, v] of cach) if (!v || now - v.ts > CACHE_TTL_MS) cach.delete(k);
+  while (cach.size > 1000) cach.delete(cach.keys().next().value);
+  while (resetCodes.length > 1000) resetCodes.shift();
+  if (Object.keys(tatuPageViewCounts).length > 500) {
+    const top = Object.entries(tatuPageViewCounts).sort((a, b) => b[1] - a[1]).slice(0, 200);
+    for (const k of Object.keys(tatuPageViewCounts)) delete tatuPageViewCounts[k];
+    for (const [k, v] of top) tatuPageViewCounts[k] = v;
+  }
+  if (tatuEvents.length > TATU_MAX_EVENTS) tatuEvents.splice(0, tatuEvents.length - Math.floor(TATU_MAX_EVENTS * 0.7));
+  trimTatuSessions();
+}
+const lightTrimTimer = setInterval(runLightTrim, 5 * 60 * 1000);
+if (lightTrimTimer.unref) lightTrimTimer.unref();
+
+// Maintenance hooks used by the memory guard and /blackbaze-admin/api/ops/*.
+runtime.registerCleanup('seen-maps', () => {
+  trimSeenMaps();
+  return { posts: userPostSeenMap.size, snaps: userSnapSeenMap.size };
+});
+runtime.registerCleanup('tatu', () => {
+  let removed = 0;
+  if (tatuEvents.length > TATU_MAX_EVENTS) {
+    removed = tatuEvents.length - Math.floor(TATU_MAX_EVENTS * 0.7);
+    tatuEvents.splice(0, removed);
+  }
+  return { events: tatuEvents.length, sessions: tatuSessions.size, removed };
+});
+runtime.registerCleanup('caches', () => {
+  const now = Date.now();
+  let cleared = 0;
+  for (const [k, v] of disabledUserCache) if (!v || v.expires <= now) { disabledUserCache.delete(k); cleared++; }
+  while (disabledUserCache.size > 5000) { disabledUserCache.delete(disabledUserCache.keys().next().value); cleared++; }
+  for (const [k, v] of urlPreviewCache) if (!v || v.expires <= now) { urlPreviewCache.delete(k); cleared++; }
+  while (urlPreviewCache.size > 500) { urlPreviewCache.delete(urlPreviewCache.keys().next().value); cleared++; }
+  while (postLinkPreviewStore.size > 1000) { postLinkPreviewStore.delete(postLinkPreviewStore.keys().next().value); cleared++; }
+  for (const [k, v] of cach) if (!v || now - v.ts > CACHE_TTL_MS) { cach.delete(k); cleared++; }
+  while (cach.size > 1000) { cach.delete(cach.keys().next().value); cleared++; }
+  while (resetCodes.length > 1000) { resetCodes.shift(); cleared++; }
+  return { cleared };
+});
+runtime.registerCleanup('search-index', (mode) => {
+  if (mode === 'hard') {
+    userSearchEngine.clear();
+    postSearchEngine.clear();
+  }
+  return { users: userSearchEngine.size, posts: postSearchEngine.size };
+});
+if (textDb) {
+  runtime.registerCleanup('textdb-lru', () => {
+    try { textDb.clearCache(); } catch (_) {}
+    return 'cleared';
+  });
+}
+runtime.startMemoryGuard();
 
 if (require.main === module) {
   server.listen(PORT, () => {

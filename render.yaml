@@ -19,7 +19,7 @@ services:
       - key: TEXTDB_SQLITE_CACHE_KB
         value: "4096"
       - key: TEXTDB_SNAPSHOT_INTERVAL_MS
-        value: "900000"
+        value: "1800000"
       - key: MEMORY_SOFT_LIMIT_MB
         value: "340"
       - key: MEMORY_HARD_LIMIT_MB
