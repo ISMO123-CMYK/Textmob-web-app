@@ -447,10 +447,10 @@ export default function DiscussionRoomScreen({ roomId, onBack, onProfile }: Prop
             <Text style={styles.paywallHost}>by @{room.host_username}</Text>
             <View style={styles.paywallBanner}>
               <Text style={styles.paywallBannerTitle}>Unlock this archive</Text>
-              <Text style={styles.paywallBannerSub}>500 mobcoins · Host gets 50 (10%)</Text>
+              <Text style={styles.paywallBannerSub}>100 mobcoins · Host gets 10 (10%)</Text>
             </View>
             <Ripple onPress={handleUnlock} disabled={unlocking} style={[styles.paywallBtn, unlocking && { opacity: 0.5 }]}>
-              <Text style={styles.paywallBtnText}>{unlocking ? 'Unlocking...' : 'Unlock for 500 mobcoins'}</Text>
+              <Text style={styles.paywallBtnText}>{unlocking ? 'Unlocking...' : 'Unlock for 100 mobcoins'}</Text>
             </Ripple>
             <Ripple onPress={onBack}><Text style={styles.paywallBack}>Back to discussions</Text></Ripple>
           </View>

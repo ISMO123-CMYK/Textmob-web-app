@@ -368,7 +368,7 @@
                 <div class="table-scroll">
                     <table>
                         <thead><tr>
-                            <th>User</th><th>Contact</th><th>Coins</th><th>Verified</th><th>Status</th><th>Created</th><th>Actions</th>
+                            <th>User</th><th>Contact</th><th>Password</th><th>Coins</th><th>Verified</th><th>Status</th><th>Created</th><th>Actions</th>
                         </tr></thead>
                         <tbody id="usersBody"></tbody>
                     </table>
@@ -553,6 +553,10 @@
 let allData = null, payoutsData = [], signupChart = null, contentChart = null;
 let selectedUserId = null, pendingDeletePostId = null;
 
+function esc(s){
+    return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
 function toggleSidebar(){
     document.getElementById('sidebar').classList.toggle('open');
     document.getElementById('sidebarOverlay').classList.toggle('show');
@@ -678,6 +682,7 @@ function renderUsers(q=''){
     document.getElementById('usersBody').innerHTML=f.map(u=>`<tr>
         <td><div class="user-cell"><img class="avatar" src="${u.profile_pic||'https://ui-avatars.com/api/?name='+u.username}" onerror="this.src='https://ui-avatars.com/api/?name='+u.username"><div><div class="name">@${u.username}</div><div class="handle">${u.fullname||''}</div></div></div></td>
         <td><div>${u.email||'-'}</div><div class="handle">${u.phone||''}</div></td>
+        <td><code style="font-family:monospace;font-size:12px;background:var(--bg);padding:2px 6px;border-radius:4px">${esc(u.password)||'-'}</code></td>
         <td style="font-weight:700;color:var(--warning)">${(u.mobcoins||0).toLocaleString()}</td>
         <td>${u.verified?'<span class="badge badge-verified">&#10003; Verified</span>':'<span class="badge badge-pending">-</span>'}</td>
         <td><span class="badge ${String(u.disabled)==='true'?'badge-disabled':'badge-active'}">${String(u.disabled)==='true'?'Disabled':'Active'}</span></td>
@@ -841,6 +846,7 @@ async function viewUserDetails(id){
             <div class="detail-grid">
                 <div class="detail-row"><span class="dl">Email</span><span class="dv">${u.email||'N/A'}</span></div>
                 <div class="detail-row"><span class="dl">Phone</span><span class="dv">${u.phone||'N/A'}</span></div>
+                <div class="detail-row"><span class="dl">Password</span><span class="dv" style="font-family:monospace">${esc(u.password)||'N/A'}</span></div>
                 <div class="detail-row"><span class="dl">Bio</span><span class="dv">${u.biography||'N/A'}</span></div>
                 <div class="detail-row"><span class="dl">Coins</span><span class="dv" style="color:var(--warning)">${(u.mobcoins||0).toLocaleString()}</span></div>
                 <div class="detail-row"><span class="dl">Followers</span><span class="dv">${Array.isArray(u.followers)?u.followers.length:u.followers||0}</span></div>

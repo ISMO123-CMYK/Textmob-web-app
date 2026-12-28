@@ -525,7 +525,7 @@ function AnalyticsTab({ posts, stats, profile, isOrg, colors }: any) {
 
 // The server credits a milestone separately for each post. Only the wallet
 // endpoint knows the amount actually paid out.
-const milestoneValue = (likes: number) => Math.floor(likes / 5) * 499;
+const milestoneValue = (likes: number) => Math.floor(likes / 5) * 100;
 
 function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub, navigation, profile, setProfile }: any) {
   const [pinning, setPinning] = useState(false);
@@ -632,7 +632,7 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub, nav
 
   const handleBoost = async () => {
     if (!boostingPost || boostAmount < 1) return;
-    const cost = boostAmount * 500;
+    const cost = boostAmount * 100;
     if (balance < cost) { Alert.alert('Insufficient Balance', `Need ${cost.toLocaleString()} mobcoins, have ${balance.toLocaleString()}.`); return; }
     setBoosting(true);
     try {
@@ -751,7 +751,7 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub, nav
               <View style={{ height: 6, backgroundColor: '#dcfce7', borderRadius: 3, overflow: 'hidden' }}>
                 <View style={{ height: '100%', backgroundColor: '#10b981', width: `${pct}%`, borderRadius: 3 }} />
               </View>
-              <Text style={{ fontSize: 10, color: '#047857', marginTop: 4 }}>499 Mobcoins every 5 likes — {nextPayout} more for next milestone</Text>
+              <Text style={{ fontSize: 10, color: '#047857', marginTop: 4 }}>100 Mobcoins every 5 likes — {nextPayout} more for next milestone</Text>
             </View>
           )}
 
@@ -823,11 +823,11 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub, nav
                 <View style={{ backgroundColor: isDark ? '#303030' : '#f8fafc', borderRadius: 12, padding: 14, marginBottom: 16 }}>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
                     <Text style={{ fontSize: 12, color: colors.textSecondary }}>Cost</Text>
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textPrimary }}>{(boostAmount * 500).toLocaleString()} mobcoins</Text>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textPrimary }}>{(boostAmount * 100).toLocaleString()} mobcoins</Text>
                   </View>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
                     <Text style={{ fontSize: 12, color: colors.textSecondary }}>Balance</Text>
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: balance >= boostAmount * 500 ? '#10b981' : '#ef4444' }}>{balance.toLocaleString()} mobcoins</Text>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: balance >= boostAmount * 100 ? '#10b981' : '#ef4444' }}>{balance.toLocaleString()} mobcoins</Text>
                   </View>
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                     <Text style={{ fontSize: 12, color: colors.textSecondary }}>New score</Text>
@@ -839,7 +839,7 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub, nav
                   <Ripple onPress={() => setBoostingPost(null)} style={{ flex: 1, paddingVertical: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.border, alignItems: 'center' }}>
                     <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Cancel</Text>
                   </Ripple>
-                  <Ripple onPress={handleBoost} disabled={boosting || balance < boostAmount * 500} style={{ flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: '#f97316', alignItems: 'center', opacity: (boosting || balance < boostAmount * 500) ? 0.5 : 1, flexDirection: 'row', justifyContent: 'center', gap: 6 }}>
+                  <Ripple onPress={handleBoost} disabled={boosting || balance < boostAmount * 100} style={{ flex: 1, paddingVertical: 14, borderRadius: 12, backgroundColor: '#f97316', alignItems: 'center', opacity: (boosting || balance < boostAmount * 100) ? 0.5 : 1, flexDirection: 'row', justifyContent: 'center', gap: 6 }}>
                     {boosting ? <ActivityIndicator color="#fff" /> : <><Ionicons name="flash" size={16} color="#fff" /><Text style={{ color: '#fff', fontWeight: '800' }}>Boost {boostAmount}pt</Text></>}
                   </Ripple>
                 </View>
@@ -992,7 +992,7 @@ function SnapsTab({ posts, setPosts, colors, isDark }: any) {
                 <View style={{ height: 6, backgroundColor: '#dcfce7', borderRadius: 3, overflow: 'hidden' }}>
                   <View style={{ height: '100%', backgroundColor: '#10b981', width: `${((preview?.likes?.length || 0) % 5) / 5 * 100}%`, borderRadius: 3 }} />
                 </View>
-                <Text style={{ fontSize: 10, color: '#047857', marginTop: 4 }}>499 Mobcoins every 5 likes</Text>
+                <Text style={{ fontSize: 10, color: '#047857', marginTop: 4 }}>100 Mobcoins every 5 likes</Text>
               </View>
             )}
             <Ripple onPress={() => deleteSnap(preview?.id)} style={{ backgroundColor: '#dc2626', paddingVertical: 14, borderRadius: 12, alignItems: 'center' }}>

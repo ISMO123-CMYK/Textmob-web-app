@@ -528,7 +528,7 @@ async function smoke(engine) {
     await visit('/accountscenter?tab=prefs', 'Recent feed posts are available offline.');
     await see('The feed uses smaller images when available.');
     await visit('/accountscenter?tab=posts', 'Pin post');
-    await see('499 milestone coins');
+    await see('Every 5 likes = 100 Mobcoins');
     await tap('Pin post'); await see('Unpin');
     await button('Viewers'); await see('Post viewers'); await see('@remi'); await button('Close viewers');
     await visit('/accountscenter?tab=profile', 'Account type');

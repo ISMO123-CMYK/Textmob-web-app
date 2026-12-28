@@ -652,10 +652,10 @@ export default function DiscussionRoom({ roomId, active = true }) {
           <p className="text-xs text-gray-400 mb-4">by @{room.host_username}</p>
           <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3 mb-4">
             <p className="text-xs font-bold text-yellow-700">Unlock this archive</p>
-            <p className="text-xs text-yellow-600 mt-0.5">500 mobcoins · Host gets 50 (10%)</p>
+            <p className="text-xs text-yellow-600 mt-0.5">100 mobcoins · Host gets 10 (10%)</p>
           </div>
           <button onClick={handleUnlock} disabled={unlocking} className="w-full py-3 bg-yellow-500 hover:bg-yellow-600 text-white text-sm font-bold rounded-full transition-all active:scale-[0.98] disabled:opacity-50">
-            {unlocking ? 'Unlocking...' : 'Unlock for 500 mobcoins'}
+            {unlocking ? 'Unlocking...' : 'Unlock for 100 mobcoins'}
           </button>
           <a href="/discussions" data-lexum className="block mt-4 text-xs text-gray-400 font-semibold hover:text-gray-600">Back to discussions</a>
         </div>

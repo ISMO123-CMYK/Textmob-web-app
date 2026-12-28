@@ -236,6 +236,23 @@ const liveRooms = globalThis.__liveRooms || (globalThis.__liveRooms = new Map())
 const socketJoins = globalThis.__socketJoins || (globalThis.__socketJoins = new Map());
 const TMP_DIR = path.join(process.cwd(), "tmp-live");
 
+// ── Mobcoin economy ──────────────────────────────────────────────────────────
+// Scaled down from the old 499-per-5-likes rate (× 100/499 ≈ 1/5) across all
+// rewards and coin costs. Withdrawal minimum / Naira rate are unchanged.
+const MOBCOIN_MILESTONE_LIKES = 5;
+const MOBCOIN_MILESTONE_REWARD = 100;
+const MOBCOIN_SIGNUP_BONUS = 100;
+const MOBCOIN_ROOM_UNLOCK_COST = 100;
+const MOBCOIN_ROOM_HOST_SHARE = 10;
+const MOBCOIN_BOOST_COST_PER_POINT = 100;
+
+// The asilfcismail admin dashboard shows stored user passwords. These admin-only
+// responses bypass the global password-stripping JSON replacer; regular API
+// responses continue to redact `password`.
+function sendAdminJson(res, body, status = 200) {
+  return res.status(status).type("application/json").send(JSON.stringify(body));
+}
+
 // ---- TATU: in-memory activity tracking store ----
 const tatuSessions = new Map(); // key: `${username}|${sessionStart}` -> { username, date, firstSeen, lastSeen, totalSeconds }
 const tatuEvents = []; // { username, event, metadata, timestamp }
@@ -2761,7 +2778,7 @@ app.post("/signup", upload.single("profilePic"), async (req, res) => {
       memoryDb.users.push(newUser);
     }
 
-    await updateMobcoins(username.split('@').pop().trimEnd(), +500, true, `You Just Received 500 Mobcoins As a new User on Textmob`);
+    await updateMobcoins(username.split('@').pop().trimEnd(), +MOBCOIN_SIGNUP_BONUS, true, `You Just Received ${MOBCOIN_SIGNUP_BONUS} Mobcoins As a new User on Textmob`);
     res.json({ message: "Signup successful! You can now log in." });
   } catch (error) {
     console.error("Signup Error:", error);
@@ -8100,20 +8117,20 @@ app.post("/like-post", async (req, res) => {
       });
     }
 
-    // Each five genuine likes earns 499 Mobcoins, one time per post milestone (5, 10, 15, 20, ...).
-    if (newlyLiked && username !== post.username && updatedLikes.length > 0 && updatedLikes.length % 5 === 0) {
+    // Each five genuine likes earns 100 Mobcoins, one time per post milestone (5, 10, 15, 20, ...).
+    if (newlyLiked && username !== post.username && updatedLikes.length > 0 && updatedLikes.length % MOBCOIN_MILESTONE_LIKES === 0) {
       const milestone = updatedLikes.length;
       const ownerName = String(post.username).split("@").pop().trimEnd();
       const rewardId = "post_" + String(postId).replace(/[^a-zA-Z0-9_-]/g, "_") + "_" + milestone;
       setImmediate(async () => {
         let balanceUpdated = false;
         try {
-          const claim = await supabase.from("mobcoin_reward_events").insert({ id:rewardId, post_id:String(postId), author_username:ownerName, milestone_likes:milestone, amount:499, status:"pending", created_at:new Date().toISOString() });
+          const claim = await supabase.from("mobcoin_reward_events").insert({ id:rewardId, post_id:String(postId), author_username:ownerName, milestone_likes:milestone, amount:MOBCOIN_MILESTONE_REWARD, status:"pending", created_at:new Date().toISOString() });
           if (claim.error) {
             if (!/constraint|unique|duplicate|primary key/i.test(claim.error.message || "")) console.error("[like-post] reward ledger error:", claim.error.message);
             return;
           }
-          await updateMobcoins(ownerName, 499, true, "You earned 499 Mobcoins — your post reached " + milestone + " likes!", "/post/" + postId);
+          await updateMobcoins(ownerName, MOBCOIN_MILESTONE_REWARD, true, "You earned " + MOBCOIN_MILESTONE_REWARD + " Mobcoins — your post reached " + milestone + " likes!", "/post/" + postId);
           balanceUpdated = true;
           const { error: paidError } = await supabase.from("mobcoin_reward_events").update({ status:"paid", paid_at:new Date().toISOString() }).eq("id", rewardId);
           if (paidError) console.error("[like-post] Mobcoins credited but ledger status failed:", paidError.message);
@@ -8583,7 +8600,7 @@ app.post("/add-comment", async (req, res) => {
     const isSelfComment = commenterUsername === ownerUsername;
 
     // Mobcoin rewards are milestone-based only (see /like-post worker).
-    // No coins for comments. Posts earn 499 Mobcoins per five-like milestone.
+    // No coins for comments. Posts earn 100 Mobcoins per five-like milestone.
 
     // If replying to a specific comment, notify that comment's author
     if (parentId && repliedUsername && repliedUsername !== commenterUsername && repliedUsername !== ownerUsername) {
@@ -12728,15 +12745,15 @@ app.get("/api/discussions/room/:roomId/check-unlock", async (req, res) => {
   }
 });
 
-// Unlock archive (pay 500 mobcoins, 10% to host) - no tracking table, just deduct
+// Unlock archive (pay 100 mobcoins, 10% to host) - no tracking table, just deduct
 app.post("/api/discussions/room/:roomId/unlock", async (req, res) => {
   try {
     const { roomId } = req.params;
     const { username } = req.body;
     if (!username) return res.status(400).json({ error: "Username required" });
 
-    const COST = 500;
-    const HOST_SHARE = 50;
+    const COST = MOBCOIN_ROOM_UNLOCK_COST;
+    const HOST_SHARE = MOBCOIN_ROOM_HOST_SHARE;
 
     const { data: room } = await supabase2.from("live_rooms").select("*").eq("id", roomId).single();
     if (!room) return res.status(404).json({ error: "Room not found" });
@@ -15443,7 +15460,7 @@ app.get("/api/asilfcismail/data", async (req, res) => {
       return dateB - dateA;
     });
 
-    res.json({
+    sendAdminJson(res, {
       users: sortedUsers,
       analytics: {
         signups: { hourLabels, hourCounts, dayLabels, dayCounts, weekLabels, weekCounts, monthLabels, monthCounts },
@@ -15705,7 +15722,7 @@ app.get("/api/admin/user/details", async (req, res) => {
       .limit(20);
     if (postsErr) throw postsErr;
 
-    res.json({ user, posts: posts || [] });
+    sendAdminJson(res, { user, posts: posts || [] });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -15838,7 +15855,7 @@ app.post("/api/boost-post", express.json(), async (req, res) => {
     if (!postId || !username || !boostAmount) return res.status(400).json({ error: "Missing fields" });
     if (boostAmount < 1 || boostAmount > 100) return res.status(400).json({ error: "Boost amount 1-100" });
 
-    const cost = boostAmount * 500;
+    const cost = boostAmount * MOBCOIN_BOOST_COST_PER_POINT;
 
     const { data: user } = await supabase.from("users").select("mobcoins").eq("username", username).single();
     if (!user || (user.mobcoins || 0) < cost) return res.status(400).json({ error: "Insufficient mobcoins" });

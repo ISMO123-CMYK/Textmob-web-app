@@ -955,7 +955,7 @@ function WalletTab({ username, stats, posts = [], isOrg, accent, verified, setTa
               <div className="rounded-lg bg-gray-50 border border-gray-100 p-3">
                 <p className="font-bold text-gray-800">Earn from Engagement</p>
                 <p className="text-gray-600 mt-1 leading-relaxed">
-                  Every 5 likes on your posts or snaps earns you 499 Mobcoins once your account is verified.
+                  Every 5 likes on your posts or snaps earns you 100 Mobcoins once your account is verified.
                 </p>
               </div>
               <div className="rounded-lg bg-gray-50 border border-gray-100 p-3">
@@ -1015,14 +1015,14 @@ function WalletTab({ username, stats, posts = [], isOrg, accent, verified, setTa
                     <span className="font-bold text-gray-800">Post Like Milestones</span>
                     <span className="font-extrabold text-brand-700">{postMilestones} milestones</span>
                   </div>
-                  <p className="text-[11px] text-gray-500 mt-1">Total coins earned: {(postMilestones * 499).toLocaleString()} MC</p>
+                  <p className="text-[11px] text-gray-500 mt-1">Total coins earned: {(postMilestones * 100).toLocaleString()} MC</p>
                 </div>
                 <div className="rounded-xl border border-gray-200 bg-white p-4">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-gray-800">Snap Like Milestones</span>
                     <span className="font-extrabold text-brand-700">{snapMilestones} milestones</span>
                   </div>
-                  <p className="text-[11px] text-gray-500 mt-1">Total coins earned: {(snapMilestones * 499).toLocaleString()} MC</p>
+                  <p className="text-[11px] text-gray-500 mt-1">Total coins earned: {(snapMilestones * 100).toLocaleString()} MC</p>
                 </div>
               </div>
 
@@ -1059,7 +1059,7 @@ function WalletTab({ username, stats, posts = [], isOrg, accent, verified, setTa
                             {String(post.text || 'Media post').replace(/<[^>]*>/g, '').slice(0, 70)}
                           </p>
                           <div className="mt-1 flex items-center justify-between text-[10px] text-gray-500">
-                            <span>{count} likes · {progress}/5 toward next 499 MC</span>
+                            <span>{count} likes · {progress}/5 toward next 100 MC</span>
                             <span className="font-bold text-brand-700">{completed} milestones completed</span>
                           </div>
                           <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-100">
@@ -1918,7 +1918,7 @@ function PostsTab({ posts, setPosts, username, setTab, profile, setProfile }) {
   // Mirror the feed: hidden/moderated posts never surface in the manager either.
   const visible = posts.filter(p => p.type !== 'snap' && p.disabled_for_now !== true && p.disabled !== true);
   const likeCount = p => p.likes?.length || 0;
-  const earnedOf = p => Math.floor(likeCount(p) / 5) * 499;
+  const earnedOf = p => Math.floor(likeCount(p) / 5) * 100;
   const progressOf = p => likeCount(p) % 5;
   const filtered = visible
     .filter(p => {
@@ -1928,7 +1928,7 @@ function PostsTab({ posts, setPosts, username, setTab, profile, setProfile }) {
     })
     .sort((a, b) => {
       if (sort === 'liked') return likeCount(b) - likeCount(a);
-      if (sort === 'closest') return (10 - progressOf(b) === 10 ? 0 : 10 - progressOf(b)) - (10 - progressOf(a) === 10 ? 0 : 10 - progressOf(a));
+      if (sort === 'closest') return (5 - progressOf(b)) - (5 - progressOf(a));
       if (sort === 'earned') return earnedOf(b) - earnedOf(a);
       return new Date(b.created_at) - new Date(a.created_at);
     });
@@ -1966,7 +1966,7 @@ function PostsTab({ posts, setPosts, username, setTab, profile, setProfile }) {
 
   async function handleBoost() {
     if (!boostingPost || boostAmount < 1) return;
-    const cost = boostAmount * 500;
+    const cost = boostAmount * 100;
     if (balance < cost) { alert(`Insufficient balance. You need ${cost.toLocaleString()} mobcoins but have ${balance.toLocaleString()}.`); return; }
     setBoosting(true);
     try {
@@ -2048,7 +2048,7 @@ function PostsTab({ posts, setPosts, username, setTab, profile, setProfile }) {
       {/* Milestone explainer */}
       <div className="bg-brand-50 border border-brand-100 rounded-lg px-4 py-3 flex items-center gap-3">
         <div className="w-9 h-9 rounded-lg bg-brand-100 text-brand-600 flex items-center justify-center flex-shrink-0">{K.Coin}</div>
-        <p className="text-xs text-brand-800 leading-relaxed"><strong>Every 5 likes = 499 Mobcoins.</strong> Each post earns at every five-like milestone (5, 10, 15, 20…).</p>
+        <p className="text-xs text-brand-800 leading-relaxed"><strong>Every 5 likes = 100 Mobcoins.</strong> Each post earns at every five-like milestone (5, 10, 15, 20…).</p>
       </div>
 
       {/* Toolbar: search + sort + view toggle */}
@@ -2128,14 +2128,14 @@ function PostsTab({ posts, setPosts, username, setTab, profile, setProfile }) {
           {/* Milestone progress */}
           {(() => {
             const likes = post.likes?.length || 0;
-            const earned = Math.floor(likes / 5) * 499;
+            const earned = Math.floor(likes / 5) * 100;
             const into = likes % 5;
             const away = into === 0 && likes > 0 ? 0 : 5 - into;
             return (
               <div className="bg-gray-50 border border-gray-100 rounded-lg p-3 space-y-1.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-gray-700">
-                    {away === 0 ? `🎉 Milestone hit: +499 Mobcoins earned` : `${away} like${away !== 1 ? 's' : ''} to +499 Mobcoins`}
+                    {away === 0 ? `🎉 Milestone hit: +100 Mobcoins earned` : `${away} like${away !== 1 ? 's' : ''} to +100 Mobcoins`}
                   </span>
                   <span className="font-bold text-brand-700">{earned > 0 ? `+${earned} earned` : `${into}/5`}</span>
                 </div>
@@ -2181,11 +2181,11 @@ function PostsTab({ posts, setPosts, username, setTab, profile, setProfile }) {
               <div className="bg-gray-50 rounded-lg p-4 space-y-1.5">
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-500">Cost</span>
-                  <span className="font-bold text-gray-900">{(boostAmount * 500).toLocaleString()} mobcoins</span>
+                  <span className="font-bold text-gray-900">{(boostAmount * 100).toLocaleString()} mobcoins</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-500">Your balance</span>
-                  <span className={`font-bold ${balance >= boostAmount * 500 ? 'text-green-600' : 'text-red-500'}`}>{balance.toLocaleString()} mobcoins</span>
+                  <span className={`font-bold ${balance >= boostAmount * 100 ? 'text-green-600' : 'text-red-500'}`}>{balance.toLocaleString()} mobcoins</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-500">New boost score</span>
@@ -2195,7 +2195,7 @@ function PostsTab({ posts, setPosts, username, setTab, profile, setProfile }) {
 
               <div className="flex gap-3">
                 <button onClick={() => setBoostingPost(null)} className="flex-1 h-11 rounded-lg border border-gray-200 text-sm font-medium text-gray-600 hover:bg-gray-50 transition-all">Cancel</button>
-                <button onClick={handleBoost} disabled={boosting || balance < boostAmount * 500} className="flex-1 h-11 bg-orange-500 text-white rounded-lg text-sm font-semibold disabled:opacity-40 hover:bg-orange-600 transition-all flex items-center justify-center gap-2">
+                <button onClick={handleBoost} disabled={boosting || balance < boostAmount * 100} className="flex-1 h-11 bg-orange-500 text-white rounded-lg text-sm font-semibold disabled:opacity-40 hover:bg-orange-600 transition-all flex items-center justify-center gap-2">
                   {boosting ? 'Processing...' : <>{K.Bolt}Boost {boostAmount} pt{boostAmount > 1 ? 's' : ''}</>}
                 </button>
               </div>
@@ -2267,7 +2267,7 @@ function SnapsTab({ posts, setPosts, username, setTab, isOrg, accent, accentText
   const visible = posts.filter(p => p.type === 'snap' && p.disabled_for_now !== true && p.disabled !== true);
   const likeCount = s => s.likes?.length || 0;
   const viewCount = s => (Array.isArray(s.views) ? s.views.length : 0);
-  const earnedOf = s => Math.floor(likeCount(s) / 5) * 499;
+  const earnedOf = s => Math.floor(likeCount(s) / 5) * 100;
   const snaps = [...visible].sort((a, b) => {
     if (sort === 'liked') return likeCount(b) - likeCount(a);
     if (sort === 'viewed') return viewCount(b) - viewCount(a);
@@ -2295,7 +2295,7 @@ function SnapsTab({ posts, setPosts, username, setTab, isOrg, accent, accentText
       {/* Milestone explainer */}
       <div className="bg-brand-50 border border-brand-100 rounded-lg px-4 py-3 flex items-center gap-3">
         <div className="w-9 h-9 rounded-lg bg-brand-100 text-brand-600 flex items-center justify-center flex-shrink-0">{K.Coin}</div>
-        <p className="text-xs text-brand-800 leading-relaxed"><strong>Every 5 likes = 499 Mobcoins</strong>. Each snap earns at every five-like milestone (5, 10, 15, 20…).</p>
+        <p className="text-xs text-brand-800 leading-relaxed"><strong>Every 5 likes = 100 Mobcoins</strong>. Each snap earns at every five-like milestone (5, 10, 15, 20…).</p>
       </div>
 
       {snaps.length > 0 && (
@@ -2343,7 +2343,7 @@ function SnapsTab({ posts, setPosts, username, setTab, isOrg, accent, accentText
                     </div>
                     <div>
                       <div className="flex items-center justify-between text-[10px] mb-1">
-                        <span className="font-semibold text-gray-500">{away === 0 ? '🎉 Milestone hit!' : `${away} to +499 Mobcoins`}</span>
+                        <span className="font-semibold text-gray-500">{away === 0 ? '🎉 Milestone hit!' : `${away} to +100 Mobcoins`}</span>
                         <span className="font-bold text-brand-700">{into}/5</span>
                       </div>
                       <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
@@ -2389,7 +2389,7 @@ function SnapsTab({ posts, setPosts, username, setTab, isOrg, accent, accentText
                 { label: 'Likes', value: (preview.likes?.length || 0).toLocaleString() },
                 { label: 'Comments', value: (preview.comments?.length || 0).toLocaleString() },
                 { label: 'Views', value: (Array.isArray(preview.views) ? preview.views.length : 0).toLocaleString() },
-                { label: 'Earned', value: `+${Math.floor((preview.likes?.length || 0) / 5) * 499}` },
+                { label: 'Earned', value: `+${Math.floor((preview.likes?.length || 0) / 5) * 100}` },
               ].map(s => (
                 <div key={s.label} className="bg-gray-50 border border-gray-100 rounded-lg py-2">
                   <p className="text-sm font-bold text-gray-900">{s.value}</p>

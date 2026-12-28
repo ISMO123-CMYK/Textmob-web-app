@@ -560,7 +560,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
             </View>
             <Text style={[s.sheetTitle, { color: colors.textPrimary, textAlign: 'center' }]}>Earn Mobcoins</Text>
             <Text style={[s.giftDesc, { color: colors.textSecondary, textAlign: 'center' }]}>
-              Every five genuine likes on a post or snap earn 499 Mobcoins for eligible creators. Each milestone counts once.
+              Every five genuine likes on a post or snap earn 100 Mobcoins for eligible creators. Each milestone counts once.
             </Text>
             <Ripple style={[s.primaryBtn, { width: '100%' }]} onPress={() => setShowEarnModal(false)}>
               <Text style={s.primaryBtnText}>Got it</Text>
@@ -582,7 +582,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
           </View>
           <ScrollView>
             {[
-              { icon: 'trending-up', color: '#2B3EE8', bg: '#EEF1FE', label: 'Hit milestones', sub: 'Earn 499 Mobcoins per five-like milestone on an eligible post or snap.' },
+              { icon: 'trending-up', color: '#2B3EE8', bg: '#EEF1FE', label: 'Hit milestones', sub: 'Earn 100 Mobcoins per five-like milestone on an eligible post or snap.' },
               { icon: 'heart-outline', color: '#ef4444', bg: '#fef2f2', label: 'Engage with others', sub: 'React to posts, leave comments, and grow your following.' },
               { icon: 'gift-outline', color: '#9333ea', bg: '#faf5ff', label: 'Send & receive gifts', sub: 'Gift Mobcoins to friends or receive them as support.' },
               { icon: 'people-outline', color: '#16a34a', bg: '#f0fdf4', label: 'Grow your audience', sub: 'More followers = more likes = more milestones hit.' },
