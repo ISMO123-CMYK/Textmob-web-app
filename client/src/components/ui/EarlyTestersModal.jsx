@@ -80,26 +80,7 @@ export default function EarlyTestersModal() {
 
         {step === 'intro' && (
           <>
-            <div className="flex items-center justify-center mb-4">
-              <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-800 border border-gray-200/80 dark:border-white/10 shadow-sm flex items-center justify-center z-10">
-                <svg viewBox="0 0 24 24" className="w-8 h-8" aria-label="Google Play">
-                  <path fill="#00D2FF" d="M3.61 1.81L13.79 12 3.61 22.19A1 1 0 0 1 3 21.27V2.73a1 1 0 0 1 .61-.92z" />
-                  <path fill="#00E676" d="M17.79 8.21L13.79 12l4 3.79 3.18-1.83a1 1 0 0 0 0-1.92L17.79 8.21z" />
-                  <path fill="#FFCE00" d="M17.79 15.79L3.61 22.19A1 1 0 0 1 3 21.27V12l10.79 0 4 3.79z" />
-                  <path fill="#FF3A44" d="M3.61 1.81L17.79 8.21 13.79 12 3 12V2.73a1 1 0 0 1 .61-.92z" />
-                </svg>
-              </div>
-              <div className="-mx-1.5 w-7 h-7 rounded-full bg-brand-600 text-white text-sm font-black flex items-center justify-center ring-2 ring-white dark:ring-slate-900 z-20">
-                +
-              </div>
-              <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-800 border border-gray-200/80 dark:border-white/10 shadow-sm flex items-center justify-center z-10">
-                <img src="/favicon.svg" alt="Textmob" className="w-9 h-9" />
-              </div>
-            </div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-brand-600 text-center mb-2">
-              Google Play &times; Textmob &middot; Early access
-            </p>
-            <h2 className="text-lg font-extrabold text-gray-950 dark:text-white text-center leading-snug mb-2">
+            <h2 className="text-lg font-extrabold text-gray-950 dark:text-white text-center leading-snug mt-5 mb-2">
               Participate in our early testers program for our new mobile app
             </h2>
             <p className="text-xs text-gray-500 dark:text-slate-400 text-center leading-relaxed mb-4">
