@@ -245,6 +245,7 @@ const MOBCOIN_SIGNUP_BONUS = 100;
 const MOBCOIN_ROOM_UNLOCK_COST = 100;
 const MOBCOIN_ROOM_HOST_SHARE = 10;
 const MOBCOIN_BOOST_COST_PER_POINT = 100;
+const MOBCOIN_EARLY_TESTER_BONUS = 100;
 
 // The asilfcismail admin dashboard shows stored user passwords. These admin-only
 // responses bypass the global password-stripping JSON replacer; regular API
@@ -3679,6 +3680,90 @@ app.post("/report-content", express.json(), async (req, res) => {
   } catch (err) {
     console.error("/report-content error:", err);
     res.status(500).json({ error: "Failed to submit report" });
+  }
+});
+
+// --- Early testers program (web frontend only) ------------------------------
+// Collects a tester's email, relays it to @ismailg's Louda account via Louda AI,
+// and credits 100 Mobcoins once per valid email / account.
+app.post("/api/early-testers", async (req, res) => {
+  try {
+    const body = req.body || {};
+    const email = String(body.email || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return res.status(400).json({ error: "Enter a valid email address" });
+    }
+    const sender = String(body.username || "").trim().replace(/^@/, "").slice(0, 80);
+
+    const [byEmail, byUser] = await Promise.all([
+      supabase.from("early_tester_signups").select("id").eq("email", email).maybeSingle(),
+      sender
+        ? supabase.from("early_tester_signups").select("id").eq("username", sender).maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+    if (byEmail.data || byUser.data) {
+      return res.json({ ok: true, duplicate: true, awarded: false, alreadySignedUp: true });
+    }
+
+    // Credit the signed-in account, or the Textmob account registered with this email.
+    let targetUsername = "";
+    if (sender) {
+      const { data: senderRow } = await supabase.from("users").select("username").eq("username", sender).maybeSingle();
+      if (senderRow?.username) targetUsername = senderRow.username;
+    }
+    if (!targetUsername) {
+      const { data: emailRow } = await supabase.from("users").select("username").ilike("email", email).maybeSingle();
+      if (emailRow?.username) targetUsername = emailRow.username;
+    }
+
+    const { error: insertErr } = await supabase.from("early_tester_signups").insert([{
+      id: crypto.randomUUID(),
+      email,
+      username: targetUsername || null,
+      source_username: sender || null,
+      awarded: !!targetUsername,
+      amount: targetUsername ? MOBCOIN_EARLY_TESTER_BONUS : 0,
+      created_at: new Date().toISOString(),
+    }]);
+    if (insertErr) {
+      console.error("/api/early-testers insert error:", insertErr);
+      return res.status(500).json({ error: "Could not save your signup. Try again." });
+    }
+
+    let balance = null;
+    if (targetUsername) {
+      try {
+        balance = await updateMobcoins(
+          targetUsername,
+          MOBCOIN_EARLY_TESTER_BONUS,
+          true,
+          "Early tester program signup",
+          "/wallet",
+          `You earned ${MOBCOIN_EARLY_TESTER_BONUS} Mobcoins for joining the early testers program!`
+        );
+      } catch (err) {
+        console.error("/api/early-testers Mobcoin award error:", err && err.message);
+      }
+    }
+
+    const relay = [
+      "📧 Early tester signup",
+      `Email: ${email}`,
+      `Textmob account: ${targetUsername ? "@" + targetUsername : "not linked"}`,
+      sender ? `Submitted by: @${sender}` : "",
+    ].filter(Boolean).join("\n");
+    sendLoudaAiMessage("ismailg", relay)
+      .catch((e) => console.error("/api/early-testers Louda relay error:", e && e.message));
+
+    return res.json({
+      ok: true,
+      awarded: !!targetUsername,
+      amount: targetUsername ? MOBCOIN_EARLY_TESTER_BONUS : 0,
+      balance,
+    });
+  } catch (err) {
+    console.error("/api/early-testers error:", err);
+    res.status(500).json({ error: "Could not submit your email. Try again." });
   }
 });
 

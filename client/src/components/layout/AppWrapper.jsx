@@ -6,6 +6,7 @@ import { SnapUploadProvider } from '../../utils/SnapUploadContext';
 import { apiFetch } from '../../config/api';
 import { fetchProfile } from '../../utils/useProfileCache';
 import AuthPromptModal from '../ui/AuthPromptModal';
+import EarlyTestersModal from '../ui/EarlyTestersModal';
 import GlobalOverlays from '../ui/GlobalOverlays';
 import { warmClickSound, initGlobalClickListener } from '../../utils/playMilkyClick';
 
@@ -238,6 +239,7 @@ export default function AppWrapper({ children }) {
           </div>
         </div>
       )}
+      <EarlyTestersModal />
       <ShareModal />
       <GlobalOverlays />
     </SnapUploadProvider>
