@@ -677,7 +677,7 @@ export default function ProfileContent() {
                 </button>
                 <button type="button" onClick={() => openPeople('connections')} className="px-2 text-center transition-opacity hover:opacity-70">
                   <span className="block text-base font-extrabold text-gray-950 dark:text-white">{fmtCount(connectionNames.length)}</span>
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Connections</span>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Followers</span>
                 </button>
                 <button type="button" onClick={() => openPeople('following')} className="px-2 text-center transition-opacity hover:opacity-70">
                   <span className="block text-base font-extrabold text-gray-950 dark:text-white">{fmtCount(followingNames.length)}</span>
@@ -692,7 +692,7 @@ export default function ProfileContent() {
           {people ? (
             <div className="px-3 md:px-0">
               <PeoplePanel
-                title={people === 'following' ? 'Following' : 'Connections'}
+                title={people === 'following' ? 'Following' : 'Followers'}
                 names={people === 'following' ? followingNames : connectionNames}
                 profiles={profiles}
                 loading={peopleLoading && !profilesLoaded}

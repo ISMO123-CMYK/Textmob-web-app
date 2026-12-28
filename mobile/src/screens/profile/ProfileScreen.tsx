@@ -438,7 +438,7 @@ export default function ProfileScreen({ route, navigation }: { route: any; navig
         <View style={[s.statsRow, { borderBottomColor: colors.border }]}>
           <Ripple style={s.statItem} onPress={() => navigation.push('Connections', { username: targetUsername })}>
             <Text style={[s.statNumber, { color: colors.textPrimary }]}>{formatNumber(connections.length)}</Text>
-            <Text style={[s.statLabel, { color: colors.textSecondary }]}>{isOrg ? 'Followers' : 'Friends'}</Text>
+            <Text style={[s.statLabel, { color: colors.textSecondary }]}>Followers</Text>
           </Ripple>
           <Ripple style={s.statItem} onPress={() => navigation.push('Connections', { username: targetUsername, tab: 'following' })}>
             <Text style={[s.statNumber, { color: colors.textPrimary }]}>{formatNumber(followingList.length)}</Text>

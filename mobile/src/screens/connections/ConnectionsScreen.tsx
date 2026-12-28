@@ -124,7 +124,7 @@ export default function ConnectionsScreen({ route, navigation }: { route: any; n
 
   const s = makeStyles(colors, isDark);
   const tabs = [
-    { key: 'followers' as const, label: individual ? 'Friends' : 'Followers', count: followers.length },
+    { key: 'followers' as const, label: 'Followers', count: followers.length },
     { key: 'following' as const, label: 'Following', count: following.length },
     { key: 'discover' as const, label: 'Discover', count: suggestions.length },
   ];
@@ -136,7 +136,7 @@ export default function ConnectionsScreen({ route, navigation }: { route: any; n
         <Ripple onPress={() => navigation.goBack()} style={s.backBtn}>
           <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
         </Ripple>
-        <Text style={[s.headerTitle, { color: colors.textPrimary }]}>Connections</Text>
+        <Text style={[s.headerTitle, { color: colors.textPrimary }]}>Followers</Text>
         <View style={{ width: 40 }} />
       </View>
 
