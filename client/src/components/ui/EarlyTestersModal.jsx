@@ -1,10 +1,19 @@
 import { useState } from 'react';
 import { apiFetch } from '../../config/api';
 
+const DISMISS_KEY = 'earlyTestersDismissed';
+
+function rememberDismissal() {
+  try { localStorage.setItem(DISMISS_KEY, '1'); } catch {}
+}
+
 // Web-only early testers prompt: shown on every app open as a bottom sheet on
-// mobile and a centered modal on desktop. No dismissal is persisted.
+// mobile and a centered modal on desktop, until the user picks "Don't ask me again"
+// or completes signup.
 export default function EarlyTestersModal() {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(() => {
+    try { return localStorage.getItem(DISMISS_KEY) !== '1'; } catch { return true; }
+  });
   const [step, setStep] = useState('intro');
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
@@ -12,6 +21,11 @@ export default function EarlyTestersModal() {
   const [result, setResult] = useState(null);
 
   if (!open) return null;
+
+  function dismiss() {
+    rememberDismissal();
+    setOpen(false);
+  }
 
   async function submit(e) {
     e.preventDefault();
@@ -33,6 +47,7 @@ export default function EarlyTestersModal() {
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || 'Could not submit your email.');
       setResult(data);
+      rememberDismissal();
       setStep('done');
     } catch (err) {
       setError(err?.message || 'Could not submit your email. Try again.');
@@ -65,20 +80,34 @@ export default function EarlyTestersModal() {
 
         {step === 'intro' && (
           <>
-            <div className="flex items-center justify-center w-14 h-14 rounded-2xl bg-brand-600/15 mb-5 mx-auto">
-              <svg viewBox="0 0 24 24" className="w-7 h-7 text-brand-600 fill-none stroke-current" strokeWidth="1.75">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 1.5H8.25A2.25 2.25 0 006 3.75v16.5a2.25 2.25 0 002.25 2.25h7.5A2.25 2.25 0 0018 20.25V3.75a2.25 2.25 0 00-2.25-2.25H13.5m-3 0V3h3V1.5m-3 0h3m-3 18.75h3" />
-              </svg>
+            <div className="flex items-center justify-center mb-4">
+              <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-800 border border-gray-200/80 dark:border-white/10 shadow-sm flex items-center justify-center z-10">
+                <svg viewBox="0 0 24 24" className="w-8 h-8" aria-label="Google Play">
+                  <path fill="#00D2FF" d="M3.61 1.81L13.79 12 3.61 22.19A1 1 0 0 1 3 21.27V2.73a1 1 0 0 1 .61-.92z" />
+                  <path fill="#00E676" d="M17.79 8.21L13.79 12l4 3.79 3.18-1.83a1 1 0 0 0 0-1.92L17.79 8.21z" />
+                  <path fill="#FFCE00" d="M17.79 15.79L3.61 22.19A1 1 0 0 1 3 21.27V12l10.79 0 4 3.79z" />
+                  <path fill="#FF3A44" d="M3.61 1.81L17.79 8.21 13.79 12 3 12V2.73a1 1 0 0 1 .61-.92z" />
+                </svg>
+              </div>
+              <div className="-mx-1.5 w-7 h-7 rounded-full bg-brand-600 text-white text-sm font-black flex items-center justify-center ring-2 ring-white dark:ring-slate-900 z-20">
+                +
+              </div>
+              <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-800 border border-gray-200/80 dark:border-white/10 shadow-sm flex items-center justify-center z-10">
+                <img src="/favicon.svg" alt="Textmob" className="w-9 h-9" />
+              </div>
             </div>
             <p className="text-[11px] font-bold uppercase tracking-widest text-brand-600 text-center mb-2">
-              Early access
+              Google Play &times; Textmob &middot; Early access
             </p>
             <h2 className="text-lg font-extrabold text-gray-950 dark:text-white text-center leading-snug mb-2">
               Participate in our early testers program for our new mobile app
             </h2>
-            <p className="text-xs text-gray-500 dark:text-slate-400 text-center leading-relaxed mb-5">
+            <p className="text-xs text-gray-500 dark:text-slate-400 text-center leading-relaxed mb-4">
               Drop your email to get early access to the new app. You&apos;ll get{' '}
               <span className="font-bold text-brand-600">100 Mobcoins</span> for signing up.
+            </p>
+            <p className="text-[11px] text-gray-400 dark:text-slate-500 text-center mb-4">
+              If you already joined before, you can ignore this.
             </p>
             <button
               type="button"
@@ -86,6 +115,13 @@ export default function EarlyTestersModal() {
               className="w-full py-3 rounded-full bg-brand-600 hover:bg-brand-700 active:scale-[0.98] text-white text-sm font-bold transition-all tm-no-shadow"
             >
               Next
+            </button>
+            <button
+              type="button"
+              onClick={dismiss}
+              className="w-full mt-3 py-1 text-xs font-medium text-gray-400 hover:text-gray-600 dark:hover:text-slate-300 transition-colors"
+            >
+              Don&apos;t ask me again
             </button>
           </>
         )}
@@ -132,6 +168,13 @@ export default function EarlyTestersModal() {
                 className="w-full py-3 rounded-full bg-brand-600 hover:bg-brand-700 active:scale-[0.98] disabled:opacity-60 text-white text-sm font-bold transition-all tm-no-shadow"
               >
                 {busy ? 'Submitting…' : 'Submit email'}
+              </button>
+              <button
+                type="button"
+                onClick={dismiss}
+                className="w-full py-1 text-xs font-medium text-gray-400 hover:text-gray-600 dark:hover:text-slate-300 transition-colors"
+              >
+                Don&apos;t ask me again
               </button>
             </form>
           </>
