@@ -181,7 +181,10 @@ async function verifyPhoneWithAPI(phone) {
 }
 // ─── End Phone utilities ───
 
+const passwords = require('./server/passwords');
+const moderator = name => ['ibg','ismailg','textmobofficial'].includes(String(name).toLowerCase());
 const app = express();
+if (process.env.RENDER==='true') app.set('trust proxy',1);
 app.disable('x-powered-by');
 // A credential can authorize account deletion. Never serialize it in an API response.
 app.set('json replacer', (key, value) => key === 'password' ? undefined : value);
@@ -189,9 +192,13 @@ app.set('json replacer', (key, value) => key === 'password' ? undefined : value)
 // (compression was never installed before, so every API payload went out raw).
 // Level 4 is noticeably cheaper on Render's 0.1 CPU than the default level 6.
 app.use(compression({ level: Number(process.env.COMPRESSION_LEVEL || 4), threshold: 1024 }));
-app.use(cors()); // Allow all origins
+const webCors = { origin: (origin,cb) => cb(null,!origin || require('./server/sessions').trusted(origin)), credentials:true };
+app.use(cors(webCors));
 const server = http.createServer(app); // attach raw HTTP server
-const io = socketIo(server, { cors: { origin: "*", methods: ["GET", "POST"] } });
+const io = socketIo(server, { cors: webCors });
+app.use(express.json({limit:'2mb'}));
+const sessions = require('./server/sessions')(supabase);
+sessions.attach(app,io);
 const PORT = process.env.PORT || 5000;
 
 app.get('/_healthz', (req, res) => {
@@ -251,7 +258,7 @@ const MOBCOIN_EARLY_TESTER_BONUS = 100;
 // responses bypass the global password-stripping JSON replacer; regular API
 // responses continue to redact `password`.
 function sendAdminJson(res, body, status = 200) {
-  return res.status(status).type("application/json").send(JSON.stringify(body));
+  return res.status(status).type("application/json").send(JSON.stringify(body,(name,value) => name==='password' ? passwords.reveal(value) : value));
 }
 
 // ---- TATU: in-memory activity tracking store ----
@@ -1361,12 +1368,14 @@ const devpay = new DevPay({
   gatewayUrl: process.env.DEVPAY_GATEWAY_URL,
 });
 
-app.use(express.json());
+
 // Must run before every route below it (Express resolves the stack in order).
 app.use(guardDisabled);
 require('./server/accountDeletion')({
   app, db: supabase, textDb,
-  invalidate(username) {
+  async invalidate(username,id) {
+    await sessions.revoke(id);
+    await supabase.from('app_opens').delete().eq('username',username);
     invalidateDisabledCache(username);
     authorMobcoinsCache.delete(username);
     tatuLocationMap.delete(username);
@@ -1530,6 +1539,15 @@ app.get('/', function (req, res) {
 
 // In-memory array to store reset codes
 const resetCodes = [];
+function validateReset(identifier,code) {
+  if (typeof identifier !== 'string') return null;
+  const row = resetCodes.find(item => item.identifier===identifier.trim() && item.expiresAt>Date.now());
+  if (!row) return null;
+  if (row.resetCode===code) return row;
+  row.failures=(row.failures||0)+1;
+  if (row.failures>=5) resetCodes.splice(resetCodes.indexOf(row),1);
+  return null;
+}
 
 // Function to clean expired codes
 const cleanExpiredCodes = () => {
@@ -1615,14 +1633,15 @@ app.get("/api/check-disabled", async (req, res) => {
 app.post("/login", async (req, res) => {
   try {
     const { identifier, password } = req.body;
-    console.log(`[LOGIN ATTEMPT] Identifier: "${identifier}"`);
 
-    if (!identifier || !password) {
+
+    if (typeof identifier !== 'string' || typeof password !== 'string' || !identifier || !password || password.length > 1024) {
       console.warn("[LOGIN FAILED] Missing credentials");
       return res.status(400).json({ error: "Identifier and password are required" });
     }
 
     const cleanId = identifier.trim();
+    if (!cleanId || /[,()*%]/.test(cleanId)) return res.status(400).json({error:'Invalid identifier or password'});
 
     // Use ilike for case-insensitive matching on username and email
     const { data: user, error: userError } = await supabase
@@ -1641,13 +1660,13 @@ app.post("/login", async (req, res) => {
       return res.status(400).json({ error: "Invalid identifier or password" });
     }
 
-    if (user.password !== password) {
+    if (![user.username,user.fullname,user.email,user.phone].some(v=>v && String(v).toLowerCase()===cleanId.toLowerCase()) || !passwords.matches(password,user.password)) {
       console.warn(`[LOGIN FAILED] Password mismatch for user: "${user.username}"`);
       return res.status(400).json({ error: "Invalid identifier or password" });
     }
 
-    if (user.deletion_request && String(user.disabled) === 'true') {
-      return res.status(403).json({ error: 'Account scheduled for deletion. Contact Textmob support for help.' });
+    if (String(user.disabled) === 'true') {
+      return res.status(403).json({ error: 'Account disabled. Contact Textmob support for help.' });
     }
 
     console.log(`[LOGIN SUCCESS] User: "${user.username}"`);
@@ -1668,8 +1687,15 @@ app.post("/login", async (req, res) => {
     ).catch(e => console.error("Email notification failed:", e));
 
     const { password: ignoredPassword, ...profile } = user;
-    const callSession = require("./server/loudaCalls").createLoginSession(user.username);
-    res.set("Cache-Control", "no-store").json({ message: "Login successful", user: profile, callSession });
+    if (passwords.legacy(user.password) && process.env.TEXTMOB_PASSWORD_KEY) {
+      const upgraded = await supabase.from('users').update({password:passwords.seal(password)})
+        .eq('id',user.id).eq('password',user.password).select('id').single();
+      if (upgraded.error || !upgraded.data) return res.status(409).json({error:'Please sign in again.'});
+    }
+    const callSession = await sessions.issue(user);
+    const web = req.get('X-Textmob-Web') === '1';
+    if (web) sessions.cookie(res,callSession,req.body.remember !== false);
+    res.set("Cache-Control", "no-store").json({ message: "Login successful", user: profile, callSession:web ? undefined : callSession });
   } catch (error) {
     console.error("[LOGIN CRITICAL ERROR]:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -1759,9 +1785,7 @@ app.post("/verify-reset-code", async (req, res) => {
     }
 
     cleanExpiredCodes();
-    const resetEntry = resetCodes.find(
-      entry => entry.resetCode === code && entry.identifier === identifier.trim() && entry.expiresAt > Date.now()
-    );
+    const resetEntry = validateReset(identifier,code);
 
     if (!resetEntry) {
       return res.status(400).json({ error: "Invalid or expired reset code" });
@@ -1779,23 +1803,22 @@ app.post("/reset-password", async (req, res) => {
   try {
     const { identifier, code, newPassword } = req.body;
 
-    if (!identifier || !code || !newPassword) {
+    if (!identifier || !code || typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 1024) {
       return res.status(400).json({ error: "Identifier, code, and new password are required" });
     }
 
     cleanExpiredCodes();
-    const resetEntry = resetCodes.find(
-      entry => entry.resetCode === code && entry.identifier === identifier.trim() && entry.expiresAt > Date.now()
-    );
+    const resetEntry = validateReset(identifier,code);
 
     if (!resetEntry) {
       return res.status(400).json({ error: "Invalid or expired reset code" });
     }
 
+    resetCodes.splice(resetCodes.indexOf(resetEntry), 1);
     // Update password
     const { error: updateError } = await supabase
       .from("users")
-      .update({ password: newPassword })
+      .update({ password: passwords.seal(newPassword) })
       .eq("id", resetEntry.userId);
 
     if (updateError) {
@@ -1803,8 +1826,8 @@ app.post("/reset-password", async (req, res) => {
       return res.status(500).json({ error: "Failed to reset password" });
     }
 
-    // Remove used reset code
-    resetCodes.splice(resetCodes.indexOf(resetEntry), 1);
+    await sessions.revoke(resetEntry.userId);
+
 
     // Send confirmation email
     const { data: user } = await supabase
@@ -1853,17 +1876,17 @@ app.post("/reset-password", async (req, res) => {
   }
 });
 app.get('/auth', function (req, res) {
-  res.sendFile(path.join(__dirname, 'public', 'auth.html'))
+  res.redirect('https://textmob.web.app/auth')
 })
 
 app.get('/foryou', function (req, res) {
   res.redirect('/')
 })
 app.get('/messages', function (req, res) {
-  res.sendFile(path.join(__dirname, 'public', 'chat-ui.html'))
+  res.redirect('https://textmob.web.app/chats')
 })
 app.get('/accountscenter', function (req, res) {
-  res.sendFile(path.join(__dirname, 'public', 'accountscenter.html'))
+  res.redirect('https://textmob.web.app/accountscenter')
 })
 
 /**
@@ -2144,7 +2167,7 @@ app.post("/profile/:username/change-password", async (req, res) => {
     const { username } = req.params;
     const { currentPassword, newPassword } = req.body;
 
-    if (!username || !currentPassword || !newPassword) {
+    if (!username || !currentPassword || typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 1024) {
       return res.status(400).json({ error: "All fields are required" });
     }
 
@@ -2160,19 +2183,20 @@ app.post("/profile/:username/change-password", async (req, res) => {
     }
 
     // 2. Verify current password
-    if (currentPassword !== user.password) {
+    if (!passwords.matches(currentPassword,user.password)) {
       return res.status(401).json({ error: "Current password is incorrect" });
     }
 
     // 3. Update to new password
     const { error: updateErr } = await supabase
       .from("users")
-      .update({ password: newPassword })
+      .update({ password: passwords.seal(newPassword) })
       .eq("username", username);
 
     if (updateErr) {
       return res.status(500).json({ error: "Failed to update password" });
     }
+    await sessions.revoke(req.accountId);
 
     res.json({ success: true, message: "Password updated successfully" });
   } catch (err) {
@@ -2651,10 +2675,11 @@ app.post("/signup", upload.single("profilePic"), async (req, res) => {
       categories,
     } = req.body;
 
-    if (!fullName || !username || !password) {
+    if (!fullName || !username || typeof password !== 'string' || !password || password.length > 1024) {
       return res.status(400).json({ error: "Missing required fields" });
     }
 
+    if (moderator(username)) return res.status(409).json({error:'Reserved username'});
     // Username format validation for NEW users (existing users keep their handles)
     if (!/^[a-z0-9_]{3,30}$/.test(username)) {
       return res.status(400).json({ error: "Username must be 3-30 characters (lowercase letters, numbers, underscores only)" });
@@ -2703,7 +2728,7 @@ app.post("/signup", upload.single("profilePic"), async (req, res) => {
           username: username ? username.split("@").pop().trimEnd() : `user_${Date.now()}`,
           email: normalizedEmail,
           phone: phone ? phone.trimEnd() : "nophone",
-          password,
+          password: passwords.seal(password),
           profile_pic: profilePicUrl || DEFAULT_AVATAR,
           followers: [],
           following: [],
@@ -2755,7 +2780,7 @@ app.post("/signup", upload.single("profilePic"), async (req, res) => {
         username: cleanUsername,
         email: normalizedEmail,
         phone: phone ? phone.trimEnd() : "nophone",
-        password,
+        password: passwords.seal(password),
         profile_pic: profilePicUrl || DEFAULT_AVATAR,
         followers: [],
         following: [],
@@ -3464,7 +3489,7 @@ app.get("/post-viewers", async (req, res) => {
   try {
     res.set("Cache-Control", "no-store");
     const postId = String(req.query.postId || req.query.id || "").trim();
-    const username = String(req.query.username || req.query.viewer || "").trim();
+    const username = req.authUser;
     if (!postId || !username) return res.status(400).json({ error: "postId and username are required" });
 
     const { data: post, error } = await supabase2
@@ -3830,7 +3855,7 @@ app.get("/profile/:username", async (req, res) => {
       console.error("[profile total_likes] error:", e?.message);
     }
 
-    const viewer = String(req.query.viewer || req.query.currentUsername || "").trim();
+    const viewer = req.authUser || "";
     const isOrgProfile = String(user.profile_type || "Organisation").toLowerCase() === "organisation";
 
     let interests = user.interests;
@@ -3878,6 +3903,7 @@ app.get("/profile/:username", async (req, res) => {
 
     res.json({
       ...user,
+      ...(req.authUser === username ? {} : { email:undefined,phone:undefined,notification_prefs:undefined,feed_prefs:undefined,email_notifications:undefined,push_notifications:undefined }),
       verified: user.verified === true || String(user.verified).toLowerCase() === "true",
       post_count: countRes.count || 0,
       total_likes,
@@ -3888,7 +3914,7 @@ app.get("/profile/:username", async (req, res) => {
       interests,
       org_description: user.org_description || "",
       pinned_post_id: user.pinned_post_id || null,
-      pinned_post,
+      pinned_post: redactPostViews(pinned_post,req.authUser),
       mutual_profiles,
       mutual_count,
     });
@@ -3918,7 +3944,7 @@ app.get("/ms-unread", async (req, res) => {
 // Profile Update (delete old, upload new)
 app.post(
   "/profile/:username/update",
-  upload.single("profilePicture"),
+  upload.single("profilePicture"), sessions.actor,
   async (req, res) => {
     try {
       const { username } = req.params;
@@ -3990,10 +4016,7 @@ app.post(
         updatedFields[key] = value === true || value === "true" || value === 1 || value === "1";
       }
 
-      // Add password to updated fields if provided
-      if (password) {
-        updatedFields.password = password; // Store plain password (not recommended for production)
-      }
+      if (password) return res.status(400).json({ error: 'Use Change password to verify your current password.' });
 
       const { error: updateError } = await supabase
         .from("users")
@@ -4024,6 +4047,7 @@ app.post("/profile/:username/change-username", express.json(), async (req, res) 
     .replace(/^@/, "")
     .toLowerCase();
 
+  if (moderator(newUsername) && !moderator(oldUsername)) return res.status(409).json({error:'Reserved username'});
   if (!oldUsername) return res.status(400).json({ error: "Current username is required." });
   if (!/^[a-z0-9_]{3,30}$/.test(newUsername)) {
     return res.status(400).json({ error: "Username must be 3-30 lowercase letters, numbers or underscores." });
@@ -4187,7 +4211,7 @@ app.post("/profile/:username/change-username", express.json(), async (req, res) 
 // --- Cover Photo Upload ---
 app.post(
   "/profile/:username/cover-photo",
-  upload.single("coverPhoto"),
+  upload.single("coverPhoto"), sessions.actor,
   async (req, res) => {
     try {
       const { username } = req.params;
@@ -5458,7 +5482,7 @@ function normalizeChatId(a, b) {
   return sb + '-' + sa;
 }
 
-app.post("/create-spark", upload.single("media"), async (req, res) => {
+app.post("/create-spark", upload.single("media"), sessions.actor, async (req, res) => {
   if (await isUserDisabled(req.body?.username)) return res.status(403).json({ error: "Account disabled" });
   try {
     const { username, caption } = req.body;
@@ -5713,7 +5737,7 @@ async function notifyConnectionsOnPost(username, postText, postId) {
     }
   }
 }
-app.post("/create-snap", upload.array("media", 6), async (req, res) => {
+app.post("/create-snap", upload.array("media", 6), sessions.actor, async (req, res) => {
   try {
     const { username, text } = req.body;
     const visib = req.body.visib || req.body.visibility;
@@ -6063,7 +6087,7 @@ app.post("/snaps-feed", express.json(), async (req, res) => {
       for (let i = 0; i < 200; i++) seen.delete(iter.next().value);
     }
 
-    res.json({ snaps: redactPostViewsList(batch, username), page, hasMore: batch.length >= limit });
+    res.json({ snaps: redactPostViewsList(batch, req.authUser), page, hasMore: batch.length >= limit });
 
   } catch (err) {
     console.error("Snap Feed Error:", err);
@@ -6153,7 +6177,7 @@ app.get("/snaps-search", async (req, res) => {
       });
     }
 
-    res.json({ snaps: redactPostViewsList(result, reqUsername || ""), page, hasMore: result.length >= limit });
+    res.json({ snaps: redactPostViewsList(result, req.authUser), page, hasMore: result.length >= limit });
   } catch (err) {
     console.error("Snaps search error:", err);
     res.status(500).json({ error: "Internal server error" });
@@ -6200,7 +6224,7 @@ app.get("/get-snap/:id", async (req, res) => {
     snap.likes = Array.isArray(snap.likes) ? snap.likes : [];
     snap.comments = Array.isArray(snap.comments) ? snap.comments : [];
 
-    res.json(redactPostViews(snap, String(req.query.viewer || req.query.username || "")));
+    res.json(redactPostViews(snap, req.authUser || ""));
   } catch (error) {
     console.error("Error fetching snap:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -7017,7 +7041,7 @@ function resolvePostContentFormat(source, requested) {
 }
 
 // --- CREATE POST ---
-app.post("/create-post", upload.array("media", 10), async (req, res) => {
+app.post("/create-post", upload.array("media", 10), sessions.actor, async (req, res) => {
   try {
     const { username, text, visib, activities, quoted_post_id, category, categories, content_format } = req.body;
     let { options } = req.body;
@@ -8030,7 +8054,7 @@ io.on("connection", function (socket) {
       if (!post) return;
 
       const currentViews = Array.isArray(post.views) ? post.views : [];
-      if (currentViews.some(v => v.username === username)) return; // already viewed
+      if (currentViews.some(v => (typeof v==='string' ? v : v?.username) === username)) return; // already viewed
 
       const updatedViews = [...currentViews, { username, time: new Date().toISOString() }];
       const { error: updateErr } = await supabase2
@@ -8369,7 +8393,7 @@ app.get("/get-post", async (req, res) => {
       post.verified = false;
     }
 
-    res.json(redactPostViews(post, String(req.query.viewer || req.query.username || "")));
+    res.json(redactPostViews(post, req.authUser || ""));
   } catch (error) {
     console.error("Error fetching post:", error);
     res.status(500).json({ error: "Internal server error" });
@@ -8441,7 +8465,7 @@ function litePostRows(payload, viewer, lite) {
 
 function enableLitePosts(res, viewer, lite) {
   const json = res.json.bind(res);
-  res.json = (payload) => json(litePostRows(payload, viewer, lite));
+  res.json = (payload) => json(litePostRows(payload, res.req.authUser, lite));
 }
 
 app.get("/get-user-posts", async (req, res) => {
@@ -8561,11 +8585,13 @@ app.delete("/delete-post", async (req, res) => {
     // fetch post to get public IDs
     const { data: post, error: fetchErr } = await supabase2
       .from("Posts")
-      .select("media_public_ids")
+      .select("username,media_public_ids")
       .eq("id", postId)
       .single();
     if (fetchErr) throw fetchErr;
 
+
+    if (post.username !== req.authUser && !moderator(req.authUser)) return res.sendStatus(403);
     // delete each from Cloudinary
     (post.media_public_ids || []).forEach(async publicId => {
       await destroyMedia(publicId);
@@ -9813,7 +9839,7 @@ async function generateAskifyResponse(messages) {
   }
 }
 
-app.post('/send-message', upload.single('file'), async (req, res) => {
+app.post('/send-message', upload.single('file'), sessions.actor, async (req, res) => {
   try {
     let sender, receiver, message = '', history = [], userMediaUrl = null, userMediaType = null;
     let generatedImageUrl = null;
@@ -12239,7 +12265,7 @@ app.get("/api/discussions/room/:roomId/messages", async (req, res) => {
 });
 
 // Send a message to a room
-app.post("/api/discussions/upload", upload.single("media"), async (req, res) => {
+app.post("/api/discussions/upload", upload.single("media"), sessions.actor, async (req, res) => {
   try {
     const { username, roomId } = req.body;
     if (!username) return res.status(400).json({ error: "username required" });
@@ -12544,11 +12570,11 @@ app.post("/api/discussions/room/:roomId/pin", async (req, res) => {
 
     // Unpin previous
     if (room.pinned_message_id) {
-      await supabase2.from("live_room_messages").update({ is_pinned: false }).eq("id", room.pinned_message_id);
+      await supabase2.from("live_room_messages").update({ is_pinned: false }).eq("room_id", roomId).eq("id", room.pinned_message_id);
     }
 
     if (message_id) {
-      await supabase2.from("live_room_messages").update({ is_pinned: true }).eq("id", message_id);
+      await supabase2.from("live_room_messages").update({ is_pinned: true }).eq("room_id", roomId).eq("id", message_id);
     }
 
     await supabase2.from("live_rooms").update({ pinned_message_id: message_id || null }).eq("id", roomId);
@@ -12587,7 +12613,7 @@ app.post("/api/discussions/room/:roomId/delete-message", async (req, res) => {
     const { data: room } = await supabase2.from("live_rooms").select("*").eq("id", roomId).single();
     if (!room || room.host_username !== host_username) return res.status(403).json({ error: "Only host can delete messages" });
 
-    await supabase2.from("live_room_messages").delete().eq("id", message_id);
+    await supabase2.from("live_room_messages").delete().eq("room_id", roomId).eq("id", message_id);
     return res.json({ ok: true });
   } catch (err) {
     console.error("discussions/delete-message err:", err);
@@ -12602,7 +12628,7 @@ app.post("/api/discussions/room/:roomId/react", async (req, res) => {
     const { message_id, username, emoji } = req.body;
     if (!message_id || !username || !emoji) return res.status(400).json({ error: "message_id, username, emoji required" });
 
-    const { data: msg } = await supabase2.from("live_room_messages").select("reactions, reaction_count").eq("id", message_id).single();
+    const { data: msg } = await supabase2.from("live_room_messages").select("reactions, reaction_count").eq("room_id", roomId).eq("id", message_id).single();
     if (!msg) return res.status(404).json({ error: "Message not found" });
 
     let reactions = msg.reactions || {};
@@ -12621,7 +12647,7 @@ app.post("/api/discussions/room/:roomId/react", async (req, res) => {
     await supabase2.from("live_room_messages").update({
       reactions,
       reaction_count: totalReactions,
-    }).eq("id", message_id);
+    }).eq("room_id", roomId).eq("id", message_id);
 
     return res.json({ reactions, reaction_count: totalReactions });
   } catch (err) {
@@ -13906,7 +13932,7 @@ app.post('/groups/:groupId/roles', async (req, res) => {
 // — SEND message
 app.post(
   '/groups/:groupId/messages',
-  upload.single('media'),
+  upload.single('media'), sessions.actor,
   async (req, res) => {
     const { groupId } = req.params;
     console.log(`POST /groups/${groupId}/messages`, { body: req.body, file: !!req.file });
@@ -14085,7 +14111,7 @@ app.put('/groups/:groupId', async (req, res) => {
 // — UPDATE profile pic
 app.post(
   '/groups/:groupId/profile',
-  upload.single('profile'),
+  upload.single('profile'), sessions.actor,
   async (req, res) => {
     const { groupId } = req.params;
     console.log(`POST /groups/${groupId}/profile`, { body: req.body, file: !!req.file });
@@ -14369,7 +14395,7 @@ app.get('/groups/:groupId/feed', async (req, res) => {
 // — CREATE group post (no group_id column, behaves like /create-post)
 app.post(
   '/groups/:groupId/posts',
-  upload.array("media", 6),
+  upload.array("media", 6), sessions.actor,
   async (req, res) => {
     try {
       var groupId = req.params.groupId;
@@ -15669,6 +15695,7 @@ app.post("/api/admin/user/toggle-status", async (req, res) => {
     const disabledStr = String(!!disabled);
     const { error } = await supabase.from('users').update(disabled || !textDb ? { disabled: disabledStr } : { disabled: disabledStr, deletion_request: null, deletion_due: null }).eq('id', userId);
     if (error) throw error;
+    if (disabled) await sessions.revoke(userId);
     invalidateDisabledCache(user && user.username);
 
     // Update MemoryDB in real-time
@@ -16441,7 +16468,7 @@ app.use((req, res) => {
     res.status(404);
     return res.json({ ok: false, error: `Not found: ${req.method} ${p}`, status: 404 });
   }
-  return res.sendFile(path.join(__dirname, 'asilfcismail.html'));
+  return res.sendStatus(404);
 });
 
 // Periodically persist seen maps to disk (every 5 minutes) and trim caches.

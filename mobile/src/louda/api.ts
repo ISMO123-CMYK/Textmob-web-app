@@ -97,7 +97,7 @@ export function notifyLoudaMessage(payload: {
   messageRef?: string;
 }): void {
   try {
-    fetch(`${TEXMOB_API_URL}/api/louda/message-notify`, {
+    apiFetch(`${TEXMOB_API_URL}/api/louda/message-notify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -117,7 +117,7 @@ export function notifyStatusUpload(payload: {
   media?: string | null;
 }): void {
   try {
-    fetch(`${TEXMOB_API_URL}/api/louda/status-notify`, {
+    apiFetch(`${TEXMOB_API_URL}/api/louda/status-notify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

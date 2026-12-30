@@ -267,6 +267,11 @@ const Lexum = (() => {
     currentPath = fullPath;
 
     const clean = normalizePath(fullPath);
+    if (!window.textmobUser && /^\/(accountscenter|wallet|activity|chats|messages|connections|saved|make-post|post-update|create-live|menu)(?:\/|$)/i.test(clean)) {
+      localStorage.setItem('pendingRedirect',fullPath);
+      history.replaceState({},'', '/auth');
+      return resolveRoute('/auth');
+    }
     const match = matchRoute(clean);
     if (!match) return logError(`No match for path: ${clean}`);
 

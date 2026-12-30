@@ -80,7 +80,7 @@ export function mapTextmobProfile(tmUser = {}) {
 // ─── identity ───────────────────────────────────────────────
 export function getTextmobUser() {
   try {
-    return localStorage.getItem('currentUser') || '';
+    return window.textmobUser || '';
   } catch {
     return '';
   }
@@ -173,7 +173,7 @@ export function ensureLoudaSession() {
   disconnectLoudaSocket();
   try {
     localStorage.removeItem('userId');
-    if (!localStorage.getItem('currentUser')) localStorage.removeItem('textmobCallSession');
+    if (!window.textmobUser) localStorage.removeItem('textmobCallSession');
   } catch { /* noop */ }
   sessionPromise = null;
   window.dispatchEvent(new CustomEvent('louda:session', { detail: { loudaUserId: null } }));

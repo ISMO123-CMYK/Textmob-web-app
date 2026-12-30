@@ -21,7 +21,7 @@ export default function MakePostContent(props) {
   const [isVerifiedUser, setIsVerifiedUser] = useState(false);
 
   useEffect(() => {
-    const uname = props.username || getCurrentUser() || localStorage.currentUser || '';
+    const uname = props.username || getCurrentUser() || window.textmobUser || '';
     if (!uname) return;
     fetchProfile(uname).then((prof) => {
       if (prof && prof.verified) {
@@ -113,7 +113,7 @@ export default function MakePostContent(props) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          username: localStorage.currentUser || '',
+          username: window.textmobUser || '',
           prompt: (instruction || aiDraft || '').trim(),
           draft: text || '',
         }),
@@ -140,7 +140,7 @@ export default function MakePostContent(props) {
     setNotice('');
     try {
       const body = new FormData();
-      body.append('username', localStorage.currentUser || 'Guest');
+      body.append('username', window.textmobUser || 'Guest');
       body.append('text', text.trim());
       body.append('content_format', 'markdown');
       body.append('visib', 'public');

@@ -29,7 +29,7 @@ export default function NewEventContent() {
  'Content-Type': 'application/json'
  },
  body: JSON.stringify({
- username: localStorage.getItem('currentUser') || '',
+ username: window.textmobUser || '',
  title: title.trim(),
  text: text.trim(),
  scheduled_for: `${date}T${time}`,

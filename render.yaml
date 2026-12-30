@@ -10,6 +10,12 @@ services:
     startCommand: node --expose-gc --max-old-space-size=384 server.js
     healthCheckPath: /_healthz
     envVars:
+      - key: TEXTMOB_PASSWORD_KEY
+        generateValue: true
+      - key: TEXTDB_ADMIN_PASSWORD
+        sync: false
+      - key: TEXTDB_ADMIN_SECRET
+        generateValue: true
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION

@@ -38,7 +38,7 @@ export default function EarlyTestersModal() {
     setError('');
     try {
       let username = '';
-      try { username = localStorage.getItem('currentUser') || ''; } catch {}
+      try { username = window.textmobUser || ''; } catch {}
       const res = await apiFetch('/api/early-testers', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

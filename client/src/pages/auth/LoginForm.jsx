@@ -22,7 +22,7 @@ export default function LoginForm({
       const res = await apiFetch('/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: id, password: pw }),
+        body: JSON.stringify({ identifier: id, password: pw, remember: rememberMe }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -33,44 +33,6 @@ export default function LoginForm({
         });
         return;
       }
-      if (rememberMe) {
-        let saved = [];
-        try {
-          const raw = JSON.parse(localStorage.getItem('textmobSavedAccounts') || '[]');
-          if (Array.isArray(raw)) saved = raw;
-        } catch {}
-        const u = String(data.user?.username || '').toLowerCase();
-        const entry = {
-          username: u,
-          password: pw,
-          profile_pic: data.user?.profile_pic || '',
-        };
-        if (!saved.some((a) => String(a?.username || '').toLowerCase() === u)) {
-          saved.push(entry);
-        } else {
-          saved = saved.map((a) => String(a?.username || '').toLowerCase() === u ? { ...a, ...entry } : a);
-        }
-        localStorage.setItem('textmobSavedAccounts', JSON.stringify(saved));
-        try { localStorage.removeItem('credentialsBannerDismissed'); localStorage.removeItem('pendingCredentials'); } catch {}
-      } else {
-        let saved = [];
-        try {
-          const raw = JSON.parse(localStorage.getItem('textmobSavedAccounts') || '[]');
-          if (Array.isArray(raw)) saved = raw;
-        } catch {}
-        const u = String(data.user.username || '').toLowerCase();
-        if (!saved.some((a) => String(a.username || '').toLowerCase() === u)) {
-          try {
-            localStorage.setItem('credentialsBannerDismissed', 'false');
-            localStorage.setItem('pendingCredentials', JSON.stringify({
-              username: data.user.username.toLowerCase(),
-              password: pw,
-              profile_pic: data.user.profile_pic || '',
-            }));
-          } catch {}
-        }
-      }
-      localStorage.setItem('currentUser', data.user.username);
       provisionLoudaSession(); // auto-log in Louda in the background (page redirects right after)
       
       // Reset feed state to prevent "failed to fetch" or stale posts from previous user

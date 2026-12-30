@@ -56,7 +56,7 @@ export default function ConnectionsContent() {
   const [people, setPeople] = useState({});
   const [busyUser, setBusyUser] = useState('');
   const [loading, setLoading] = useState(true);
-  const username = localStorage.getItem('currentUser') || '';
+  const username = window.textmobUser || '';
 
   useEffect(() => {
     if (!username) {

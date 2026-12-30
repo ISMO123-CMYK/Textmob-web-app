@@ -9,7 +9,7 @@ export default function LiveFeed() {
  const [streams, setStreams] = useState([]);
  const [error, setError] = useState(null);
  const [loading, setLoading] = useState(true);
- const currentUser = localStorage.getItem('currentUser') || '';
+ const currentUser = window.textmobUser || '';
 
  const loadStreams = async () => {
  try {

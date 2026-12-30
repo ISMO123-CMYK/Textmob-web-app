@@ -22,13 +22,13 @@ export default function HomeMobile({ initialView, startSnapId = null }) {
   });
   const [feedMode, setFeedMode] = useState(() => {
     const saved = window.__feedState?.activeTab;
-    if (saved === 'following' && !localStorage.currentUser) return 'foryou';
+    if (saved === 'following' && !window.textmobUser) return 'foryou';
     return saved || 'foryou';
   });
   const [snapsRefreshKey, setSnapsRefreshKey] = useState(0);
   const [createSnapRequest, setCreateSnapRequest] = useState(0);
   const { scrollDirection, isAtTop } = useScrollDirection();
-  const isLoggedIn = !!localStorage.currentUser && localStorage.currentUser !== 'undefined';
+  const isLoggedIn = !!window.textmobUser && window.textmobUser !== 'undefined';
 
   useEffect(() => {
     if (initialView === 'snaps' || initialView === 'posts') {

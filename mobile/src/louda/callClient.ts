@@ -34,7 +34,7 @@ export function callableContacts(contacts: CallContact[], query: string) {
 
 export async function getCallToken(apiUrl: string, userId: string, loginSession: string) {
   const response = await fetch(`${apiUrl.replace(/\/$/, '')}/api/calls/session`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${loginSession}` }, body: JSON.stringify({ userId }),
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(loginSession ? {Authorization: `Bearer ${loginSession}`} : {}) }, credentials:loginSession ? 'omit' : 'include', body: JSON.stringify({ userId }),
   });
   if (response.status === 401) throw new Error('Sign in to Textmob again to use calls.');
   if (response.status === 403) throw new Error('This Louda account could not be linked to your Textmob sign-in.');

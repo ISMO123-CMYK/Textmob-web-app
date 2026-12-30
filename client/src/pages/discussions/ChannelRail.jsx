@@ -84,7 +84,7 @@ export default function ChannelRail({ activeRoomId = '', onNew, onHome }) {
   const [collapsed, setCollapsed] = useState({});
   const [query, setQuery] = useState('');
   const [unread, setUnread] = useState({});
-  const currentUser = localStorage.getItem('currentUser');
+  const currentUser = window.textmobUser;
 
   useEffect(() => {
     let alive = true;

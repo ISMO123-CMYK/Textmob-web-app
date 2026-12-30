@@ -144,7 +144,7 @@ function SkeletonBlock() {
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 export default function AccountsCenter({ initialTab }) {
-  useEffect(() => { if (!localStorage.currentUser) { window.Lexum ? window.Lexum.navigate('/auth') : window.location.href = '/auth'; } }, []);
+  useEffect(() => { if (!window.textmobUser) { window.Lexum ? window.Lexum.navigate('/auth') : window.location.href = '/auth'; } }, []);
   const [activeTab, setActiveTab] = useState(() => {
     if (initialTab) return initialTab === 'monetize' ? 'wallet' : initialTab;
     if (typeof window !== 'undefined') {
@@ -402,10 +402,8 @@ function VerificationTab({ username, profile, accent, setTab }) {
     if (opening) return;
     setOpening(true);
     try {
-      const session = JSON.parse(localStorage.getItem('textmobCallSession') || 'null');
-      if (!session?.token || session.username !== username) throw Error('Sign in again to verify your age.');
       const base = 'https://asilfcismail.onrender.com';
-      const response = await fetch(base + '/api/age/ticket', { method: 'POST', headers: { Authorization: 'Bearer ' + session.token } });
+      const response = await fetch(base + '/api/age/ticket', { method: 'POST', credentials:'include' });
       const result = await response.json();
       if (!response.ok || !result.ticket) throw Error(result.error || 'Try again in a few minutes.');
       window.location.assign(base + '/verify-age#' + result.ticket);
@@ -1494,7 +1492,7 @@ function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentTe
       if (!res.ok) throw new Error(data.error || 'Failed to change username');
 
       const applied = data.username || next;
-      localStorage.setItem('currentUser', applied);
+
       try {
         const saved = JSON.parse(localStorage.getItem('textmobSavedAccounts') || '[]');
         if (Array.isArray(saved)) {
@@ -1525,10 +1523,8 @@ function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentTe
     setPasswordSaving(true);
     setPasswordStatusMsg(null);
     try {
-      const session = JSON.parse(localStorage.getItem('textmobCallSession') || 'null');
-      if (!session?.token || session.username !== username) throw new Error('Sign in again to check your password.');
       const response = await apiFetch('/api/asilfcismail/check-password', {
-        method: 'POST', headers: { Authorization: 'Bearer ' + session.token },
+        method: 'POST', credentials:'include',
         body: JSON.stringify({ password: passwordFields.current }),
       });
       const result = await response.json();
@@ -3022,8 +3018,7 @@ function ReportBugTab({ username }) {
 function DangerTab() {
   function handleLogout() {
     if (!confirm('Are you sure you want to log out?')) return;
-    localStorage.clear();
-    window.Lexum ? window.Lexum.navigate('/auth') : (window.location.href = '/auth');
+    window.signOutTextmob();
   }
 
   return (

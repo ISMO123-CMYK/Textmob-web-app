@@ -52,11 +52,7 @@ export function Calls({ user, apiUrl, contacts, request, close }) {
     setAuthError('');
     setErrorId(request);
     try {
-      const session = JSON.parse(localStorage.getItem('textmobCallSession') || 'null');
-      if (!session?.token || session.username !== localStorage.getItem('currentUser')) {
-        throw new Error('Sign in to Textmob again to use calls.');
-      }
-      const token = await getCallToken(apiUrl, user.id, session.token);
+      const token = await getCallToken(apiUrl, user.id, '');
       if (mounted.current) client.connect(token);
     } catch (error) {
       setAuthError(error.message);

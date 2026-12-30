@@ -3,8 +3,8 @@ import { useState, useEffect, useRef, Fragment } from 'react';
 import { apiFetch } from '../../config/api';
 
 export default function ActivityContent({ onClose }) {
-  useEffect(() => { if (!localStorage.currentUser) { window.Lexum ? window.Lexum.navigate('/auth') : window.location.href = '/auth'; } }, []);
-  const currentUser = localStorage.getItem('currentUser') || '';
+  useEffect(() => { if (!window.textmobUser) { window.Lexum ? window.Lexum.navigate('/auth') : window.location.href = '/auth'; } }, []);
+  const currentUser = window.textmobUser || '';
   const [notifications, setNotifications] = useState([]);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);

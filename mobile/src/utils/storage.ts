@@ -25,6 +25,7 @@ function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
 }
 
 export async function setSecure(key: string, value: string) {
+  if (key === 'textmobCallSession' && Platform.OS !== 'web') return SecureStore.setItemAsync(key, value);
   try {
     await withTimeout(SecureStore.setItemAsync(key, value), 1500, undefined as any);
   } catch {
@@ -33,6 +34,7 @@ export async function setSecure(key: string, value: string) {
 }
 
 export async function getSecure(key: string): Promise<string | null> {
+  if (key === 'textmobCallSession' && Platform.OS !== 'web') return SecureStore.getItemAsync(key);
   try {
     const v = await withTimeout(SecureStore.getItemAsync(key), 1200, null as any);
     if (v !== null) return v;

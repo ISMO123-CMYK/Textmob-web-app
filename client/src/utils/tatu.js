@@ -10,7 +10,7 @@ let trackedScrollDepths = null;
 let scrollTimer = null;
 
 function getUsername() {
-  try { return localStorage.getItem('currentUser') || null; }
+  try { return window.textmobUser || null; }
   catch { return null; }
 }
 

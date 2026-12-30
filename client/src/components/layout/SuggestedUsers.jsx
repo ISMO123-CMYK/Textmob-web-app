@@ -32,7 +32,7 @@ function SuggestedUserItem({ username, fullname, profile_pic, mutuals }) {
       <div onClick={e => e.stopPropagation()}>
         <FollowButton
           targetUsername={username}
-          currentUsername={localStorage.getItem('currentUser')}
+          currentUsername={window.textmobUser}
         />
       </div>
     </div>
@@ -46,7 +46,7 @@ export default function SuggestedUsers() {
 
   useEffect(() => {
     let active = true;
-    const currentUser = localStorage.getItem('currentUser');
+    const currentUser = window.textmobUser;
     if (!currentUser || currentUser === 'undefined') {
       setLoading(false);
       return;

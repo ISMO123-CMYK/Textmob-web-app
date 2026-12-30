@@ -124,10 +124,7 @@ export default function AppWrapper({ children }) {
     initGlobalClickListener();
   }, []);
 
-  const username = (() => {
-    try { return localStorage.getItem('currentUser'); }
-    catch { return null; }
-  })();
+  const username = window.textmobUser;
 
   useEffect(() => {
     if (username) {
@@ -141,13 +138,13 @@ export default function AppWrapper({ children }) {
     const verifyUser = async () => {
       try {
         const [existsRes, disabledRes] = await Promise.all([
-          apiFetch(`/api/verify-user?username=${encodeURIComponent(username)}`),
+          apiFetch("/api/session"),
           apiFetch(`/api/check-disabled?username=${encodeURIComponent(username)}`)
         ]);
 
         if (existsRes.ok) {
           const existsData = await existsRes.json();
-          if (existsData.exists === false) {
+          if (existsData.username !== username) {
             // User no longer exists on the server - drop the session cleanly.
             localStorage.clear();
             try {

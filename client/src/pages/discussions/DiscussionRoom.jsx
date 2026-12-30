@@ -207,7 +207,7 @@ function MembersPanel({ room, members, speakers, meta }) {
 
 /* ══════════════════════ ROOM ══════════════════════ */
 export default function DiscussionRoom({ roomId, active = true }) {
-  const currentUser = localStorage.getItem('currentUser');
+  const currentUser = window.textmobUser;
   const desktop = useMediaQuery('(min-width: 768px)');
   const wide = useMediaQuery('(min-width: 1280px)');
 
@@ -518,7 +518,7 @@ export default function DiscussionRoom({ roomId, active = true }) {
       fd.append('media', file);
       fd.append('username', currentUser);
       fd.append('roomId', roomId);
-      const res = await fetch(`${API_BASE_URL}/api/discussions/upload`, { method: 'POST', body: fd });
+      const res = await fetch(`${API_BASE_URL}/api/discussions/upload`, { credentials:"include", method: 'POST', body: fd });
       const data = await res.json();
       if (data.url) setImagePreview(data.url);
     } catch (e) { console.error('upload error:', e); }

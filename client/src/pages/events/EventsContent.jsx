@@ -6,7 +6,7 @@ export default function EventsContent() {
  const [events, setEvents] = useState([]);
  const [activeId, setActiveId] = useState(null);
  const [loading, setLoading] = useState(true);
- const username = localStorage.getItem('currentUser') || '';
+ const username = window.textmobUser || '';
 
  useEffect(() => {
  apiFetch(`/events-feed?username=${encodeURIComponent(username)}`)
@@ -23,7 +23,7 @@ export default function EventsContent() {
  };
 
  async function handleLike(eventId) {
- const currentUser = localStorage.getItem('currentUser') || '';
+ const currentUser = window.textmobUser || '';
  setEvents(prev => prev.map(ev => {
  if (ev.id !== eventId || new Date(ev.scheduled_for) <= new Date()) {
  return ev;

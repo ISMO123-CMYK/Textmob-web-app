@@ -13,7 +13,7 @@ export default function NewStoryModal({ isOpen, onClose, onStoryCreated }) {
  const [dragActive, setDragActive] = useState(false);
  
  const fileInputRef = useRef(null);
- const username = localStorage.getItem('currentUser') || '';
+ const username = window.textmobUser || '';
 
  useEffect(() => {
  if (!isOpen) {
@@ -49,7 +49,7 @@ export default function NewStoryModal({ isOpen, onClose, onStoryCreated }) {
 
  function uploadStory(formData) {
  return new Promise((resolve, reject) => {
- const xhr = new XMLHttpRequest();
+ const xhr = new XMLHttpRequest(); xhr.withCredentials=true;
  xhr.open('POST', `${API_BASE_URL}/create-spark`);
  xhr.upload.onprogress = (e) => {
  if (e.lengthComputable) {

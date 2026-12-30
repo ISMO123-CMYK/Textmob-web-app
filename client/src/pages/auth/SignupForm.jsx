@@ -99,7 +99,7 @@ export default function SignupForm({ switchToLogin }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      localStorage.setItem('currentUser', data.user.username);
+
       provisionLoudaSession();
       if (window.Lexum) window.Lexum.navigate('/');
       else window.location.href = '/';

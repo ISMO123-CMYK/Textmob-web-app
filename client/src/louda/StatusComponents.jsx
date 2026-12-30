@@ -402,7 +402,7 @@ export const StatusCreator = memo(({ user = {}, API_BASE_URL = DEFAULT_LOUDA_API
   if (tmUser && recipients.length) {
     let newStatusId = null;
     try { const sData = await statusRes.clone().json(); newStatusId = sData?.id || sData?.status?.id || null; } catch { /* no id in response */ }
-    fetch(`${TEXMOB_API_URL}/api/louda/status-notify`, {
+    fetch(`${TEXMOB_API_URL}/api/louda/status-notify`, { credentials:"include",
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

@@ -2,13 +2,13 @@ import { useState, useEffect } from 'react';
 import { apiFetch } from '../../config/api';
 
 export default function PostUpdateContent() {
-  useEffect(() => { if (!localStorage.currentUser) { window.Lexum ? window.Lexum.navigate('/auth') : window.location.href = '/auth'; } }, []);
+  useEffect(() => { if (!window.textmobUser) { window.Lexum ? window.Lexum.navigate('/auth') : window.location.href = '/auth'; } }, []);
   const [post, setPost] = useState(null);
   const [text, setText] = useState('');
   const [title, setTitle] = useState('');
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
-  const username = localStorage.getItem('currentUser') || '';
+  const username = window.textmobUser || '';
   const params = new URLSearchParams(window.location.search);
   const postId = params.get('id') || '';
 

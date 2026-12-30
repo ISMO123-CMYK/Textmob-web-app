@@ -105,7 +105,7 @@ export default function MenuContent({ embedded = false }) {
   const [savedAccounts, setSavedAccounts] = useState([]);
 
   useEffect(() => {
-    setUsername(localStorage.getItem('currentUser') || '');
+    setUsername(window.textmobUser || '');
     setPath(window.location.pathname);
     setSavedAccounts(JSON.parse(localStorage.getItem('textmobSavedAccounts') || '[]').map(a => ({ ...a, username: a.username?.toLowerCase() })));
 
@@ -122,29 +122,29 @@ export default function MenuContent({ embedded = false }) {
       });
       const data = await res.json();
       if (!res.ok) { window.showNotification?.({ title:'Login Failed', message: data.error, type:'error' }); return; }
-      localStorage.setItem('currentUser', data.user.username);
+
       window.__feedState = { activeTab:'foryou', foryou:{posts:[],page:1,hasMore:true,scrollY:0}, following:{posts:[],page:1,hasMore:true,scrollY:0} };
       window.location.href = '/';
     } catch(e) { window.showNotification?.({ title:'Error', message:e.message, type:'error' }); }
   }
 
   const handleClearCache = () => {
-    const currentUser = localStorage.getItem('currentUser');
+    const currentUser = window.textmobUser;
     const savedAccounts = localStorage.getItem('textmobSavedAccounts');
     const viewedIds = localStorage.getItem('__tmob_viewed_ids');
-    
+
     localStorage.clear();
-    
-    if (currentUser) localStorage.setItem('currentUser', currentUser);
+
+
     if (savedAccounts) localStorage.setItem('textmobSavedAccounts', savedAccounts);
     if (viewedIds) localStorage.setItem('__tmob_viewed_ids', viewedIds);
-    
+
     window.__feedState = {
       activeTab: 'foryou',
       foryou: { posts: [], page: 1, hasMore: true, scrollY: 0 },
       following: { posts: [], page: 1, hasMore: true, scrollY: 0 }
     };
-    
+
     window.showNotification?.({
       title: 'Cache Cleared',
       message: 'App cache has been refreshed successfully.',

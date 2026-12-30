@@ -95,7 +95,7 @@ function DiscussionRecCard({ rooms }) {
 
 /* â”€â”€â”€ $n â€“ suggestion card â”€â”€â”€ */
 function SuggestionCard({ sug }) {
- const currentUser = localStorage.currentUser;
+ const currentUser = window.textmobUser;
  const navigate = path => window.Lexum ? window.Lexum.navigate(path) : (window.location.hash = path);
 
  return (
@@ -167,8 +167,8 @@ function computeReactionData(reactions, currentUser) {
 
 /* â”€â”€â”€ _Component28 â€“ HomeFeed â”€â”€â”€ */
 export default function HomeFeed({ propPosts, feedMode, hideDesktopTabs = false, desktopLayout = false }) {
- const [user] = useState({ username: localStorage.currentUser });
- const [activeTab, setActiveTab] = useState((window.__feedState?.activeTab === 'following' && !localStorage.currentUser) ? 'foryou' : (window.__feedState?.activeTab || 'foryou'));
+ const [user] = useState({ username: window.textmobUser });
+ const [activeTab, setActiveTab] = useState((window.__feedState?.activeTab === 'following' && !window.textmobUser) ? 'foryou' : (window.__feedState?.activeTab || 'foryou'));
  const [newPosts, setNewPosts] = useState([]);
  const [posts, setPosts] = useState(() => window.__feedState?.[activeTab]?.posts || []);
  const [page, setPage] = useState(() => window.__feedState?.[activeTab]?.page || 1);
@@ -182,7 +182,7 @@ export default function HomeFeed({ propPosts, feedMode, hideDesktopTabs = false,
  const [reactionsOpenFor, setReactionsOpenFor] = useState(null);
  const [reactionCountsCache, setReactionCountsCache] = useState({});
  const [blockedUsers, setBlockedUsers] = useState(() => getBlockedUsers());
- const currentUser = localStorage.currentUser;
+ const currentUser = window.textmobUser;
 
  useEffect(() => {
  function onBlock(e) {
@@ -591,7 +591,7 @@ window.__feedState[tab] = cached;
  let res = await apiFetch(`/get-post-reactions?postId=${encodeURIComponent(postId)}`);
  if (!res.ok) return;
  let data = await res.json();
- let result = data.reactions ? computeReactionData(data.reactions, localStorage.currentUser) : { counts: data.counts || {}, userReaction: data.userReaction || null };
+ let result = data.reactions ? computeReactionData(data.reactions, window.textmobUser) : { counts: data.counts || {}, userReaction: data.userReaction || null };
  setReactionCountsCache(c => ({ ...c, [String(postId)]: result }));
  } catch {}
  }
@@ -601,7 +601,7 @@ window.__feedState[tab] = cached;
  posts.forEach(p => {
  if (p) {
  if (Array.isArray(p.reactions)) {
- let data = computeReactionData(p.reactions, localStorage.currentUser);
+ let data = computeReactionData(p.reactions, window.textmobUser);
  setReactionCountsCache(c => ({ ...c, [String(p.id)]: data }));
  } else if (!reactionCountsCache[String(p.id)]) {
  fetchReactions(p.id);
@@ -612,10 +612,10 @@ window.__feedState[tab] = cached;
 
  // Poll vote handler
  async function handlePollVote(postId, optionId) {
- if (!localStorage.currentUser) { window.showAuthPrompt?.('Log in to vote in polls'); return; }
+ if (!window.textmobUser) { window.showAuthPrompt?.('Log in to vote in polls'); return; }
  let post = posts.find(p => p.id === postId);
  if (!post || post.type !== 'poll') return;
- let currentUser = localStorage.currentUser;
+ let currentUser = window.textmobUser;
  let prevVote = post.options.find(o => o.votes.includes(currentUser))?.id;
 
  setPosts(prev => prev.map(p => p.id === postId ? {
@@ -712,8 +712,8 @@ window.__feedState[tab] = cached;
 
  // React handler
  function handleReact(postId, reaction, etext) {
- if (!localStorage.currentUser) { window.showAuthPrompt?.('Log in to react'); return; }
- let currentUser = localStorage.currentUser;
+ if (!window.textmobUser) { window.showAuthPrompt?.('Log in to react'); return; }
+ let currentUser = window.textmobUser;
  setPosts(prev => prev.map(p => {
  if (!p || p.id !== postId) return p;
  let filtered = (p.reactions || []).filter(r => r.username !== currentUser);
@@ -829,7 +829,7 @@ window.__feedState[tab] = cached;
  // Fetch suggestions
  useEffect(() => {
  if (sugFetched || propPosts || posts.length < 5 || !isLoggedIn) return;
- let username = localStorage.currentUser;
+ let username = window.textmobUser;
  let active = true;
  setSugFetched(true);
  apiFetch(`/get-suggestions-feed?username=${encodeURIComponent(username)}`)

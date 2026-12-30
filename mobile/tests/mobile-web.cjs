@@ -5,7 +5,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const pw = require('playwright');
-const base = 'http://localhost:3000';
+const base = process.env.TEST_BASE || 'http://localhost:3000';
 const me = { username: 'luna', fullname: 'Luna', profile_type: 'individual', verified: false, friends: ['remi'], following: ['remi'] };
 const now = new Date().toISOString();
 const remi = { username: 'remi', fullname: 'Remi', profile_type: 'individual', type: 'user' };
@@ -18,12 +18,12 @@ const fixtures = {
   '/get-notifications': [{ id: 'n1', type: 'mention', sender: 'remi', username: 'luna', read: false, message: 'Remi mentioned you', link: '/post/p1', timestamp: now, created_at: now }],
   '/post-viewers': { viewers: [remi] }, '/pin-post': { ok: true }, '/account-stats': { mobcoins: 5400, rank: 3 },
   '/edit-post': { ok: true }, '/mark-notification-read': { ok: true },
-  '/login': { user: me }, '/api/verify-user': { exists: true }, '/api/check-disabled': { disabled: false },
+  '/api/session': { username: 'luna' }, '/login': { user: me, callSession:'test' }, '/api/verify-user': { exists: true }, '/api/check-disabled': { disabled: false },
   '/profile/luna': me, '/profile/remi': remi, '/get-profiles': [remi], '/get-suggestions-feed': [remi],
   '/get-posts': [post, { ...post, id: 'p2', username: 'luna', text: 'Weekend plans?' }],
   '/get-post': { ...post, comments: [{ id: 'c', username: 'remi', text: 'Any ideas?', timestamp: now, replies: [
     { id: 'r', username: 'luna', text: 'Listen to this', timestamp: now },
-  ] }] }, '/get-user-posts': [{ ...post, id: 'mine', username: 'luna', likes: ['1', '2', '3', '4', '5'] }], '/create-post': { id: 'created' },
+  ] }] }, '/get-user-posts': [{ ...post, id: 'mine', username: 'luna', view_count: 37, likes: ['1', '2', '3', '4', '5'] }], '/create-post': { id: 'created' },
   '/snaps-feed': { snaps: [], hasMore: false }, '/get-snap/p1': { ...post, type: 'snap' },
   '/api/user/stats': { mobcoins: 5400, rank: 3 }, '/api/discussions/my-rooms': [room],
   '/api/discussions/room/room': room, '/api/discussions/active': [room], '/general/search': [remi],
@@ -51,7 +51,7 @@ assert.deepEqual([...client.matchAll(/\{ path: '([^']+)'/g)].map(m => m[1]).sort
 const defaults = { ...fixtures };
 async function smoke(engine) {
   Object.assign(fixtures, defaults);
-  fixtures['/login'] = { user: me };
+  fixtures['/login'] = { callSession:'test', user: me };
   const options = engine === 'chromium' && process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {};
   const browser = await pw[engine].launch(options);
   const iphone = engine === 'webkit';
@@ -89,6 +89,7 @@ async function smoke(engine) {
     const url = new URL(request.url());
     if (url.origin === base || ['data:', 'blob:'].includes(url.protocol)) return route.continue();
     if (request.method() !== 'OPTIONS') requests.push([url.pathname, request.postData()]);
+    if (request.method() !== 'OPTIONS' && url.pathname === '/api/session') return route.fulfill({status: request.headers().authorization ? 200 : 401, json: {username: request.headers().authorization === 'Bearer nova-token' ? 'nova' : 'luna'},headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*'}});
     const data = url.pathname === '/get-post' && url.searchParams.get('id') === 'mine'
       ? { ...post, id: 'mine', username: 'luna' } : fixtures[url.pathname] || [];
     return route.fulfill({ status: data?.simulateUnavailable ? 503 : 200, json: data, headers: {
@@ -114,8 +115,27 @@ async function smoke(engine) {
   }
   try {
     await page.addInitScript(() => localStorage.setItem('textmob_feed_onboarded', '1'));
+    if (process.env.QUICK_SEARCH) {
+      await page.addInitScript(() => localStorage.setItem('textmobCallSession', JSON.stringify({token:'test'})));
+      for (const [path, marker] of [['/', 'For You'], ['/snaps', 'No Snaps Yet']]) {
+        await page.setViewportSize({width:320,height:720});
+        await visit(path,marker);
+        const search=page.getByRole('button',{name:'Search Textmob',exact:true}).last();
+        const rect=await search.boundingBox();
+        assert(rect && rect.width>=44 && rect.x+rect.width<=320 && rect.y<100);
+        await search.tap();
+        const field=page.getByPlaceholder('Search people, posts, topics…');
+        await field.waitFor();
+        await page.waitForFunction(()=>document.activeElement?.placeholder==='Search people, posts, topics…');
+        await field.fill('remi');
+        await field.press('Enter');
+        await see('Remi');
+      }
+      console.log(engine,'PASS quick search');
+      return;
+    }
     if (process.env.CALL_MESSAGE_TEST) {
-      await page.addInitScript(() => localStorage.setItem('currentUser', 'luna'));
+      await page.addInitScript(() => (localStorage.setItem('textmobCallSession',JSON.stringify({token:'test'})),localStorage.setItem('currentUser', 'luna')));
       const call = encodeURIComponent(JSON.stringify({ id: 'call-1', media: 'voice', outcome: 'completed', seconds: 71 }));
       const status = encodeURIComponent(JSON.stringify({ id: 's1', preview: 'Friday!' }));
       fixtures['/api/groups/me'] = [{ id: 'g1', name: 'Study group', members: [{ user_id: 'friend', nickname: 'Remi' }],
@@ -144,7 +164,7 @@ async function smoke(engine) {
       return;
     }
     if (process.env.ACTIVITY_TEST) {
-      await page.addInitScript(() => localStorage.setItem('currentUser', 'luna'));
+      await page.addInitScript(() => (localStorage.setItem('textmobCallSession',JSON.stringify({token:'test'})),localStorage.setItem('currentUser', 'luna')));
       fixtures['/get-notifications'] = { simulateUnavailable: true };
       await visit('/activity', 'Couldn’t load notifications');
       assert.equal(await page.getByText("You're all caught up").count(), 0);
@@ -159,7 +179,7 @@ async function smoke(engine) {
     }
     if (process.env.VOICE_TEST) {
       await page.addInitScript(() => {
-        localStorage.setItem('currentUser', 'luna');
+        (localStorage.setItem('textmobCallSession',JSON.stringify({token:'test'})),localStorage.setItem('currentUser', 'luna'));
         // Linux WebKit lacks MediaRecorder. Exercise the UI and upload bridge
         // with a fake recorder there. Chromium encodes the actual test tone.
         if (!window.MediaRecorder) {
@@ -214,7 +234,7 @@ async function smoke(engine) {
       return;
     }
     if (process.env.SOCIAL_FLOWS) {
-      await page.addInitScript(() => localStorage.setItem('currentUser', 'luna'));
+      await page.addInitScript(() => (localStorage.setItem('textmobCallSession',JSON.stringify({token:'test'})),localStorage.setItem('currentUser', 'luna')));
       const group = { id: 'g1', name: 'Weekend crew', admin_id: 'me',
         members: [{ user_id: 'me', username: 'luna' }, { user_id: contact.id, username: 'remi', real_name: 'Remi' }] };
       fixtures['/api/groups/create'] = { group };
@@ -287,7 +307,7 @@ async function smoke(engine) {
       return;
     }
     if (process.env.STRESS_LISTS) {
-      await page.addInitScript(() => localStorage.setItem('currentUser', 'luna'));
+      await page.addInitScript(() => (localStorage.setItem('textmobCallSession',JSON.stringify({token:'test'})),localStorage.setItem('currentUser', 'luna')));
       await visit('/', 'For You');
       await see('What song');
       for (let i = 0; i < 3; i++) {
@@ -528,9 +548,9 @@ async function smoke(engine) {
     await visit('/accountscenter?tab=prefs', 'Recent feed posts are available offline.');
     await see('The feed uses smaller images when available.');
     await visit('/accountscenter?tab=posts', 'Pin post');
-    await see('Every 5 likes = 100 Mobcoins');
+    await see('100 Mobcoins every 5 likes');
     await tap('Pin post'); await see('Unpin');
-    await button('Viewers'); await see('Post viewers'); await see('@remi'); await button('Close viewers');
+    await see('37 views · See who'); await button('37 views, see viewers'); await see('Post viewers'); await see('@remi'); await button('Close viewers');
     await visit('/accountscenter?tab=profile', 'Account type');
     await page.getByPlaceholder('Location').fill('Lagos');
     await page.getByLabel('Private account').tap();
@@ -540,7 +560,7 @@ async function smoke(engine) {
     await visit('/accountscenter?tab=report', 'What went wrong?');
     await visit('/accountscenter?tab=verification', 'Organisation account required');
     await page.evaluate(() => localStorage.setItem('textmobSavedAccounts', JSON.stringify([{ username: 'nova', password: 'fixture' }])));
-    fixtures['/login'] = { user: { ...me, username: 'nova', fullname: 'Nova' } };
+    fixtures['/login'] = { callSession:'nova-token', user: { ...me, username: 'nova', fullname: 'Nova' } };
     fixtures['/profile/nova'] = fixtures['/login'].user;
     await visit('/menu', 'Switch Account');
     await tap('Switch Account'); await tap('Tap to switch');

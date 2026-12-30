@@ -19,7 +19,7 @@ export default function LoudaStoriesBar({ variant = 'desktop' }) {
   const [viewerTargetId, setViewerTargetId] = useState(null);
   const [activeUserId, setActiveUserId] = useState(() => localStorage.getItem('userId') || '');
 
-  const currentUsername = localStorage.getItem('currentUser') || '';
+  const currentUsername = window.textmobUser || '';
   const userObj = {
     id: activeUserId,
     username: currentUsername,

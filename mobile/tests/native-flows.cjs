@@ -49,7 +49,7 @@ for (const os of ['ios', 'android']) {
         addNotificationResponseReceivedListener(fn) { listener = fn; },
         getLastNotificationResponse() { return cold; }, clearLastNotificationResponse() { clears++; },
       },
-      '../api/client': { API_BASE_URL: 'https://fixture.invalid' },
+      '../api/client': { API_BASE_URL: 'https://fixture.invalid', sessionToken: async () => 'test-session' },
       '../navigation/contentLinks': links,
       '../utils/storage': { storage: { getStore: key => values.get(key) ?? null, setStore: (k,v) => values.set(k,v),
         removeStore: k => values.delete(k), getSecure: k => values.get(k) ?? null,

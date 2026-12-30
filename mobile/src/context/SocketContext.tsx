@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback, useMemo } from 'react';
-import { API_BASE_URL } from '../api/client';
+import { API_BASE_URL, socketAuth } from '../api/client';
 import io from 'socket.io-client';
 import { useAuth } from './AuthContext';
 
@@ -31,7 +31,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     let mounted = true;
 
     try {
-      const socket = io(API_BASE_URL, {
+      const socket = io(API_BASE_URL, { auth: socketAuth,
         transports: ['websocket', 'polling'],
         reconnection: true,
         reconnectionAttempts: 10,

@@ -1,5 +1,5 @@
 // TextDB Admin — Supabase-style dashboard served at /blackbaze-admin
-// Password gate (TEXTDB_ADMIN_PASSWORD, default 1375) → HMAC stateless token.
+// Password gate (TEXTDB_ADMIN_PASSWORD) → HMAC stateless token.
 // All mutations go through the engine + outbox so they reach B2 like app writes.
 const express = require('express');
 const crypto = require('crypto');
@@ -7,9 +7,9 @@ const path = require('path');
 const fs = require('fs');
 const runtime = require('../server/runtime');
 
-const PASSWORD = process.env.TEXTDB_ADMIN_PASSWORD || '1375';
+const PASSWORD = process.env.TEXTDB_ADMIN_PASSWORD || '';
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
-const SECRET = process.env.TEXTDB_ADMIN_SECRET || crypto.createHash('sha256').update('textdb-admin:' + PASSWORD).digest();
+const SECRET = process.env.TEXTDB_ADMIN_SECRET || crypto.randomBytes(32);
 const NAMESPACES = ['main'];
 const KINDS = ['text', 'num', 'bool', 'json'];
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
@@ -33,7 +33,7 @@ function issueToken() {
 }
 
 function verifyToken(token) {
-  if (!token || typeof token !== 'string') return false;
+  if (!PASSWORD || !token || typeof token !== 'string') return false;
   const dot = token.indexOf('.');
   if (dot < 0) return false;
   const exp = Number(token.slice(0, dot));
@@ -77,7 +77,10 @@ function createAdminRouter(textDb) {
 
   const auth = (req, res, next) => {
     const h = req.headers.authorization || '';
-    const token = h.startsWith('Bearer ') ? h.slice(7) : null;
+    res.set('Cache-Control','no-store');
+    const sameOrigin = !req.get('origin') || req.get('sec-fetch-site')==='same-origin' || req.get('origin')==='https://'+req.get('host');
+    const token = h.startsWith('Bearer ') ? h.slice(7) :
+      sameOrigin && /(?:^|; *)__Host-dashboard=([0-9a-f.]+)/.exec(req.headers.cookie || '')?.[1];
     if (!verifyToken(token)) return res.status(401).json({ error: 'unauthorized' });
     next();
   };
@@ -91,10 +94,15 @@ function createAdminRouter(textDb) {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     if (rateLimited(ip)) return res.status(429).json({ error: 'too many attempts, wait a minute' });
     const password = String((req.body && req.body.password) || '');
-    if (!safeEqual(password, PASSWORD)) {
+    if (!PASSWORD || !safeEqual(password, PASSWORD)) {
       return res.status(401).json({ error: 'wrong password' });
     }
     loginAttempts.delete(ip);
+    res.set('Cache-Control','no-store');
+    if (req.body.dashboard) {
+      res.cookie('__Host-dashboard',issueToken(),{secure:true,httpOnly:true,sameSite:'strict',path:'/',maxAge:TOKEN_TTL_MS});
+      return res.json({ok:true});
+    }
     res.json({ token: issueToken(), expiresAt: new Date(Date.now() + TOKEN_TTL_MS).toISOString() });
   }));
 

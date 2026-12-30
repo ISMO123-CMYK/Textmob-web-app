@@ -36,7 +36,7 @@ export default function GiftCoinsModal({ open, onClose, recipientUsername, recip
  }, [open]);
 
  async function fetchBalance() {
- const userId = localStorage.currentUser;
+ const userId = window.textmobUser;
  if (!userId) return;
  try {
  const res = await apiFetch(`/t/wallet?userId=${encodeURIComponent(userId)}`);
@@ -55,7 +55,7 @@ export default function GiftCoinsModal({ open, onClose, recipientUsername, recip
  async function handleSend() {
  setStatus(null);
  const numAmount = parseInt(amount, 10);
- const currentUsername = localStorage.currentUser || localStorage.getItem('currentUser');
+ const currentUsername = window.textmobUser;
 
  if (!recipientUsername) return setStatus({ error: 'Invalid recipient.' });
  if (!numAmount || numAmount <= 0) return setStatus({ error: 'Enter a valid amount.' });

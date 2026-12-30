@@ -955,7 +955,7 @@
       }
 
       try {
-        window.socket = io(API_URL, { transports: ['websocket', 'polling'], reconnection: true, reconnectionAttempts: Infinity, reconnectionDelay: 2000 });
+        window.socket = io(API_URL, { autoConnect:false, withCredentials:true, transports: ['websocket', 'polling'], reconnection: true, reconnectionAttempts: Infinity, reconnectionDelay: 2000 });
         window.socket.on('connect', function () { console.log('[Socket.IO] Connected:', window.socket.id); });
         window.socket.on('disconnect', function (reason) { console.log('[Socket.IO] Disconnected:', reason); });
         window.socket.on('connect_error', function (err) { console.warn('[Socket.IO] Connection error:', err.message); });

@@ -75,7 +75,7 @@ function register(app, db, groq, env = process.env, storage = new B2Storage({
   }).sendFile(path.join(__dirname,'age.html')));
   app.get('/verify-age.js', (req,res)=>res.sendFile(path.join(__dirname,'ageCamera.js')));
   app.post('/api/age/ticket',endpoint(async(req,res)=>{
-    const username = require('./loudaCalls').readLoginSession(req.get('Authorization'));
+    const username = req.authUser || require('./loudaCalls').readLoginSession(req.get('Authorization'));
     if (!username) return res.status(401).json({error:'Sign in again to verify your age.'});
     if (limited('ticket:'+username,10)) return res.sendStatus(429);
     const ticket = crypto.randomBytes(32).toString('hex');

@@ -53,13 +53,13 @@ export default function GlobalOverlays() {
       setTimeout(() => searchInputRef.current?.focus(), 40);
     };
     const onOpenActivity = () => {
-      if (!localStorage.currentUser) { window.showAuthPrompt?.('Log in to view notifications'); return; }
+      if (!window.textmobUser) { window.showAuthPrompt?.('Log in to view notifications'); return; }
       setActivityOpen(true);
       setSearchOpen(false);
       setComposeOpen(false);
     };
     const onOpenCompose = (e) => {
-      if (!localStorage.currentUser) { window.showAuthPrompt?.('Log in to create a post'); return; }
+      if (!window.textmobUser) { window.showAuthPrompt?.('Log in to create a post'); return; }
       setQuoteId(e?.detail?.quoteId || null);
       setComposeErr('');
       setComposeOpen(true);
@@ -102,7 +102,7 @@ export default function GlobalOverlays() {
     setSearching(true);
     const timer = setTimeout(async () => {
       try {
-        const current = localStorage.currentUser || '';
+        const current = window.textmobUser || '';
         const [uRes, sRes] = await Promise.all([
           apiFetch(`/search-users?q=${encodeURIComponent(q)}&limit=5`),
           apiFetch(`/search?q=${encodeURIComponent(q)}&username=${encodeURIComponent(current)}&limit=5`).catch(() => null),
@@ -135,7 +135,7 @@ export default function GlobalOverlays() {
     setComposeErr('');
     try {
       const fd = new FormData();
-      fd.append('username', localStorage.currentUser || 'Guest');
+      fd.append('username', window.textmobUser || 'Guest');
       fd.append('text', postText.trim());
       fd.append('content_format', 'markdown');
       fd.append('visib', 'public');

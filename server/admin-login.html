@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in · Textmob Admin</title>
+<style>
+*{box-sizing:border-box}body{margin:0;display:grid;place-items:center;min-height:100dvh;background:#101c34;color:#16213a;font:16px system-ui}
+form{width:min(390px,92%);padding:34px;background:white;border-radius:22px}strong{color:#246852;letter-spacing:2px;font-size:13px}
+input,button{display:block;width:100%;padding:14px;border-radius:10px;margin:10px 0 18px;font:inherit;border:1px solid #bac7d9}
+button{background:#214fd7;color:white;cursor:pointer;border:none;font-weight:bold}p{color:#b43241;font-size:14px}
+</style><form><strong>TEXTMOB / ADMIN</strong><h1>Sign in</h1><label>Admin password<input type="password" autocomplete="current-password" required></label><button>Open dashboard</button><p role="alert"></p></form>
+<script>
+document.querySelector('form').onsubmit=async e=>{
+ e.preventDefault();
+ try {
+ const response=await fetch('/blackbaze-admin/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({dashboard:true,password:document.querySelector('input').value})});
+ if(response.ok) return location.reload();
+ document.querySelector('p').textContent=response.status===429?'Too many attempts. Try again in a minute.':'Check your password and try again.';
+ } catch { document.querySelector('p').textContent='Connection failed. Please retry.'; }
+};
+</script></html>

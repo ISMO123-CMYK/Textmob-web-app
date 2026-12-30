@@ -154,8 +154,8 @@ function PostMenu({ post, authorProfile, open, setOpen, navigate, onNegativeSign
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
- const isOwnPost = post.username === localStorage.currentUser;
- const menuUser = String(localStorage.currentUser || '').toLowerCase();
+ const isOwnPost = post.username === window.textmobUser;
+ const menuUser = String(window.textmobUser || '').toLowerCase();
  const canDeletePost = !!menuUser && (
    menuUser === String(post.username || '').toLowerCase() ||
    ['ibg', 'textmobofficial', 'ismailg'].includes(menuUser)
@@ -205,7 +205,7 @@ function PostMenu({ post, authorProfile, open, setOpen, navigate, onNegativeSign
     if (item.onClick === 'download') { onDownloadImage?.(); setOpen(false); return; }
     if (item.onClick === 'report') {
       setOpen(false);
-      const reporter = localStorage.currentUser;
+      const reporter = window.textmobUser;
       if (!reporter) { window.showAuthPrompt?.('Log in to report a post'); return; }
       if (!confirm(`Report this post by @${post.username}?`)) return;
       const details = window.prompt('What is wrong with this post? (optional)') || '';
@@ -233,8 +233,8 @@ function PostMenu({ post, authorProfile, open, setOpen, navigate, onNegativeSign
       navigator.clipboard.writeText(`https://textmob.web.app/post/${post.id}`);
     } else if (item.signal && onNegativeSignal) {
       onNegativeSignal(post.id, item.signal, post.type || 'post');
-    } else if (item.block && localStorage.currentUser) {
-      if (post.username === localStorage.currentUser) return;
+    } else if (item.block && window.textmobUser) {
+      if (post.username === window.textmobUser) return;
       if (!confirm(`Block @${post.username}? You won't see their posts anymore.`)) return;
       try { let key = 'textmobBlockedUsers'; let arr = JSON.parse(localStorage.getItem(key) || '[]'); if (!arr.includes(post.username)) arr.push(post.username); localStorage.setItem(key, JSON.stringify(arr)); } catch {}
       window.dispatchEvent(new CustomEvent('user-blocked', { detail: { username: post.username } }));
@@ -293,7 +293,7 @@ function PostMenu({ post, authorProfile, open, setOpen, navigate, onNegativeSign
 
   return (
     <div className="relative flex-shrink-0">
-      <FollowButtonInline targetUsername={post.username} currentUsername={localStorage.currentUser} onUpdate={() => { }} />
+      <FollowButtonInline targetUsername={post.username} currentUsername={window.textmobUser} onUpdate={() => { }} />
       <button onClick={() => setOpen(!open)} className="tm-ripple p-2 -mr-2 rounded-full hover:bg-gray-100 transition text-gray-400 " aria-label="Post options">
         <DotsIcon />
       </button>
@@ -394,7 +394,7 @@ function FollowButtonInline({ targetUsername, currentUsername, onUpdate }) {
 function PostHeader({ post, authorProfile, groupProfiles, menuOpen, setMenuOpen, navigate, onNegativeSignal, onGift, onDownloadImage, showAvatar = true, sticky = false }) {
  let groupId = post.type?.startsWith('group-post-') ? post.type.replace('group-post-', '') : null;
  let groupInfo = groupId ? groupProfiles[groupId] : null;
- const phGuest = !localStorage.currentUser;
+ const phGuest = !window.textmobUser;
  const phNavigate = (path, msg) => { if (phGuest) { window.showAuthPrompt?.(msg || 'Create an account'); return; } navigate(path); };
 
  const row = (
@@ -459,7 +459,7 @@ function PostHeader({ post, authorProfile, groupProfiles, menuOpen, setMenuOpen,
 function QuotedPost({ postId, navigate }) {
  const [post, setPost] = useState(null);
  const authorProfile = useProfileCache(post?.username);
- const qpGuest = !localStorage.currentUser;
+ const qpGuest = !window.textmobUser;
 
  useEffect(() => {
  if (postId) {
@@ -662,7 +662,7 @@ function ActionButtons({ post, currentUser, handleLike, handleComment, showComme
   const liked = (post.likes || []).includes(currentUser);
   const inputRef = useRef(null);
   const { suggestions, setSuggestions, activeIndex, setActiveIndex, queryInfo, setQueryInfo } = useMentions(text, inputRef);
-  const abGuest = !localStorage.currentUser;
+  const abGuest = !window.textmobUser;
   const abNavigate = (path, msg) => { if (abGuest) { window.showAuthPrompt?.(msg || 'Create an account'); return; } navigate(path); };
   const onSaveClick = () => { if (!currentUser) { window.showAuthPrompt?.('Log in to save posts'); return; } setIsSaved(toggleSavedPost(post.id)); };
 
@@ -801,7 +801,7 @@ function ActionButtons({ post, currentUser, handleLike, handleComment, showComme
 
 /* ─── _Component21 – poll ─── */
 function PollContent({ post, handlePollVote }) {
- const currentUser = localStorage.currentUser;
+ const currentUser = window.textmobUser;
  const totalVotes = post.options.reduce((acc, opt) => acc + opt.votes.length, 0);
  const authGuard = () => { if (!currentUser) { window.showAuthPrompt?.('Log in to vote in polls'); return true; } return false; };
 
@@ -1302,7 +1302,7 @@ function MediaGallery({ media, poster }) {
 
 /* ─── Jn – event card ─── */
 function EventCard({ post, authorProfile, handleLike, menuOpen, setMenuOpen, navigate, onNegativeSignal }) {
- const currentUser = localStorage.currentUser;
+ const currentUser = window.textmobUser;
  const ended = new Date(post.scheduled_for) <= new Date();
  const liked = (post.likes || []).includes(currentUser);
  const dateStr = new Date(post.scheduled_for).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -1381,7 +1381,7 @@ function LiveEndedCard({ post, authorProfile }) {
 
 /* ─── Xn – live stream card ─── */
 function LiveCard({ post, authorProfile, liveCounts, handleLike, navigate }) {
- const currentUser = localStorage.currentUser;
+ const currentUser = window.textmobUser;
  const lcGuest = !currentUser;
  const lcNavigate = (path) => { if (lcGuest) { window.showAuthPrompt?.('Create an account to watch live'); return; } navigate(path); };
  const thumbnail = post.media?.[0] || authorProfile.profile_pic || '/assets/live-fallback.jpg';
@@ -1555,7 +1555,7 @@ const PostCard = ({
   const [deleted, setDeleted] = useState(false);
   const [showGiftModal, setShowGiftModal] = useState(false);
   const authorProfile = useProfileCache(post.username);
- const currentUser = localStorage.currentUser;
+ const currentUser = window.textmobUser;
  const isGuest = !currentUser;
  const navigate = onNavigate || (path => U.navigate(path));
  const authNavigate = (path, msg) => {

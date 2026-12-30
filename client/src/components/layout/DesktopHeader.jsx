@@ -5,7 +5,7 @@ import { LIVE_STREAMING_ENABLED } from '../../config/live';
 
 export default function DesktopHeader({ activeTab, setActiveTab }) {
   const [unreadNotifications, setUnreadNotifications] = useState(0);
-  const currentUser = localStorage.getItem('currentUser');
+  const currentUser = window.textmobUser;
   const isLoggedIn = !!currentUser && currentUser !== 'undefined';
 
   useEffect(() => {

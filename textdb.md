@@ -122,7 +122,7 @@ while restoring unless you pass `?wait=1`.
 
 ## Admin dashboard — `/blackbaze-admin`
 
-Password: `TEXTDB_ADMIN_PASSWORD` (default `1375`). Login issues an HMAC-SHA256
+Password: `TEXTDB_ADMIN_PASSWORD` (required). Login issues an HMAC-SHA256
 stateless token (12h expiry, timing-safe compare, 5 attempts/min rate limit).
 All data routes require `Authorization: Bearer <token>`.
 
@@ -178,7 +178,7 @@ TEXTDB_FORCE_RESTORE=1           # one-shot: discard local DB and restore from B
 TEXTDB_SHUTDOWN_TIMEOUT_MS=20000 # bounded SIGTERM flush/snapshot before exit
 TEXTDB_SHUTDOWN_SNAPSHOT_TIMEOUT_MS=8000 # best-effort final snapshot budget
 TEXTDB_SNAPSHOT_ON_SHUTDOWN=0    # optional: skip final snapshot, row events are flushed
-TEXTDB_ADMIN_PASSWORD=1375       # dashboard password
+TEXTDB_ADMIN_PASSWORD=...       # dashboard password
 TEXTDB_CLOUD_WRITER=true         # only on the ONE instance that owns the bucket
 ```
 
@@ -193,7 +193,7 @@ COMPRESSION_LEVEL=4              # gzip level for API responses
 TEXTDB_LRU_MAX_MB=16
 TEXTDB_SQLITE_CACHE_KB=4096
 TEXTDB_SNAPSHOT_INTERVAL_MS=1800000
-TEXTDB_ADMIN_PASSWORD=...        # change from default 1375 in production
+TEXTDB_ADMIN_PASSWORD=...        # set a strong unique value
 ```
 
 ## One writer per bucket

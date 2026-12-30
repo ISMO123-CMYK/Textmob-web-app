@@ -205,7 +205,7 @@ function CameraFlipButton({ facing, onClick, className = '' }) {
 }
 
 export default function CreateLiveContent() {
-  useEffect(() => { if (!localStorage.currentUser) { window.Lexum ? window.Lexum.navigate('/auth') : window.location.href = '/auth'; } }, []);
+  useEffect(() => { if (!window.textmobUser) { window.Lexum ? window.Lexum.navigate('/auth') : window.location.href = '/auth'; } }, []);
   const [mode, setMode] = useState('camera');
   const [facing, setFacing] = useState('user');
   const [title, setTitle] = useState('');
@@ -424,7 +424,7 @@ export default function CreateLiveContent() {
         console.log('Socket reconnected, re-associating as host...');
         socket.emit('startLive', {
           postId,
-          username: localStorage.currentUser || 'Guest',
+          username: window.textmobUser || 'Guest',
           reconnect: true
         }, (res) => {
           if (!res?.ok) {
@@ -467,7 +467,7 @@ export default function CreateLiveContent() {
         const uploadChunk = async (data, retryCount = 0) => {
           try {
             const arrayBuffer = await data.arrayBuffer();
-            const resp = await fetch(`${API_BASE_URL}/api/live-chunk-upload/${id}`, {
+            const resp = await fetch(`${API_BASE_URL}/api/live-chunk-upload/${id}`, { credentials:"include",
               method: 'POST',
               headers: { 'Content-Type': 'application/octet-stream' },
               body: arrayBuffer
@@ -502,7 +502,7 @@ export default function CreateLiveContent() {
         fd.append('video', fileBlob, `${post_id}.webm`);
         fd.append('postId', post_id);
 
-        const xhr = new XMLHttpRequest();
+        const xhr = new XMLHttpRequest(); xhr.withCredentials=true;
         xhr.open('POST', `${API_BASE_URL}/upload-live`, true);
 
         xhr.upload.onprogress = (e) => {
@@ -600,7 +600,7 @@ export default function CreateLiveContent() {
     }
 
     const payload = {
-      username: localStorage.currentUser || 'Guest',
+      username: window.textmobUser || 'Guest',
       text: cleanTitle,
       visib: 'public'
     };
@@ -730,7 +730,7 @@ export default function CreateLiveContent() {
     const cleanComment = commentInput.trim();
     if (!cleanComment || !postId) return;
     const commentPayload = {
-      username: localStorage.currentUser || 'Host',
+      username: window.textmobUser || 'Host',
       text: cleanComment,
       created_at: new Date().toISOString(),
       id: Date.now() + Math.random()
@@ -782,7 +782,7 @@ export default function CreateLiveContent() {
             <div className="flex items-center justify-between">
               <div>
                 <h1 className="text-lg font-bold text-white">Go Live</h1>
-                <p className="text-xs text-white/40">@{localStorage.currentUser || 'Guest'}</p>
+                <p className="text-xs text-white/40">@{window.textmobUser || 'Guest'}</p>
               </div>
               {liveActive && (
                 <div className="flex items-center gap-2">
@@ -1005,7 +1005,7 @@ export default function CreateLiveContent() {
               </Fragment>
             ) : (
               <div className="flex items-center justify-between w-full">
-                <span className="text-white text-xs font-black">@{localStorage.currentUser || 'Guest'}</span>
+                <span className="text-white text-xs font-black">@{window.textmobUser || 'Guest'}</span>
                 <button
                   onClick={() => window.history.back()}
                   className="w-9 h-9 rounded-full bg-black/50 hover:bg-black/70 flex items-center justify-center border border-white/10 text-white active:scale-95 transition-all"

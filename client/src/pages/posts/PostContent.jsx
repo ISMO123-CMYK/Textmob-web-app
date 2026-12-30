@@ -12,8 +12,8 @@ import { replaceTokenAt } from '../../utils/autocomplete';
 
 function CommentItem({ cmt, postId, postOwner, onReply, onDelete, depth = 0, followingUsernames = [], postRead = true, autoReply = '' }) {
   const profile = useProfileCache(cmt.username);
-  const ciGuest = !localStorage.currentUser;
-  const currentUser = localStorage.currentUser;
+  const ciGuest = !window.textmobUser;
+  const currentUser = window.textmobUser;
   const [showReplyInput, setShowReplyInput] = useState(() => !!autoReply && String(cmt.id) === String(autoReply));
   const [replyText, setReplyText] = useState('');
   const [showReplySticker, setShowReplySticker] = useState(false);
@@ -308,7 +308,7 @@ export default function PostContent() {
   }, [autoReplyId, loading, post]);
 
   useEffect(() => {
-    const cu = localStorage.currentUser;
+    const cu = window.textmobUser;
     if (!cu) return;
     apiFetch(`/get-user-following?username=${encodeURIComponent(cu)}`).then(r => r.ok ? r.json() : []).then(d => setFollowingUsernames(Array.isArray(d) ? d : [])).catch(() => {});
   }, []);
@@ -329,7 +329,7 @@ export default function PostContent() {
       let res = await apiFetch(`/get-post-reactions?postId=${encodeURIComponent(id)}`);
       if (!res.ok) return;
       let data = await res.json();
-      let result = data.reactions ? computeReactionData(data.reactions, localStorage.currentUser) : { counts: data.counts || {}, userReaction: data.userReaction || null };
+      let result = data.reactions ? computeReactionData(data.reactions, window.textmobUser) : { counts: data.counts || {}, userReaction: data.userReaction || null };
       setReactionsCache(c => ({ ...c, [String(id)]: result }));
     } catch { }
   }
@@ -353,14 +353,14 @@ export default function PostContent() {
 
         setPost(data);
 
-        if (window.socket && localStorage.currentUser) {
-          window.socket.emit('post_view', { postId: data.id, username: localStorage.currentUser });
+        if (window.socket && window.textmobUser) {
+          window.socket.emit('post_view', { postId: data.id, username: window.textmobUser });
         }
 
         if (Array.isArray(data.reactions)) {
           setReactionsCache(c => ({
             ...c,
-            [String(data.id)]: computeReactionData(data.reactions, localStorage.currentUser)
+            [String(data.id)]: computeReactionData(data.reactions, window.textmobUser)
           }));
         } else {
           fetchReactions(data.id);
@@ -369,7 +369,7 @@ export default function PostContent() {
         if (data.type?.startsWith('group-post-')) {
           let groupId = data.type.replace('group-post-', '');
           try {
-            let groupRes = await apiFetch(`/groups/${groupId}/light?username=${localStorage.currentUser}`);
+            let groupRes = await apiFetch(`/groups/${groupId}/light?username=${window.textmobUser}`);
             if (groupRes.status === 403) {
               setAccessDenied(true);
               return;
@@ -421,9 +421,9 @@ export default function PostContent() {
 
   // Awaited like handler (no fire-and-forget)
   const toggleLike = async (id) => {
-    if (!localStorage.currentUser) { window.showAuthPrompt?.('Log in to like posts'); return; }
+    if (!window.textmobUser) { window.showAuthPrompt?.('Log in to like posts'); return; }
     if (isLiking) return;
-    const username = localStorage.currentUser;
+    const username = window.textmobUser;
     const wasLiked = post && Array.isArray(post.likes) ? post.likes.includes(username) : false;
     setIsLiking(true);
     try {
@@ -450,18 +450,18 @@ export default function PostContent() {
   };
 
   const handleComment = async (id, text) => {
-    if (!localStorage.currentUser) { window.showAuthPrompt?.('Log in to comment'); return; }
+    if (!window.textmobUser) { window.showAuthPrompt?.('Log in to comment'); return; }
     let trimmed = text.trim();
     if (!trimmed || !post) return;
     setPost(prev => ({
       ...prev,
-      comments: [...prev.comments, { username: localStorage.currentUser, text: trimmed }]
+      comments: [...prev.comments, { username: window.textmobUser, text: trimmed }]
     }));
     try {
       await apiFetch('/add-comment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId: id, username: localStorage.currentUser, comment: trimmed })
+        body: JSON.stringify({ postId: id, username: window.textmobUser, comment: trimmed })
       });
     } catch { }
   };
@@ -479,8 +479,8 @@ export default function PostContent() {
   }
 
   const handleReply = async (parentId, text) => {
-    if (!localStorage.currentUser || !post) return;
-    const newReply = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), username: localStorage.currentUser, text, timestamp: new Date().toISOString(), parentId };
+    if (!window.textmobUser || !post) return;
+    const newReply = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), username: window.textmobUser, text, timestamp: new Date().toISOString(), parentId };
     setPost(prev => ({
       ...prev,
       comments: addReplyToCommentTree(prev.comments, parentId, newReply)
@@ -489,19 +489,19 @@ export default function PostContent() {
       await apiFetch('/add-comment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId: post.id, username: localStorage.currentUser, comment: text, parentId })
+        body: JSON.stringify({ postId: post.id, username: window.textmobUser, comment: text, parentId })
       });
     } catch {}
   };
 
   const handleDeleteComment = async (commentId) => {
-    if (!localStorage.currentUser || !post) return;
+    if (!window.textmobUser || !post) return;
     if (!confirm('Delete this comment?')) return;
     try {
       await apiFetch('/delete-comment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId: post.id, commentId, username: localStorage.currentUser })
+        body: JSON.stringify({ postId: post.id, commentId, username: window.textmobUser })
       });
       setPost(prev => ({
         ...prev,
@@ -518,9 +518,9 @@ export default function PostContent() {
   };
 
   const handlePollVote = async (id, optionId) => {
-    if (!localStorage.currentUser) { window.showAuthPrompt?.('Log in to vote'); return; }
+    if (!window.textmobUser) { window.showAuthPrompt?.('Log in to vote'); return; }
     if (!post || post.type !== 'poll') return;
-    let currentUser = localStorage.currentUser;
+    let currentUser = window.textmobUser;
     let prevVote = post.options.find(o => o.votes.includes(currentUser))?.id;
     setPost(prev => ({
       ...prev,
@@ -540,8 +540,8 @@ export default function PostContent() {
   };
 
   const handleReact = (id, reaction, etext) => {
-    if (!localStorage.currentUser) { window.showAuthPrompt?.('Log in to react'); return; }
-    let currentUser = localStorage.currentUser;
+    if (!window.textmobUser) { window.showAuthPrompt?.('Log in to react'); return; }
+    let currentUser = window.textmobUser;
     setPost(prev => {
       if (!prev || prev.id !== id) return prev;
       let filtered = (prev.reactions || []).filter(r => r.username !== currentUser);
@@ -620,7 +620,7 @@ export default function PostContent() {
           showViewButton={false}
           stickyHeader
         />
-        {localStorage.currentUser ? (
+        {window.textmobUser ? (
           <div className="px-4 py-3 border-b border-gray-200/70 dark:border-white/10">
             <CommentInput onSubmit={text => handleComment(post.id, text)} />
           </div>

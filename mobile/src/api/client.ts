@@ -51,6 +51,14 @@ export function clearApiCache() {
   responseCache.clear();
 }
 
+export async function sessionToken(): Promise<string> {
+  try { return JSON.parse(await getSecure('textmobCallSession') || 'null')?.token || ''; }
+  catch { return ''; }
+}
+export function socketAuth(done: (data: object) => void) {
+  void sessionToken().then(token => done({ token }));
+}
+
 async function getAuthUsername(): Promise<string | null> {
   try {
     const user = await getSecure(KEYS.CURRENT_USER);
@@ -105,6 +113,10 @@ export async function apiFetch<T = any>(
         ...(options.headers as Record<string, string>),
       };
 
+      if (url.startsWith(API_BASE_URL + '/') && endpoint !== '/login') {
+        const token = await sessionToken();
+        if (token) headers.Authorization = 'Bearer ' + token;
+      }
       if (!(finalOptions.body instanceof FormData)) {
         headers['Content-Type'] = 'application/json';
       }
@@ -226,6 +238,7 @@ export async function uploadFile<T = any>(
   formData: FormData,
   onProgress?: (progress: number) => void,
 ): Promise<ApiResponse<T>> {
+  const token = await sessionToken();
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
     const url = endpoint.startsWith('http')
@@ -233,6 +246,7 @@ export async function uploadFile<T = any>(
       : `${API_BASE_URL}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
 
     xhr.open('POST', url);
+    if (token && url.startsWith(API_BASE_URL + '/')) xhr.setRequestHeader('Authorization', 'Bearer ' + token);
     xhr.timeout = 120000;
 
     xhr.upload.onprogress = (event) => {

@@ -54,7 +54,7 @@ export default function Sidebar() {
       });
       const data = await res.json();
       if (!res.ok) { window.showNotification?.({ title: 'Login Failed', message: data.error, type: 'error' }); return; }
-      localStorage.setItem('currentUser', data.user.username);
+
       clearLoudaSession(); // switching identity invalidates the linked Louda session
       provisionLoudaSession(); // auto-log in Louda as the new identity (background)
       window.__feedState = { activeTab: 'foryou', foryou: { posts: [], page: 1, hasMore: true, scrollY: 0 }, following: { posts: [], page: 1, hasMore: true, scrollY: 0 } };
@@ -65,11 +65,11 @@ export default function Sidebar() {
     } catch (e) { window.showNotification?.({ title: 'Error', message: e.message, type: 'error' }); }
   }
 
-  const currentUser = localStorage.getItem('currentUser');
+  const currentUser = window.textmobUser;
   const isLoggedIn = !!currentUser && currentUser !== 'undefined';
 
   useEffect(() => {
-    const user = localStorage.getItem('currentUser');
+    const user = window.textmobUser;
     if (!user) return;
 
     const fetchUnread = () => {
@@ -103,14 +103,14 @@ export default function Sidebar() {
   }, []);
 
   useEffect(() => {
-    const user = localStorage.getItem('currentUser');
+    const user = window.textmobUser;
     if (!user) return;
     apiFetch(`/profile/${user}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : {}).then(setProfile).catch(() => setProfile({}));
   }, []);
 
   // Discussion unread badge: one fetch on mount + live socket deltas
   useEffect(() => {
-    const user = localStorage.getItem('currentUser');
+    const user = window.textmobUser;
     if (!user) return;
     const fetchDisc = () => {
       apiFetch(`/api/discussions-unread?username=${encodeURIComponent(user)}`, { cache: 'no-store' })
@@ -304,7 +304,7 @@ export default function Sidebar() {
                     </button>
                   </div>
                   <div className="border-t border-gray-200">
-                    <button role="menuitem" onClick={() => { localStorage.removeItem('currentUser'); clearLoudaSession(); window.Lexum?.navigate('/auth'); }} className="flex items-center gap-3 w-full px-4 py-3 text-sm text-red-500 hover:bg-red-50 transition-colors">
+                    <button role="menuitem" onClick={() => { window.signOutTextmob(); clearLoudaSession(); window.Lexum?.navigate('/auth'); }} className="flex items-center gap-3 w-full px-4 py-3 text-sm text-red-500 hover:bg-red-50 transition-colors">
                       <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current" strokeWidth="1.5"><path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
                       Log out
                     </button>

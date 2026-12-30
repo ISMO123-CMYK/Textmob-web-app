@@ -15,7 +15,7 @@
 //   node textdb/scripts/ops.js objects data/main/
 //
 // Config: OPS_URL / --url (default http://localhost:5000 or RENDER_EXTERNAL_URL)
-//         TEXTDB_ADMIN_PASSWORD / --password / -p (default 1375)
+//         TEXTDB_ADMIN_PASSWORD / --password / -p
 'use strict';
 
 const DEFAULT_URL = process.env.OPS_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:5000';
@@ -38,7 +38,7 @@ Commands:
 }
 
 function parseArgs(argv) {
-  const out = { url: DEFAULT_URL, password: process.env.TEXTDB_ADMIN_PASSWORD || '1375', cmd: null, rest: [] };
+  const out = { url: DEFAULT_URL, password: process.env.TEXTDB_ADMIN_PASSWORD || '', cmd: null, rest: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--url') out.url = argv[++i];

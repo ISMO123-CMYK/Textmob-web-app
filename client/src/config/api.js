@@ -118,7 +118,7 @@ async function apiFetch(endpoint, options = {}) {
   const online = isOnline();
   const offlineMode = isOfflineMode();
   const readOp = isReadOp(endpoint, method);
-  const cacheKey = getCacheKey(endpoint, options);
+  const cacheKey = (window.textmobUser || 'guest') + ':' + getCacheKey(endpoint, options);
 
   if (!online) {
     if (!offlineMode) {
@@ -134,23 +134,21 @@ async function apiFetch(endpoint, options = {}) {
     return new WorkerResponse({ ok: false, data: { error: 'No cached content.', offline: true }, status: 503 });
   }
 
+  if ((endpoint.startsWith('/') && !endpoint.startsWith('//')) || endpoint.startsWith(API_BASE_URL+'/')) {
+    options = {...options,credentials:'include'};
+    if (endpoint==='/login') options.headers={...options.headers,'X-Textmob-Web':'1'};
+  }
   const result = await workerFetch(endpoint, options);
 
   if (endpoint === '/login') {
-    if (result.ok) {
-      try {
-        localStorage.removeItem('textmobCallSession');
-        if (result.data?.callSession && result.data?.user?.username) {
-          localStorage.setItem('textmobCallSession', JSON.stringify({
-            username: result.data.user.username, token: result.data.callSession,
-          }));
-        }
-      } catch { /* Login remains available if storage is disabled. */ }
-    }
+    if (result.ok && !await restoreSession()) return new WorkerResponse({ok:false,status:401,data:{error:'Allow cookies to sign in.'}});
     return new WorkerResponse(result);
   }
-
-  if (result.ok && cacheKey) {
+  if (result.status === 401 && window.textmobUser && endpoint !== '/api/asilfcismail/check-password' && !endpoint.endsWith('change-password')) {
+    await restoreSession();
+    if (!window.textmobUser) window.location.replace('/auth');
+  }
+  if (result.ok && readOp && cacheKey && /^\/(get-posts|get-post|get-user-posts|snaps-feed)(\?|$)/.test(endpoint)) {
     cacheData(cacheKey, result.data);
   }
 
@@ -158,7 +156,7 @@ async function apiFetch(endpoint, options = {}) {
 }
 
 function getCurrentUser() {
-  return localStorage.getItem('currentUser') || '';
+  return window.textmobUser || '';
 }
 
 function getChart() {
@@ -173,3 +171,24 @@ export {
   getMediaUrl,
   isDataSaver,
 };
+
+let authenticatedUser = null;
+Object.defineProperty(window,'textmobUser',{get:()=>authenticatedUser,configurable:true});
+
+export async function restoreSession() {
+  try {
+    const res = await fetch(API_BASE_URL+'/api/session',{credentials:'include',cache:'no-store',signal:AbortSignal.timeout(60000)});
+    if (res.status===401) authenticatedUser=null;
+    else if (res.ok) authenticatedUser=(await res.json()).username;
+    else return false;
+    if (window.textmobUser) window.socket?.connect();
+    return !!window.textmobUser;
+  } catch { return false; }
+}
+export async function signOut() {
+  const res = await fetch(API_BASE_URL+'/api/logout',{method:'POST',credentials:'include',keepalive:true});
+  if (!res.ok && res.status!==401) throw new Error('Could not sign out');
+  window.socket?.disconnect();
+  authenticatedUser=null;
+  window.location.replace('/auth');
+}

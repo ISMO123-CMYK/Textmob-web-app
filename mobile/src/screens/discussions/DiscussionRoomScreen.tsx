@@ -7,7 +7,7 @@ import { Ripple } from '../../components/Ripple';
 import { useKeyboardPad } from '../../hooks/useKeyboardPad';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
-import { apiGet, apiPost, uploadFile, API_BASE_URL } from '../../api/client';
+import { apiGet, apiPost, uploadFile, API_BASE_URL, socketAuth } from '../../api/client';
 import { playClick } from '../../utils/sound';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
@@ -133,7 +133,7 @@ export default function DiscussionRoomScreen({ roomId, onBack, onProfile }: Prop
   /* Socket — only while this screen is on screen. */
   useEffect(() => {
     if (!roomId || !currentUser || !canView) return;
-    const socket = io(API_BASE_URL, { transports: ['websocket', 'polling'] });
+    const socket = io(API_BASE_URL, { auth: socketAuth, transports: ['websocket', 'polling'] });
     socketRef.current = socket;
     socket.emit('join_discussion', { roomId, username: currentUser });
     socket.emit('join_user', { username: currentUser });

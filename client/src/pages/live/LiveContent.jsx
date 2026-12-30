@@ -843,7 +843,7 @@ export default function LiveContent() {
     const text = inputText.trim();
     if (!text) return;
     const comment = {
-      username: localStorage.currentUser || 'Guest',
+      username: window.textmobUser || 'Guest',
       text,
       created_at: new Date().toISOString(),
       id: Date.now() + Math.random()
@@ -861,7 +861,7 @@ export default function LiveContent() {
     setGiftSending(true);
     setGiftErrorMessage('');
 
-    const fromId = localStorage.currentUser;
+    const fromId = window.textmobUser;
     const toId = localStorage.getItem('liveSt') || '';
 
     if (!fromId || !toId) {

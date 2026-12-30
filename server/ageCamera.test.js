@@ -8,7 +8,7 @@ test('Web camera flow uses full frames, releases the camera and gates WhatsApp',
   const {chromium}=require('../mobile/node_modules/playwright');
   const app=express();
   register(app,null,null,{});
-  app.get('/asilfcismail',(req,res)=>res.sendFile(require('node:path').resolve(__dirname,'../asilfcismail.html')));
+  app.get('/asilfcismail',(req,res)=>res.cookie('__Host-dashboard','sample',{secure:true,httpOnly:true,sameSite:'strict',path:'/'}).sendFile(require('node:path').resolve(__dirname,'../asilfcismail.html')));
   const server=app.listen(0,'127.0.0.1');
   t.after(()=>server.close());
   await new Promise(resolve=>server.once('listening',resolve));
@@ -45,10 +45,10 @@ test('Web camera flow uses full frames, releases the camera and gates WhatsApp',
 
   // Isolate the real dashboard tab from unrelated chart and app-version services.
   await page.route('https://**/*',route=>route.abort());
-  await page.route('**/api/**',route=>{
+  await page.route('**/api/**',async route=>{
     const url = new URL(route.request().url());
     if (url.pathname.startsWith('/api/admin/faces')) {
-      if (route.request().headers().authorization!=='Bearer sample') return route.fulfill({status:403});
+      if (!(await route.request().allHeaders()).cookie?.includes('__Host-dashboard=sample')) return route.fulfill({status:403});
       if (url.pathname.endsWith('/photo')) return route.fulfill({json:{frames:Array(3).fill('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')}});
       return route.fulfill({json:[{id:'demo',user_id:'123',status:'passed',created_at:new Date().toISOString(),users:{fullname:'Demo Person',username:'demo',profile_type:'organisation'}}]});
     }
@@ -58,7 +58,6 @@ test('Web camera flow uses full frames, releases the camera and gates WhatsApp',
   await page.goto('http://127.0.0.1:'+server.address().port+'/asilfcismail');
   await page.evaluate(()=>document.getElementById('loading').remove());
   await page.click('[data-tab="faces"]',{timeout:10000});
-  await page.evaluate(()=>localStorage.setItem('tdb_admin_token','sample'));
   await page.click('#reviewAccess [type=submit]');
   await page.waitForSelector('#faceList summary',{timeout:10000});
   assert.match(await page.textContent('#faceList summary'),/Demo Person · @demo · organisation · ID 123/);

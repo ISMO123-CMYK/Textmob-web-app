@@ -86,7 +86,7 @@ export default function AccountsCenterScreen({ navigation, route }: any) {
   useEffect(() => {
     if (username) {
       getAccountStatsAPI(username).then(r => { if (r.ok && r.data?.mobcoins != null) setStats(r.data); });
-      apiGet(`/get-user-posts?username=${encodeURIComponent(username)}&lite=1`).then(r => {
+      apiGet(`/get-user-posts?username=${encodeURIComponent(username)}&viewer=${encodeURIComponent(username)}&lite=1`).then(r => {
         if (r.ok && Array.isArray(r.data)) setPosts(r.data);
       });
       getProfileAPI(username).then(r => { if (r.ok && r.data?.username) setProfileData(r.data); else setProfileFailed(true); });
@@ -645,7 +645,7 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub, nav
       const res = await apiPost('/api/boost-post', { postId: boostingPost.id, username, boostAmount });
       if (!res.ok || res.data?.error) { Alert.alert('Error', res.data?.error || 'Boost failed'); return; }
       setBalance((prev: number) => prev - cost);
-      const fresh = await apiGet(`/get-user-posts?username=${encodeURIComponent(username)}&lite=1`);
+      const fresh = await apiGet(`/get-user-posts?username=${encodeURIComponent(username)}&viewer=${encodeURIComponent(username)}&lite=1`);
       if (fresh.ok && fresh.data) setPosts(fresh.data);
       setBoostingPost(null);
       setBoostAmount(1);
@@ -732,15 +732,16 @@ function PostsTab({ posts, setPosts, username, colors, isDark, setActiveSub, nav
           </View>
           <Text style={{ color: colors.textPrimary, fontSize: 13, marginTop: 6, lineHeight: 20 }}>{post.text?.replace(/<[^>]*>/g, '')}</Text>
 
-          <View style={{ flexDirection: 'row', gap: 14, marginTop: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginTop: 8 }}>
             <Text style={{ color: colors.textSecondary, fontSize: 11 }}>
               ❤️ {likes}
             </Text>
             <Text style={{ color: colors.textSecondary, fontSize: 11 }}>
               💬 {commentCount(post)}
             </Text>
-            <Ripple accessibilityLabel="Viewers" hitSlop={8} onPress={() => setViewerPost(String(post.id))}>
-              <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>{views} views</Text>
+            <Ripple accessibilityLabel={`${views} views, see viewers`} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, paddingHorizontal: 11, borderRadius: 22, borderWidth: 1, borderColor: colors.primary }} onPress={() => setViewerPost(String(post.id))}>
+              <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>{views} views · See who</Text>
+              <Ionicons name="chevron-forward" size={14} color={colors.primary} />
             </Ripple>
             <Ripple disabled={pinning} hitSlop={8} onPress={() => togglePin(post.id)}>
               <Text style={{ color: colors.primary, fontSize: 12, fontWeight: '700' }}>{String(pinned) === String(post.id) ? 'Unpin' : 'Pin post'}</Text>

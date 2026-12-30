@@ -85,7 +85,7 @@ export default function SearchContent() {
 
   const inputRef = useRef(null);
   const dropdownRef = useRef(null);
-  const currentUser = localStorage.currentUser || '';
+  const currentUser = window.textmobUser || '';
   const debouncedQuery = useDebounce(query, 260);
 
   // Suggestions search on input change

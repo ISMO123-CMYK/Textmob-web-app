@@ -128,12 +128,17 @@ function openTextDbSync(opts) {
       if (env.TEXTDB_SKIP_REPAIR !== '1') {
         try { repairDoubleEncoded(engine); } catch (e) { console.error('[textdb] repair error:', e.message); }
       }
+      if (!engine.tableExists('login_sessions')) engine.createTable('login_sessions',{account:'text',expires:'text'});
+      if (!engine.tableExists('app_opens')) engine.createTable('app_opens',{username:'text',opened:'text',source:'text'});
       // Hot-path secondary indexes. Without these every feed read
       // (Posts ORDER BY created_at DESC LIMIT n) and every username lookup
       // (users WHERE username = ?) is a full table scan + sort. Idempotent:
       // CREATE INDEX IF NOT EXISTS is a metadata check once the snapshot has them.
       try {
         engine.ensureIndexes([
+          {table:'login_sessions',cols:['account'],name:'idx_session_account'},
+          {table:'login_sessions',cols:['expires'],name:'idx_session_expiry'},
+          {table:'app_opens',cols:['opened','id'],name:'idx_opens_time'},
           { table: 'Posts', cols: ['created_at'], name: 'idx_posts_created_at' },
           { table: 'Posts', cols: ['username', 'created_at'], name: 'idx_posts_username_created_at' },
           { table: 'Posts', cols: ['type', 'created_at'], name: 'idx_posts_type_created_at' },

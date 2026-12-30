@@ -105,13 +105,13 @@ table.grid tr:hover td{background:#141c28}
 <div id="modalRoot"></div>
 
 <script>
-let TOKEN = localStorage.getItem('tdb_admin_token') || '';
+localStorage.removeItem('tdb_admin_token');
 let OVERVIEW = null;
 let current = { view: 'overview', ns: null, table: null, page: 0, pageSize: 50 };
 
 async function api(path, opts) {
   opts = opts || {};
-  opts.headers = Object.assign({ 'Authorization': 'Bearer ' + TOKEN }, opts.headers || {});
+  opts.headers = opts.headers || {};
   if (opts.body && typeof opts.body !== 'string') { opts.body = JSON.stringify(opts.body); opts.headers['Content-Type'] = 'application/json'; }
   const res = await fetch(path, opts);
   if (res.status === 401) { logout(); throw new Error('unauthorized'); }
@@ -140,19 +140,17 @@ async function login() {
   const pw = document.getElementById('pw').value;
   document.getElementById('loginErr').textContent = '';
   try {
-    const res = await fetch('/blackbaze-admin/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+    const res = await fetch('/blackbaze-admin/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: pw, dashboard:true }) });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'login failed');
-    TOKEN = data.token;
-    localStorage.setItem('tdb_admin_token', TOKEN);
+    document.getElementById('pw').value='';
     enterApp();
   } catch (e) { document.getElementById('loginErr').textContent = e.message; }
 }
 document.getElementById('pw').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
 
 function logout() {
-  TOKEN = '';
-  localStorage.removeItem('tdb_admin_token');
+  fetch('/api/admin/logout',{method:'POST'});
   document.getElementById('app').classList.add('hidden');
   document.getElementById('login').classList.remove('hidden');
 }
@@ -434,7 +432,7 @@ async function doCompact() {
   try { toast('compacting (VACUUM)…'); const r = await api('/blackbaze-admin/api/ops/compact', { method: 'POST' }); toast('database compacted', 'ok'); loadOverview(); } catch (e) { toast(e.message, 'err'); }
 }
 
-if (TOKEN) enterApp(); else document.getElementById('pw').focus();
+enterApp();
 </script>
 </body>
 </html>

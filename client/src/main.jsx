@@ -57,6 +57,12 @@ window.__feedState = window.__feedState || {
   following: { posts: [], page: 1, hasMore: true, scrollY: 0 }
 };
 
+import { restoreSession, signOut } from './config/api';
+import { initTracking } from './utils/tatu';
+window.signOutTextmob = signOut;
+for (const key of ['currentUser','textmobCallSession','pendingCredentials','textmobSavedAccounts']) localStorage.removeItem(key);
+restoreSession().then(() => {
+initTracking();
 // Initialize the router
 Lexum.init({
   root: 'app',
@@ -93,4 +99,6 @@ Lexum.init({
     { path: '/install', component: InstallPage },
   ],
   wrapper: AppWrapper,
+});
+
 });

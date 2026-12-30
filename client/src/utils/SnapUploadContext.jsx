@@ -15,7 +15,7 @@ export function SnapUploadProvider({ children }) {
     }));
 
     return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
+      const xhr = new XMLHttpRequest(); xhr.withCredentials=true;
       xhr.open('POST', `${API_BASE_URL}/create-snap`);
       
       xhr.upload.onprogress = (e) => {

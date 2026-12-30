@@ -49,7 +49,7 @@ module.exports = function callRoutes({ textmob, louda, saveCallLog }) {
 
     router.post('/session', async (req, res, next) => {
         try {
-            const username = readLoginSession(req.get('authorization'));
+            const username = req.authUser || readLoginSession(req.get('authorization'));
             if (!username) return res.sendStatus(401);
             const { userId } = req.body || {};
             if (typeof userId !== 'string' || !UUID.test(userId) || SYSTEM_CONTACTS.has(userId)) return res.sendStatus(400);

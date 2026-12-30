@@ -5,7 +5,7 @@ export default function StoriesPage() {
   const [stories, setStories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeIndex, setActiveIndex] = useState(0);
-  const username = localStorage.getItem('currentUser') || '';
+  const username = window.textmobUser || '';
 
   useEffect(() => {
     apiFetch(`/get-sparks?username=${encodeURIComponent(username)}`)

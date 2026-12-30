@@ -160,7 +160,7 @@ function WriteGistModal({ onClose, onCreated, initialCategory = 'general' }) {
   }, [title, subtitle, body, category, tags]);
 
   const handleAiGenerate = async () => {
-    const username = localStorage.getItem('currentUser');
+    const username = window.textmobUser;
     if (!username) { setAiError('Please log in first.'); return; }
     if (!aiPrompt.trim() && !body.trim()) return;
     setAiBusy(true);
@@ -211,7 +211,7 @@ function WriteGistModal({ onClose, onCreated, initialCategory = 'general' }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          username: localStorage.getItem('currentUser'),
+          username: window.textmobUser,
           title: title.trim(),
           description: fullDescription.trim(),
           category,
@@ -426,7 +426,7 @@ function GistsHome({ active }) {
   const [loadedKey, setLoadedKey] = useState(null);
   const [bookmarkIds, setBookmarkIds] = useState(() => getGistBookmarks());
   const searchTimeout = useRef(null);
-  const currentUser = localStorage.getItem('currentUser');
+  const currentUser = window.textmobUser;
   const desktop = useMediaQuery('(min-width: 768px)');
   const wide = useMediaQuery('(min-width: 1200px)');
 

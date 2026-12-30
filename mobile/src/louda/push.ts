@@ -3,7 +3,7 @@
 // server.js (/register-token, /api/louda/message-notify, /api/push-opened).
 import * as Notifications from 'expo-notifications';
 import { AppState, Platform } from 'react-native';
-import { API_BASE_URL } from '../api/client';
+import { API_BASE_URL, sessionToken } from '../api/client';
 import { storage } from '../utils/storage';
 import { contentLink } from '../navigation/contentLinks';
 import { navigationRef } from '../navigation/navigationRef';
@@ -107,7 +107,7 @@ async function postToken(body: Record<string, unknown>, timeoutMs = 6000): Promi
   try {
     const response = await fetch(`${API_BASE_URL}/register-token`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + await sessionToken() },
       body: JSON.stringify(body),
       signal: controller.signal,
     });

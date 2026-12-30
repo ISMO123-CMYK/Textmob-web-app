@@ -242,7 +242,7 @@ export default function HallOfFameContent() {
   const [giftSending, setGiftSending] = useState(false);
   const [giftStatus, setGiftStatus] = useState(null);
 
-  const currentUser = localStorage.currentUser || localStorage.getItem('currentUser') || '';
+  const currentUser = window.textmobUser || '';
 
   useEffect(() => {
     function onKey(e) {

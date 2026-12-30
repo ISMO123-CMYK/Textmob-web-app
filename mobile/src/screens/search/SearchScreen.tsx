@@ -43,7 +43,7 @@ function HighlightMatch({ text, query }: { text: string; query: string }) {
   );
 }
 
-export default function SearchScreen({ route }: { route?: { params?: { initialQuery?: string; q?: string; query?: string } } }) {
+export default function SearchScreen({ route }: { route?: { params?: { focusInput?: boolean; initialQuery?: string; q?: string; query?: string } } }) {
   const { colors, isDark } = useTheme();
   const { username } = useAuth();
   const historyKey = 'search_history:' + username;
@@ -337,6 +337,7 @@ export default function SearchScreen({ route }: { route?: { params?: { initialQu
         <View style={[s.searchBar, { backgroundColor: isDark ? '#303030' : '#f3f4f6', borderColor: colors.border }]}>
           <Ionicons name="search" size={18} color={colors.textSecondary} />
           <TextInput
+            autoFocus={route?.params?.focusInput === true}
             ref={inputRef}
             style={[s.searchInput, { color: colors.textPrimary }]}
             placeholder="Search people, posts, topics…"

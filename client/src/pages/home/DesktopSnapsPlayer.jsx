@@ -425,7 +425,7 @@ export default function DesktopSnapsPlayer({ feedMode = 'foryou', refreshKey = 0
   const [snaps, setSnaps] = useState([]);
   const [index, setIndex] = useState(0);
   const [loading, setLoading] = useState(true);
-  const currentUser = localStorage.getItem('currentUser') || '';
+  const currentUser = window.textmobUser || '';
 
   useEffect(() => {
     let cancelled = false;

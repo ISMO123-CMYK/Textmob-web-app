@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import Ionicons from '@expo/vector-icons/build/Ionicons';
 import { useTheme } from '../context/ThemeContext';
 import { Ripple } from './Ripple';
@@ -41,6 +41,8 @@ export function FeedHeader({ navigation, refresh, snaps = false, children, onPos
   navigation: any; refresh: () => void; snaps?: boolean; children?: React.ReactNode; onPosts?: () => void;
 }) {
   const { colors } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const compact = width < (snaps ? 405 : 360) * Math.max(1, fontScale);
   return (
     <View style={{ paddingHorizontal: 12, paddingBottom: snaps ? 0 : 8, backgroundColor: colors.glass,
       borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
@@ -54,14 +56,18 @@ export function FeedHeader({ navigation, refresh, snaps = false, children, onPos
             const color = active ? '#fff' : colors.textSecondary;
             return (
               <Ripple key={label} accessibilityState={{ selected: active }} accessibilityLabel={label}
-                hitSlop={{ top: 6, bottom: 6 }} style={[s.choice, { paddingHorizontal: 12, height: 31 }, active && { backgroundColor: colors.brand }]}
+                hitSlop={{ top: 6, bottom: 6 }} style={[s.choice, { paddingHorizontal: compact ? 7 : 12, height: 31 }, active && { backgroundColor: colors.brand }]}
                 onPress={() => active ? refresh() : snaps ? onPosts?.() : navigation.navigate('Snaps')}>
-                <Ionicons name={label === 'Posts' ? 'list-outline' : 'play'} size={14} color={color} />
+                {!compact && <Ionicons name={label === 'Posts' ? 'list-outline' : 'play'} size={14} color={color} />}
                 <Text style={[s.label, { color }]}>{label}</Text>
               </Ripple>
             );
           })}
         </View>
+        <Ripple accessibilityLabel="Search Textmob" accessibilityHint="Search people, posts and topics"
+          style={s.search} onPress={() => navigation.navigate('Search', { focusInput: true })}>
+          <Ionicons name="search-outline" size={23} color={colors.textPrimary} />
+        </Ripple>
         {children}
       </View>
       {!snaps && <FeedModes />}
@@ -70,6 +76,7 @@ export function FeedHeader({ navigation, refresh, snaps = false, children, onPos
 }
 
 const s = StyleSheet.create({
+  search: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   top: { height: 56, gap: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 },
   track: { flexDirection: 'row', padding: 2, gap: 2, borderRadius: 26 },
   choice: { borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },

@@ -8,7 +8,7 @@ export default function MobileHeader() {
   const [exploreOpen, setExploreOpen] = useState(false);
   const [profile, setProfile] = useState(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
-  const currentUser = localStorage.getItem('currentUser');
+  const currentUser = window.textmobUser;
   const isLoggedIn = !!currentUser && currentUser !== 'undefined';
 
   useEffect(() => {

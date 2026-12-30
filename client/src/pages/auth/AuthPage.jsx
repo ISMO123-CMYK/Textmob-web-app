@@ -55,7 +55,7 @@ export default function AuthPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      localStorage.setItem('currentUser', data.user.username);
+
       
       // Reset feed state to prevent "failed to fetch" or stale posts from previous user
       window.__feedState = {

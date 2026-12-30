@@ -111,9 +111,9 @@ async function Mn(e) {
  }
  try {
  let t = await apiFetch(`/profile/${e}`);
- if (t.status === 404 && e === localStorage.currentUser) {
+ if (t.status === 404 && e === window.textmobUser) {
  console.error('Current user not found in database. Redirecting to auth.');
- localStorage.removeItem('currentUser');
+ window.signOutTextmob();
  localStorage.removeItem('currentUserProfilePic');
  if (window.Lexum) window.Lexum.navigate('/auth');
  else window.location.href = '/auth';
@@ -289,7 +289,7 @@ function useMentions(value, inputRef) {
  setQueryInfo({ symbol: '#', start, end: selStart, query: q });
  let timer = setTimeout(async () => {
  try {
- let res = await apiFetch(`/search-suggest?query=${encodeURIComponent(q)}&currentUsername=${localStorage.currentUser || ''}`);
+ let res = await apiFetch(`/search-suggest?query=${encodeURIComponent(q)}&currentUsername=${window.textmobUser || ''}`);
  if (res.ok) {
  setSuggestions((await res.json()) || []);
  setActiveIndex(0);
@@ -2407,7 +2407,7 @@ export default function SnapsContent({ startSnapId, embedded = false, feedMode =
  let [errorMsg, setErrorMsg] = useState('');
  let [isCreatorOpen, setIsCreatorOpen] = useState(false);
  let [startIndex, setStartIndex] = useState(0);
- let currentUser = localStorage.getItem('currentUser') || '';
+ let currentUser = window.textmobUser || '';
 
  useEffect(() => {
  if (!createSnapRequest) return;

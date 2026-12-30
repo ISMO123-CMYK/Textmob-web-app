@@ -27,8 +27,8 @@ function getDeviceInfo() {
 
 async function track(event: string, metadata: Record<string, any> = {}) {
   const u = currentUsername;
-  if (!u) return;
-  const payload = { username: u, event, metadata };
+  if (!u && event !== 'app_open') return;
+  const payload = { username: u, source: Platform.OS === "web" ? "web" : "mobile", event, metadata };
   if (event === 'app_open') {
     payload.metadata.device = getDeviceInfo();
   }

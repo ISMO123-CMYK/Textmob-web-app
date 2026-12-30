@@ -19,13 +19,13 @@ export default function HomeDesktop({ initialView, startSnapId = null }) {
   });
   const [feedMode, setFeedMode] = useState(() => {
     const saved = window.__feedState?.activeTab;
-    if (saved === 'following' && !localStorage.currentUser) return 'foryou';
+    if (saved === 'following' && !window.textmobUser) return 'foryou';
     return saved || 'foryou';
   });
   const [snapsRefreshKey, setSnapsRefreshKey] = useState(0);
   const [createSnapRequest, setCreateSnapRequest] = useState(0);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
-  const currentUser = localStorage.getItem('currentUser');
+  const currentUser = window.textmobUser;
   const isLoggedIn = !!currentUser && currentUser !== 'undefined';
 
   useEffect(() => {

@@ -66,10 +66,10 @@ function AppNavigator({ shareIntentState }: { shareIntentState: any }) {
   }, [appReady]);
 
   useEffect(() => {
-    if (!user?.username || isDisabled) return;
-    initTracking(user.username);
+    if (!appReady || isDisabled) return;
+    initTracking(user?.username || "");
     return stopTracking;
-  }, [user?.username, isDisabled]);
+  }, [appReady, user?.username, isDisabled]);
 
   // The token is keyed by Textmob username — on a fresh install the start
   // prompt can fire before login, so register once auth resolves too.

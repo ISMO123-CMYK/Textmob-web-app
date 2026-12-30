@@ -35,7 +35,7 @@ export default function MobileNav() {
     } catch { return 'posts'; }
   });
   const [currentPath, setCurrentPath] = useState(window.location.pathname);
-  const currentUser = localStorage.getItem('currentUser');
+  const currentUser = window.textmobUser;
   const isLoggedIn = !!currentUser && currentUser !== 'undefined';
 
   // Keep path + active home view in sync without remounting

@@ -66,7 +66,7 @@ module.exports = function install({ app, textDb, db, invalidate, cleanup, notify
     try {
       await textDb.ready;
       const user = await checked(db.from('users').select('*').eq('username', username).maybeSingle());
-      if (!user?.id || user.username !== username || user.password !== password)
+      if (!user?.id || user.username !== username || !require('./passwords').matches(password,user.password))
         return fail(401, 'Check your username and password.');
       if (user.deletion_request && user.deletion_due && String(user.disabled) === 'true')
         return res.json({ scheduledFor: user.deletion_due });
@@ -92,8 +92,8 @@ module.exports = function install({ app, textDb, db, invalidate, cleanup, notify
       // Recheck credentials and identity in the write after the B2 round trip.
       await checked(db.from('users').update({
         disabled: 'true', deletion_request: id, deletion_due: scheduledFor
-      }).eq('id', user.id).eq('username', username).eq('password', password).select('id').single());
-      invalidate(username);
+      }).eq('id', user.id).eq('username', username).eq('password', user.password).select('id').single());
+      await invalidate(username,user.id);
       res.json({ scheduledFor });
       if (typeof user.email === 'string' && /^[^\s,;<>@]+@[^\s,;<>@]+$/.test(user.email)) notify(user.email, scheduledFor);
     } catch {

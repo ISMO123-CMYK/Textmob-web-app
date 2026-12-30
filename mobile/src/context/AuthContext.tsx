@@ -1,8 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { AppState } from 'react-native';
-import { User, loginAPI, signupAPI, getProfileAPI, verifyUserAPI, checkDisabledAPI, isDisabledUser } from '../api/auth';
+import { User, loginAPI, signupAPI, getProfileAPI, checkDisabledAPI, isDisabledUser } from '../api/auth';
 import { Alert } from '../components/Alerts';
-import { clearApiCache } from '../api/client';
+import { clearApiCache, apiFetch, apiPost, sessionToken } from '../api/client';
 import { storage, KEYS } from '../utils/storage';
 import { setPushAccount, unregisterTokenFor, clearPushPreferences } from '../louda/push';
 import { stopLoudaUnreadBridge } from '../louda/unread';
@@ -59,14 +59,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const version = useRef(0);
   const cleanup = useRef(Promise.resolve());
 
-  const resetAccount = useCallback((name: string) => {
+  const resetAccount = useCallback(async (name: string) => {
     version.current++;
     setPushAccount('');
     stopLoudaUnreadBridge();
     clearApiCache();
+    await unregisterTokenFor(name).catch(() => {});
+    const token = await sessionToken();
+    if (token) await apiPost('/api/logout', {}).catch(() => {});
     cleanup.current = Promise.all([
       clearLoudaSession(),
-      unregisterTokenFor(name).catch(() => {}),
       clearPushPreferences(),
       storage.removeSecure(KEYS.CURRENT_USER),
       storage.removeSecure('textmobCallSession'),
@@ -92,11 +94,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const account = version.current;
       const [existsRes, disabledRes] = await Promise.all([
-        verifyUserAPI(name),
+        apiFetch<{username:string}>('/api/session', {cache:'no-store'}, 0),
         checkDisabledAPI(name),
       ]);
       if (!mountedRef.current || account !== version.current) return;
-      if (existsRes.ok && existsRes.data && existsRes.data.exists === false) {
+      if (existsRes.status === 401 || (existsRes.ok && existsRes.data?.username !== name)) {
         await clearSession(name);
         return;
       }
@@ -141,7 +143,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const failSafe = setTimeout(() => { if (mountedRef.current) setIsChecking(false); }, 2500);
     (async () => {
       try {
-        const stored = await storage.getSecure(KEYS.CURRENT_USER);
+        const session = await sessionToken() ? await apiFetch<{username:string}>('/api/session', {cache:'no-store'}, 0) : {ok:false,status:401,data:null};
+        if (account !== version.current) return;
+        const stored = session.ok ? session.data?.username || null : null;
+        if (stored) await storage.setSecure(KEYS.CURRENT_USER, stored);
+        else if (session.status === 401) await storage.removeSecure(KEYS.CURRENT_USER);
         if (account !== version.current) return;
         await migrateLists(stored).catch(() => {});
         if (account !== version.current) return;
@@ -151,7 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (account !== version.current) return;
           let cachedProfile: User | null = null;
           try { cachedProfile = cachedProfileRaw ? JSON.parse(cachedProfileRaw) : null; } catch (e) { /* ignore */ }
-          if (cachedProfile && cachedProfile.username && mountedRef.current) {
+          if (cachedProfile && cachedProfile.username === stored && mountedRef.current) {
             setUser(cachedProfile);
           } else if (mountedRef.current) {
             setUser({ username: stored, fullname: stored, profile_pic: '', id: '', created_at: '' } as User);
@@ -183,7 +189,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(true);
     try {
       const res = await loginAPI(identifier, password);
-      if (res.ok && res.data?.user) {
+      if (res.ok && res.data?.user && res.data.callSession) {
         const { password: _password, ...u } = res.data.user as User & { password?: string };
         // Server returns the raw user row (disabled TEXT "true"/"false").
         if (isDisabledUser(u)) {
@@ -222,7 +228,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (res.data.callSession) {
           await storage.setSecure('textmobCallSession', JSON.stringify({
             username: u.username, token: res.data.callSession,
-          })).catch(() => {});
+          }));
         } else {
           await storage.removeSecure('textmobCallSession').catch(() => {});
         }

@@ -258,7 +258,7 @@ function AboutPanel({ profile }) {
 
 export default function ProfileContent() {
   const readTarget = () => {
-    const currentUser = localStorage.getItem('currentUser') || localStorage.currentUser || '';
+    const currentUser = window.textmobUser || '';
     let target = currentUser;
     const path = window.location.pathname;
     if (path.startsWith('/@')) {
@@ -291,7 +291,7 @@ export default function ProfileContent() {
   const [loadingMore, setLoadingMore] = useState(false);
   const moreRef = useRef(null);
 
-  const currentUser = localStorage.getItem('currentUser') || localStorage.currentUser || '';
+  const currentUser = window.textmobUser || '';
 
   useEffect(() => {
     const onPop = () => setTarget(readTarget());
