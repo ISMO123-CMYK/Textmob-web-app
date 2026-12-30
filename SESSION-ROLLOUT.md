@@ -1,6 +1,6 @@
 # Textmob sign-in and activity rollout
 
-Deploy the API, web build and updated mobile client together. A username saved on a device cannot be upgraded to a session. Existing users will need to sign in again. Older clients cannot use protected operations.
+Deploy the API, web build and updated mobile client together. Keep LOUDA_CALL_SECRET unchanged. At startup, an active account with a valid signed login can exchange it once, preserving its expiry. An active account with a remembered password can sign in automatically. Devices with only a username or cleared credentials must sign in once. Older clients cannot use protected operations.
 
 ## Before deployment
 

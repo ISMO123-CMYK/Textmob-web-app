@@ -175,10 +175,45 @@ export {
 let authenticatedUser = null;
 Object.defineProperty(window,'textmobUser',{get:()=>authenticatedUser,configurable:true});
 
+// Only run once at boot. Never revive a revoked cookie on an ordinary 401.
+export async function restoreAtStartup() {
+  const clearLegacy = () => {
+    for (const key of ['currentUser','textmobCallSession','pendingCredentials','textmobSavedAccounts'])
+      localStorage.removeItem(key);
+  };
+  try {
+    if (await restoreSession()) return clearLegacy();
+    if (authenticatedUser !== null || !sessionRejected) return;
+    const username = localStorage.getItem('currentUser');
+    if (!username) return clearLegacy();
+    const old = JSON.parse(localStorage.getItem('textmobCallSession') || 'null');
+    const options = {method:'POST',credentials:'include',cache:'no-store',redirect:'error'};
+    const headers = {'Content-Type':'application/json','X-Textmob-Web':'1'};
+    if (old?.username===username && typeof old.token==='string' && old.token.includes('.')) {
+      const response = await fetch(API_BASE_URL+'/api/session/upgrade',{
+        ...options,headers:{...headers,Authorization:'Bearer '+old.token},body:JSON.stringify({username})
+      });
+      if (response.ok) { if (await restoreSession()) clearLegacy(); return; }
+      if (response.status!==401) return;
+    }
+    const saved=JSON.parse(localStorage.getItem('textmobSavedAccounts') || '[]');
+    const entry=Array.isArray(saved) && saved.find(a=>a?.username?.toLowerCase()===username.toLowerCase());
+    if (entry && typeof entry.password==='string' && entry.password) {
+      const response=await fetch(API_BASE_URL+'/login',{...options,headers,
+        body:JSON.stringify({identifier:username,password:entry.password,remember:true})});
+      if (response.ok) { if (!await restoreSession()) return; }
+      else if (![400,401,403].includes(response.status)) return;
+    }
+    clearLegacy();
+  } catch { /* Preserve unexchanged credentials through connectivity failures. */ }
+}
+
+let sessionRejected=false;
 export async function restoreSession() {
+  sessionRejected=false;
   try {
     const res = await fetch(API_BASE_URL+'/api/session',{credentials:'include',cache:'no-store',signal:AbortSignal.timeout(60000)});
-    if (res.status===401) authenticatedUser=null;
+    if (res.status===401) { authenticatedUser=null; sessionRejected=true; }
     else if (res.ok) authenticatedUser=(await res.json()).username;
     else return false;
     if (window.textmobUser) window.socket?.connect();

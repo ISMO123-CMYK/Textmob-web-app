@@ -51,11 +51,11 @@ module.exports = function sessions(db) {
     if (!item || item.end < now) attempts.set(key,item={count:0,end:now+60000});
     return ++item.count > max;
   }
-  async function issue(user) {
+  async function issue(user, expires=Date.now()+30*DAY) {
     if (user.id == null || !user.username) throw new Error('Missing account identity');
     const token = randomBytes(32).toString('base64url');
     await checked(db.from('login_sessions').insert({id:digest(token),account:String(user.id),
-      expires:new Date(Date.now()+30*DAY).toISOString()}));
+      expires:new Date(expires).toISOString()}));
     return token;
   }
   async function lookup(token) {
@@ -65,9 +65,43 @@ module.exports = function sessions(db) {
     const user = await checked(db.from('users').select('id,username,disabled').eq('id',row.account).maybeSingle());
     return user && String(user.disabled) !== 'true' ? {...user,expires:Date.parse(row.expires)} : null;
   }
+  // Marker IDs contain a colon, so they can never match a SHA-256 session ID.
+  // Keep them through the last possible expiry of a previous login.
   async function revoke(id) {
+    await checked(db.from('login_sessions').upsert({id:'blocked:'+digest(String(id)),
+      account:'',expires:new Date(Date.now()+30*DAY).toISOString()}));
     await checked(db.from('login_sessions').delete().eq('account',String(id)));
     disconnect('account:'+id);
+  }
+  async function upgrade(req,res,token) {
+    res.set('Cache-Control','no-store');
+    const reject=()=>res.status(401).json({error:'Sign in again'});
+    if (limited('upgrade:'+req.ip,60)) return res.sendStatus(429);
+    if ((process.env.LOUDA_CALL_SECRET || '').length<32 || !token) return reject();
+    const username=require('./loudaCalls').readLoginSession(req.get('authorization'));
+    if (!username || username!==req.body?.username) return reject();
+    const {exp}=JSON.parse(Buffer.from(token.split('.')[0],'base64url').toString());
+    if (!Number.isSafeInteger(exp) || exp>Date.now()+30*DAY) return reject();
+    const user=await checked(db.from('users').select('id,username,disabled,created_at')
+      .eq('username',username).maybeSingle());
+    if (!user || user.username!==username || String(user.disabled)==='true' ||
+        Date.parse(user.created_at)>exp-30*DAY) return reject();
+    const blocked=await checked(db.from('login_sessions').select('id')
+      .eq('id','blocked:'+digest(String(user.id))).maybeSingle());
+    if (blocked) return reject();
+    // Unique insert makes this exchange single-use across restarts and workers.
+    const marker='used:'+digest(token);
+    const {error}=await db.from('login_sessions').insert({id:marker,account:'',expires:new Date(exp).toISOString()});
+    if (error) {
+      if (error.code==='23505' || /unique constraint/i.test(error.message)) return reject();
+      throw error;
+    }
+    const fresh=await issue(user,exp);
+    if (req.get('X-Textmob-Web')==='1') {
+      cookie(res,fresh);
+      return res.json({username});
+    }
+    return res.json({username,callSession:fresh});
   }
   async function guard(req,res,next) {
     try {
@@ -95,6 +129,10 @@ module.exports = function sessions(db) {
       if (path.startsWith('/blackbaze-admin/') || path==='/blackbaze-admin' || path.startsWith('/api/calls/internal/')) return next();
       if (req.get('origin') && !trusted(req.get('origin')) && (cookieToken(req.headers) || path==='/login' && req.get('X-Textmob-Web')))
         return res.sendStatus(403);
+      if (path==='/api/session/upgrade' && req.method==='POST') {
+        if (req.get('origin') && !trusted(req.get('origin'))) return res.sendStatus(403);
+        return await upgrade(req,res,token);
+      }
       if (!token && cookieToken(req.headers)) {
         if (!trusted(req.get('origin')) && req.get('sec-fetch-site')!=='same-origin') return res.sendStatus(403);
         token = cookieToken(req.headers);

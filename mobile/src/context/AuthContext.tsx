@@ -24,6 +24,35 @@ async function migrateLists(owner: string | null) {
   await storage.setStore(marker, '1');
 }
 
+// An old username selects a credential, never an account to trust.
+async function restoreAtStartup(stillCurrent: () => boolean) {
+  const token = await sessionToken();
+  if (token && !token.includes('.')) {
+    return apiFetch<{username:string}>('/api/session', {cache:'no-store'}, 0);
+  }
+  const name = await storage.getSecure(KEYS.CURRENT_USER);
+  const rejected = {ok:false,status:401,data:null};
+  if (!name || !stillCurrent()) return rejected;
+  let fresh: string | undefined;
+  if (token) {
+    const result = await apiPost<{callSession:string}>('/api/session/upgrade',{username:name});
+    if (!result.ok && result.status!==401) return { ...rejected, status:result.status };
+    fresh=result.data?.callSession;
+  }
+  if (!fresh && stillCurrent()) {
+    const saved = JSON.parse(await storage.getStore(KEYS.SAVED_ACCOUNTS) || '[]');
+    const entry = Array.isArray(saved) && saved.find(a=>a?.username?.toLowerCase()===name.toLowerCase());
+    if (!entry || typeof entry.password!=='string' || !entry.password) return rejected;
+    const login = await loginAPI(name,entry.password);
+    if (!login.ok) return { ...rejected,status:login.status };
+    if (login.data?.user?.username!==name) return rejected;
+    fresh=login.data.callSession;
+  }
+  if (!fresh || !stillCurrent()) return rejected;
+  await storage.setSecure('textmobCallSession', JSON.stringify({username:name,token:fresh}));
+  return {ok:true,status:200,data:{username:name}};
+}
+
 interface AuthContextType {
   user: User | null;
   username: string | null;
@@ -143,7 +172,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const failSafe = setTimeout(() => { if (mountedRef.current) setIsChecking(false); }, 2500);
     (async () => {
       try {
-        const session = await sessionToken() ? await apiFetch<{username:string}>('/api/session', {cache:'no-store'}, 0) : {ok:false,status:401,data:null};
+        const session = await restoreAtStartup(() => mountedRef.current && account===version.current);
         if (account !== version.current) return;
         const stored = session.ok ? session.data?.username || null : null;
         if (stored) await storage.setSecure(KEYS.CURRENT_USER, stored);

@@ -65,3 +65,45 @@ test('upgrading a credential returns and replicates the new row even when the fi
   assert(stale.error);
   assert.equal(engine.rawAll('SELECT password FROM users')[0].password,'after');
 });
+
+test('old signed logins migrate once and cannot outlive revocation', async t=>{
+  const engine=new Engine(':memory:');
+  t.after(()=>engine.db.close());
+  const db=new TextDbClient({engine,ns:'main',ready:Promise.resolve()});
+  engine.createTable('users',{username:'text',disabled:'bool',created_at:'text'});
+  engine.insertRows('users',[{id:'1',username:'cara',disabled:false,created_at:'2020-01-01T00:00:00Z'}]);
+  const auth=sessions(db);
+  const app=express();
+  app.use(express.json());
+  auth.attach(app,{use(){}});
+  const server=app.listen(0,'127.0.0.1');
+  t.after(()=>server.close());
+  await new Promise(resolve=>server.once('listening',resolve));
+  const previous=process.env.LOUDA_CALL_SECRET;
+  t.after(()=>{if(previous===undefined)delete process.env.LOUDA_CALL_SECRET;else process.env.LOUDA_CALL_SECRET=previous});
+  process.env.LOUDA_CALL_SECRET=require('node:crypto').randomBytes(32).toString('hex');
+  const {createLoginSession}=require('./loudaCalls');
+  function exchange(token,username='cara',web=false) {
+    return fetch('http://127.0.0.1:'+server.address().port+'/api/session/upgrade',{
+      method:'POST',headers:{authorization:'Bearer '+token,'Content-Type':'application/json',
+        ...(web?{'X-Textmob-Web':'1',origin:'https://textmob.web.app'}:{})},body:JSON.stringify({username})
+    });
+  }
+  const old=createLoginSession('cara');
+  assert.equal((await exchange('cara')).status,401);
+  assert.equal((await exchange(old,'other')).status,401);
+  assert.equal((await exchange(old+'x')).status,401);
+  const response=await exchange(old);
+  assert.equal(response.status,200);
+  const native=await response.json();
+  assert.equal((await auth.lookup(native.callSession)).username,'cara');
+  assert.equal((await exchange(old)).status,401);
+  const webResponse=await exchange(createLoginSession('cara'),'cara',true);
+  assert.equal(webResponse.status,200);
+  assert.match(webResponse.headers.get('set-cookie'),/HttpOnly/);
+  assert.deepEqual(await webResponse.json(),{username:'cara'});
+  const unused=createLoginSession('cara');
+  await auth.revoke('1');
+  assert.equal((await exchange(unused)).status,401);
+  assert.equal(await auth.lookup(native.callSession),null);
+});
