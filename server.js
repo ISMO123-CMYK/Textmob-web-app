@@ -6346,7 +6346,7 @@ async function groqChat(messages, options = {}) {
     await new Promise(r => setTimeout(r, 100 + Math.random() * 200));
     try {
       const client = getGroqClient();
-      const res = await client.chat.completions.create({ model, messages, temperature, max_tokens });
+      const res = await client.chat.completions.create({ model, messages, temperature, max_tokens, ...(options.json ? { response_format: { type: "json_object" } } : {}) });
       if (res?.choices?.[0]?.message?.content) {
         return res.choices[0].message.content.trim();
       }
@@ -6362,6 +6362,7 @@ async function groqChat(messages, options = {}) {
 }
 
 // ─── Post Moderation ─────────────────────────────────────────────────────
+const ageCheck = require('./server/ageCheck').register(app, supabase, groqChat);
 const POST_CATEGORIES = ['music', 'sports', 'gaming', 'news', 'education', 'entertainment', 'technology', 'fashion', 'art', 'food', 'travel', 'lifestyle', 'comedy', 'science', 'business', 'health', 'other'];
 
 async function analyzePost(text, mediaUrls, currentPostId) {
@@ -15622,12 +15623,15 @@ app.get("/api/admin/verification-requests", async (req, res) => {
   }
 });
 
-app.post("/api/admin/verification-update", async (req, res) => {
+app.post("/api/admin/verification-update", ageCheck.admin, async (req, res) => {
   try {
     const { id, status } = req.body;
     if (!id || !['ACCEPTED', 'REJECTED'].includes(status)) return res.status(400).json({ error: "Invalid request" });
     const updates = { status, updated_at: new Date().toISOString() };
     if (status === 'ACCEPTED') {
+      const {data:pending} = await supabase.from('verification_requests').select('user_id,users(profile_type)').eq('id',id).single();
+      if (pending?.users?.profile_type?.toLowerCase() !== 'organisation' || !(await ageCheck.approved(pending.user_id)))
+        return res.status(403).json({error:'A recent successful age check is required.'});
       const oneMonthFromNow = new Date();
       oneMonthFromNow.setMonth(oneMonthFromNow.getMonth() + 1);
       updates.verified_until = oneMonthFromNow.toISOString();
@@ -15709,7 +15713,7 @@ app.post("/api/admin/user/update-coins", async (req, res) => {
 
 // ── NEW ADMIN ENDPOINTS ──────────────────────────────────────────────────────
 
-app.post("/api/admin/user/set-verified", async (req, res) => {
+app.post("/api/admin/user/set-verified", ageCheck.admin, async (req, res) => {
   try {
     const { userId, verified } = req.body;
     if (!userId) return res.status(400).json({ error: "User ID required" });
@@ -15720,6 +15724,7 @@ app.post("/api/admin/user/set-verified", async (req, res) => {
       .eq("id", userId)
       .single();
     if (fetchErr) throw fetchErr;
+    if (verified && !(await ageCheck.approved(user.id))) return res.status(403).json({error:'A recent successful age check is required.'});
     if (verified && String(user.profile_type || "").toLowerCase() !== "organisation") {
       return res.status(403).json({ error: "Only Organisation accounts can become Textmob Plus members." });
     }
@@ -16122,6 +16127,7 @@ app.post("/api/devpay/checkout", express.json(), async (req, res) => {
     if (userErr || !user) return res.status(404).json({ error: "User not found" });
     if (String(user.profile_type || "").toLowerCase() !== "organisation") return res.status(403).json({ error: "Create or switch to an Organisation account before joining Textmob Plus." });
 
+    if (!(await ageCheck.approved(user.id))) return res.status(403).json({error:'Complete age verification first.'});
     // Check for existing active verification request
     const now = new Date().toISOString();
     const { data: activeReq } = await supabase
@@ -16198,6 +16204,7 @@ app.post("/webhooks/devpay", express.json(), async (req, res) => {
       return res.status(200).send("OK");
     }
 
+    if (!(await ageCheck.approved(textmob_user_id))) return res.status(403).send('Age check required');
     if (type !== "textmob_plus") {
       console.warn(`[DEVPAy WEBHOOK] Unexpected metadata type: ${type}`);
       return res.status(200).send('OK');

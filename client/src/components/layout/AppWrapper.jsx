@@ -99,13 +99,9 @@ function DisabledScreen() {
             </p>
             <div style={STYLES.appealBox}>
               <div style={STYLES.appealTitle}>&#128172; Contact Support</div>
-              <a href="https://wa.me/2347087421125?text=I%20want%20to%20appeal%20my%20suspended%20Textmob%20account" target="_blank" rel="noreferrer" style={STYLES.whatsappBtn}>
+              <a href="https://wa.me/2347087421125?text=I%20want%20to%20appeal%20my%20suspended%20Textmob%20account" target="_blank" rel="noreferrer" style={{...STYLES.whatsappBtn, marginBottom: 0}}>
                 <span style={{fontSize:20}}>&#128242;</span>
-                07087421125
-              </a>
-              <a href="https://wa.me/2347050578132?text=I%20want%20to%20appeal%20my%20suspended%20Textmob%20account" target="_blank" rel="noreferrer" style={{...STYLES.whatsappBtn, marginBottom: 0}}>
-                <span style={{fontSize:20}}>&#128242;</span>
-                070505781322
+                Appeal on WhatsApp
               </a>
             </div>
           </div>

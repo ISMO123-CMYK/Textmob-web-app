@@ -14,7 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../context/ThemeContext';
 import { LIVE_STREAMING_ENABLED } from '../../config/live';
 import { useAuth } from '../../context/AuthContext';
-import { KEYS } from '../../utils/storage';
+import { KEYS, storage } from '../../utils/storage';
 import {
   getAccountStatsAPI, getProfileAPI, updateProfileAPI,
   changePasswordAPI, updateProfileTypeAPI,
@@ -350,10 +350,9 @@ function ReportTab({ username, colors }: any) {
 }
 
 function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
+  const [opening, setOpening] = useState(false);
   const [status, setStatus] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [waNumber, setWaNumber] = useState(() => Math.random() < 0.5 ? '2347057581322' : '2347087421125');
-
   useEffect(() => {
     async function checkStatus() {
       try {
@@ -377,9 +376,22 @@ function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
     ? Math.max(0, Math.ceil((new Date(status.verified_until).getTime() - Date.now()) / 86400000))
     : 0;
 
-  const waMessage = `I want to pay for the verified badge on Textmob. Username: @${username || ''} (Fee: ₦1000)`;
-  const waLink = `https://wa.me/${waNumber}?text=${encodeURIComponent(waMessage)}`;
-  const waDisplay = waNumber === '2347057581322' ? '+234 705 758 1322' : '+234 708 742 1125';
+  async function beginAgeCheck() {
+    if (opening) return;
+    setOpening(true);
+    try {
+      const session = JSON.parse(await storage.getSecure('textmobCallSession') || 'null');
+      if (!session?.token || session.username !== username) throw Error('Sign in again to verify your age.');
+      const base = 'https://asilfcismail.onrender.com';
+      const response = await fetch(base + '/api/age/ticket', { method: 'POST', headers: { Authorization: 'Bearer ' + session.token } });
+      const result = await response.json();
+      if (!response.ok || !result.ticket) throw Error(result.error || 'Try again in a few minutes.');
+      await Linking.openURL(base + '/verify-age#' + result.ticket);
+    } catch (error) {
+      Alert.alert('Age check', error instanceof Error ? error.message : 'Please try again.');
+    } finally { setOpening(false); }
+  }
+
 
   return (
     <ScrollView style={{ padding: 16 }}>
@@ -397,8 +409,8 @@ function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
           <View style={{ backgroundColor: '#DDE4FE', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 12, marginBottom: 12 }}>
             <Text style={{ color: '#2B3EE8', fontSize: 11, fontWeight: '600' }}>Renews at ₦1000/month via WhatsApp</Text>
           </View>
-          <Ripple onPress={() => Linking.openURL(waLink)} style={{ backgroundColor: '#2B3EE8', paddingVertical: 12, paddingHorizontal: 24, borderRadius: 12 }}>
-            <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>Renew via WhatsApp</Text>
+          <Ripple disabled={opening} onPress={beginAgeCheck} style={{ backgroundColor: '#2B3EE8', paddingVertical: 12, paddingHorizontal: 24, borderRadius: 12 }}>
+            <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>Check age to renew</Text>
           </Ripple>
         </View>
       )}
@@ -411,7 +423,7 @@ function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
             </View>
             <Text style={{ fontWeight: '700', fontSize: 16, color: colors.textPrimary, marginBottom: 4 }}>Get Verified on Textmob</Text>
             <Text style={{ color: colors.textSecondary, fontSize: 13, textAlign: 'center', marginBottom: 20 }}>
-              Stand out with a blue tick. Build trust and credibility.{'\n'}You'll be redirected through WhatsApp to complete your payment.
+              Stand out with a blue tick. Build trust and credibility.{'\n'}14+ only. Confirm your birth date and blink on camera before payment.
             </Text>
 
             <View style={{ width: '100%', backgroundColor: isDark ? '#1a1a2e' : '#f8fafc', borderRadius: 12, padding: 16, marginBottom: 20 }}>
@@ -430,21 +442,15 @@ function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
             </View>
 
             <Ripple
-              onPress={() => Linking.openURL(waLink)}
+              disabled={opening} onPress={beginAgeCheck}
               style={{ width: '100%', height: 48, backgroundColor: '#2B3EE8', borderRadius: 12, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 }}
             >
-              <Ionicons name="logo-whatsapp" size={18} color="#fff" />
-              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14 }}>Pay ₦1000 via WhatsApp</Text>
+              <Ionicons name="camera-outline" size={18} color="#fff" />
+              <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14 }}>{opening ? 'Opening…' : 'Start age check'}</Text>
             </Ripple>
-            <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 8, textAlign: 'center' }}>
-              You'll chat with {waDisplay}
-            </Text>
-            <Text onPress={() => setWaNumber(n => n === '2347057581322' ? '2347087421125' : '2347057581322')} style={{ padding: 12, color: colors.primary, fontWeight: '700' }}>
-              Use other line
-            </Text>
           </View>
           <View style={{ borderTopWidth: 1, borderTopColor: colors.border, paddingHorizontal: 16, paddingVertical: 12, backgroundColor: isDark ? '#1a1a2e' : '#f8fafc' }}>
-            <Text style={{ fontSize: 11, color: colors.textSecondary, textAlign: 'center' }}>Manual verification — our team confirms your payment on WhatsApp and activates your badge (valid 30 days).</Text>
+            <Text style={{ fontSize: 11, color: colors.textSecondary, textAlign: 'center' }}>Our team confirms your payment on WhatsApp and activates your badge (valid 30 days).</Text>
           </View>
         </View>
       )}

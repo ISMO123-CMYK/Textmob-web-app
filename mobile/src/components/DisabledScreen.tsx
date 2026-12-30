@@ -12,12 +12,8 @@ import { useAuth } from '../context/AuthContext';
 
 const APPEAL_LINKS = [
   {
-    label: '07087421125',
+    label: 'Appeal on WhatsApp',
     url: 'https://wa.me/2347087421125?text=I%20want%20to%20appeal%20my%20suspended%20Textmob%20account',
-  },
-  {
-    label: '070505781322',
-    url: 'https://wa.me/2347050578132?text=I%20want%20to%20appeal%20my%20suspended%20Textmob%20account',
   },
 ];
 

@@ -296,6 +296,7 @@
             <div class="nav-item" data-tab="payouts" onclick="switchTab('payouts')">
                 <span class="icon">&#36;</span> Payouts
             </div>
+            <div class="nav-item" data-tab="faces" onclick="switchTab('faces')">Faces</div>
             <div class="nav-item" data-tab="verification" onclick="switchTab('verification')">
                 <span class="icon">&#10003;</span> Verification
             </div>
@@ -440,6 +441,14 @@
         </div>
 
         <!-- VERIFICATION -->
+        <div id="section-faces" class="section">
+          <form id="reviewAccess" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:22px">
+            <a href="/blackbaze-admin" target="_blank" rel="noopener">Sign in to TextDB Admin</a>
+            <button class="btn" type="submit">Load submissions</button>
+            <button class="btn" type="button" onclick="lockFaces()">Hide photos</button>
+          </form>
+          <div id="faceList" aria-live="polite">Use your TextDB Admin session to load submissions from the last 24 hours.</div>
+        </div>
         <div id="section-verification" class="section">
             <div class="section-card">
                 <div class="card-header"><h3>Pending Requests</h3></div>
@@ -567,7 +576,60 @@ function setPageTitle(title, sub){
     document.getElementById('pageSubtitle').textContent = sub || '';
 }
 
+let reviewGeneration=0;
+const faceList=document.getElementById('faceList');
+function lockFaces(){
+    reviewGeneration++;
+    faceList.textContent='Photos hidden.';
+}
+function reviewerHeaders(){
+    return {'Content-Type':'application/json',Authorization:'Bearer '+(localStorage.getItem('tdb_admin_token')||'')};
+}
+document.getElementById('reviewAccess').onsubmit=async event=>{
+    event.preventDefault();
+    const generation=++reviewGeneration;
+    faceList.textContent='Loading submissions…';
+    try{
+        const response=await fetch('/api/admin/faces',{headers:reviewerHeaders()});
+        if(!response.ok) throw Error();
+        const rows=await response.json();
+        if(generation!==reviewGeneration)return;
+        faceList.textContent=rows.length?'':'No submissions in the last 24 hours.';
+        for(const row of rows){
+            const details=document.createElement('details');
+            details.style.cssText='padding:18px 6px;border-bottom:1px solid #8899aa55';
+            const summary=document.createElement('summary');
+            summary.style.cursor='pointer';
+            const user=row.users||{};
+            summary.textContent=[user.fullname||'Unknown', '@'+(user.username||'unavailable'),user.profile_type,'ID '+row.user_id,row.status,new Date(row.created_at).toLocaleString()].join(' · ');
+            const gallery=document.createElement('div');
+            gallery.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:12px;margin-top:16px';
+            details.append(summary,gallery);
+            faceList.append(details);
+            details.ontoggle=async()=>{
+                gallery.replaceChildren();
+                if(!details.open || generation!==reviewGeneration)return;
+                gallery.textContent='Loading full photos…';
+                try{
+                    const response=await fetch('/api/admin/faces/photo?id='+encodeURIComponent(row.id),{headers:reviewerHeaders()});
+                    if(!response.ok)throw Error();
+                    const {frames}=await response.json();
+                    if(!details.open || generation!==reviewGeneration)return;
+                    gallery.replaceChildren(...frames.map((frame,i)=>{
+                        const img=new Image();
+                        img.src='data:image/jpeg;base64,'+frame;
+                        img.alt='Full camera frame '+(i+1);
+                        img.style.cssText='width:100%;height:auto;object-fit:contain;border-radius:12px';
+                        return img;
+                    }));
+                }catch{gallery.textContent='Photos expired or unavailable.'}
+            };
+        }
+    }catch{if(generation===reviewGeneration)faceList.textContent='Could not load photos. Check your TextDB Admin sign-in.'}
+};
+window.addEventListener('pagehide',lockFaces);
 function switchTab(tab){
+    if(tab!=='faces')lockFaces();
     document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
     document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
     const navEl = document.querySelector(`.nav-item[data-tab="${tab}"]`);
@@ -579,7 +641,7 @@ function switchTab(tab){
 
     const labels={users:['Users','Manage all platform users'],posts:['Posts','Moderate platform content'],
         payouts:['Payouts','Process withdrawal requests'],eligible:['Eligible','Users eligible for withdrawal'],
-        verification:['Verification','Review verification requests'],halloffame:['Hall of Fame','Top users & analytics'],
+        faces:['Faces','Age checks · last 24 hours'],verification:['Verification','Review verification requests'],halloffame:['Hall of Fame','Top users & analytics'],
         app:['App Updates','Version & update channel']};
     const [t,s]=labels[tab]||['Dashboard',''];
     setPageTitle(t,s);
@@ -829,7 +891,7 @@ async function toggleUser(id,cur){
 
 async function toggleVerified(id,val){
     if(!confirm(`${val?'Verify':'Remove verification from'} this user?${val?' They will be notified.':''}`)) return;
-    try{const r=await fetch('/api/admin/user/set-verified',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:id,verified:val})});if(r.ok)fetchData();else{alert((await r.json()).error||'Failed')}}catch(e){alert('Error')}
+    try{const r=await fetch('/api/admin/user/set-verified',{method:'POST',headers:reviewerHeaders(),body:JSON.stringify({userId:id,verified:val})});if(r.ok)fetchData();else{alert((await r.json()).error||'Failed')}}catch(e){alert('Error')}
 }
 
 async function viewUserDetails(id){
@@ -882,7 +944,7 @@ async function saveCoins(){
 
 async function updateVerification(id,s){
     if(!confirm(`Mark as ${s}?`)) return;
-    try{const r=await fetch('/api/admin/verification-update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,status:s})});if(r.ok){fetchVerificationRequests();alert('Updated')}else alert('Failed')}catch(e){alert('Error')}
+    try{const r=await fetch('/api/admin/verification-update',{method:'POST',headers:reviewerHeaders(),body:JSON.stringify({id,status:s})});if(r.ok){fetchVerificationRequests();alert('Updated')}else alert('Failed')}catch(e){alert('Error')}
 }
 
 async function fetchVerificationRequests(){

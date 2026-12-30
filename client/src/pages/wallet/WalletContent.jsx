@@ -574,7 +574,7 @@ export default function WalletContent() {
                           type="text"
                           value={payoutDetails.bank}
                           onChange={e => setPayoutDetails({ ...payoutDetails, bank: e.target.value })}
-                          placeholder="e.g. Opay, Kuda, Zenith..."
+                          placeholder="e.g. Kuda, Zenith..."
                           className="w-full px-4 py-2.5 bg-gray-50 rounded-lg text-sm outline-none focus:ring-2 focus:ring-brand-200 transition-all text-gray-800"
                         />
                       </div>

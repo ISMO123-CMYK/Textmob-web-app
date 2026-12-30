@@ -107,8 +107,17 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
   }, [request, invite, userId, username, client]);
 
   const call = state.call;
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    setElapsed(0);
+    if (call?.phase !== 'active') return;
+    const start = Date.now();
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [call?.id, call?.phase]);
+  const duration = [Math.floor(elapsed / 60), elapsed % 60].map(n => String(n).padStart(2, '0')).join(':');
   const profileTitle = call?.media === 'video' ? 'Video call' : 'Voice call';
-  const phase = call && { incoming: 'Incoming', dialing: 'Ringing…', connecting: 'Connecting…', active: 'Connected' }[call.phase];
+  const phase = call && { incoming: 'Incoming', dialing: 'Ringing…', connecting: 'Connecting…', active: duration }[call.phase];
   const dismiss = () => {
     if (call && call.phase !== 'incoming') { setMinimized(true); return; }
     if (invite && !call && state.connecting) client.disconnect();
@@ -121,6 +130,17 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
       style={[s.button, { backgroundColor: opts?.fill || p.pageBg, opacity: opts?.disabled ? 0.5 : 1 }]}>
       {opts?.icon || <Text style={{ color: opts?.fill ? '#fff' : p.text, fontWeight: '700' }}>{label}</Text>}
     </Ripple>;
+
+  function control(label: string, run: () => void, icon: 'phone' | 'video' | 'mic', fill: string, disabled = false) {
+    const Glyph = Icons[icon];
+    return <Ripple accessibilityLabel={label} accessibilityRole="button" disabled={disabled} onPress={run}
+      style={{ alignItems: 'center', gap: 7, opacity: disabled ? 0.5 : 1 }}>
+      <View style={{ width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', backgroundColor: fill, transform: [{rotate: fill === '#db3645' ? '135deg' : '0deg'}] }}>
+        <Glyph size={23} color={fill === 'white' ? '#102324' : 'white'} />
+      </View>
+      <Text style={{ color: 'white', fontSize: 12 }}>{label}</Text>
+    </Ripple>;
+  }
 
   const backgroundAudio = state.remote ? <View pointerEvents="none" style={s.hiddenAudio}><CallStream stream={state.remote} /></View> : null;
   if (!request && !call) return null;
@@ -143,28 +163,32 @@ export function CallsScreen({ userId, contacts, request, invite, close }: {
   return <>
     {backgroundAudio}
     <Modal visible transparent animationType="fade" onRequestClose={dismiss}>
-    <View style={s.backdrop}>
-      <View style={[s.sheet, { backgroundColor: p.card }]}>
+    <View style={[s.backdrop, call && { padding: 0, backgroundColor: '#0b2426' }]}>
+      <View style={[s.sheet, call ? { flex: 1, maxHeight: '100%', maxWidth: 620, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 18, backgroundColor: '#0b2426' } : { backgroundColor: p.card }]}>
         <View style={s.header}>
-          <Text style={[s.heading, { color: p.text }]}>{call ? profileTitle : 'Calls'}</Text>
+          <Text style={[s.heading, { color: call ? '#bcdbd6' : p.text }]}>{call ? profileTitle : 'Calls'}</Text>
           {action(call && call.phase !== 'incoming' ? 'Minimize call' : 'Close calls', dismiss, { icon: call && call.phase !== 'incoming' ? <Icons.chevronDown size={18} color={p.text} /> : <Icons.x size={18} color={p.text} /> })}
         </View>
-        {(authError || state.error || state.result) ? <Text accessibilityLiveRegion="polite" style={{ color: p.textMuted }}>{authError || state.error || state.result}</Text> : null}
+        {(authError || state.error || state.result) ? <Text accessibilityLiveRegion="polite" style={{ color: call ? "white" : p.textMuted }}>{authError || state.error || state.result}</Text> : null}
         {call ? <>
-          <Text numberOfLines={1} style={[s.heading, { color: p.text }]}>{call.name}</Text>
-          <Text accessibilityLiveRegion="polite" style={{ color: p.textMuted }}>{phase}</Text>
+          <Text numberOfLines={1} style={{ textAlign: 'center', fontSize: 30, color: 'white', fontWeight: '600' }}>{call.name}</Text>
+          <Text style={{ textAlign: 'center', fontVariant: ['tabular-nums'], color: '#c3e7df' }}>{phase}</Text>
           {call.media === 'video' && (state.local || state.remote) ? <View style={s.video}>
             {state.remote ? <CallStream stream={state.remote} video muted /> : null}
-            {state.local && !state.cameraOff ? <View style={s.preview}><CallStream stream={state.local} video muted mirror /></View> : null}
-          </View> : null}
+            {state.local && !state.cameraOff ? <View style={state.remote ? s.preview : StyleSheet.absoluteFill}><CallStream stream={state.local} video muted mirror /></View> : null}
+          </View> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+            <View style={{ width: 138, height: 138, borderRadius: 69, backgroundColor: '#17685e', borderWidth: 7, borderColor: '#18413f', alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ color: 'white', fontSize: 52 }}>{call.name.slice(0,1).toUpperCase()}</Text>
+            </View>
+          </View>}
           <View style={s.actions}>
             {call.phase === 'incoming'
-              ? action('Answer', client.answer, { fill: '#047857', disabled: state.connecting })
+              ? control('Answer', client.answer, 'phone', '#078866', state.connecting)
               : <>
-                {action(state.muted ? 'Unmute' : 'Mute', client.toggleMute)}
-                {call.media === 'video' ? action(state.cameraOff ? 'Camera on' : 'Camera off', client.toggleCamera) : null}
+                {control(state.muted ? 'Unmute' : 'Mute', client.toggleMute, 'mic', state.muted ? 'white' : '#344d50', !state.local)}
+                {call.media === 'video' ? control(state.cameraOff ? 'Camera on' : 'Camera off', client.toggleCamera, 'video', state.cameraOff ? 'white' : '#344d50', !state.local) : null}
               </>}
-            {action(call.phase === 'incoming' ? 'Decline' : 'End call', client.end, { fill: '#b91c1c' })}
+            {control(call.phase === 'incoming' ? 'Decline' : 'End call', client.end, 'phone', '#db3645')}
           </View>
         </> : !URL ? <Text style={{ color: p.textMuted }}>Calling is unavailable on this server.</Text>
           : invite ? (state.connecting ? <Text style={{ color: p.textMuted }}>Opening call…</Text> : null)
@@ -197,10 +221,10 @@ const s = StyleSheet.create({
   sheet: { width: '100%', maxWidth: 450, maxHeight: '87%', borderRadius: 18, padding: 16, gap: 10 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   heading: { fontSize: 19, fontWeight: '700' },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  actions: { flexDirection: 'row', justifyContent: 'space-evenly', flexWrap: 'wrap', gap: 8, backgroundColor: '#183537', borderRadius: 32, paddingVertical: 16 },
   button: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22, paddingHorizontal: 12 },
   input: { minHeight: 44, borderRadius: 10, paddingHorizontal: 12 },
   contact: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 },
-  video: { aspectRatio: 16 / 9, backgroundColor: '#000', borderRadius: 12, overflow: 'hidden' },
+  video: { flex: 1, backgroundColor: '#000', borderRadius: 12, overflow: 'hidden' },
   preview: { position: 'absolute', bottom: 8, right: 8, width: '25%', aspectRatio: 4 / 3, borderRadius: 6, overflow: 'hidden' },
 });

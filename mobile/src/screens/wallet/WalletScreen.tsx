@@ -482,7 +482,7 @@ export default function WalletScreen({ navigation }: { navigation: any }) {
                 <>
                   <Text style={[s.fieldLabel, { color: colors.textSecondary }]}>Bank Name</Text>
                   <TextInput style={[s.input, { backgroundColor: isDark ? '#303030' : '#f9fafb', color: colors.textPrimary }]}
-                    placeholder="e.g. Opay, Kuda, Zenith..." placeholderTextColor={colors.textSecondary}
+                    placeholder="e.g. Kuda, Zenith..." placeholderTextColor={colors.textSecondary}
                     value={payoutDetails.bank} onChangeText={t => setPayoutDetails(p => ({ ...p, bank: t }))}
                   />
                   <Text style={[s.fieldLabel, { color: colors.textSecondary }]}>Account Number</Text>

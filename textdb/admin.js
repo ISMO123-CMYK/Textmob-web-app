@@ -299,4 +299,4 @@ function createAdminRouter(textDb) {
   return router;
 }
 
-module.exports = { createAdminRouter };
+module.exports = { createAdminRouter, verifyToken };

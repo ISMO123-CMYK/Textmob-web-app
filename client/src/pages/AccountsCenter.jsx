@@ -369,11 +369,9 @@ export default function AccountsCenter({ initialTab }) {
 
 // ─── Verification ─────────────────────────────────────────────────────────────
 function VerificationTab({ username, profile, accent, setTab }) {
+  const [opening, setOpening] = useState(false);
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [waNumber, setWaNumber] = useState(() =>
-    Math.random() < 0.5 ? '2347057581322' : '2347087421125'
-  );
   const isOrg = String(profile && profile.profile_type || "").toLowerCase() === "organisation";
 
   useEffect(() => {
@@ -400,9 +398,21 @@ function VerificationTab({ username, profile, accent, setTab }) {
   const daysLeft = status && status.verified_until
     ? Math.max(0, Math.ceil((new Date(status.verified_until).getTime() - Date.now()) / 86400000))
     : 0;
-  const waMessage = "I want to " + (isVerified ? "renew" : "get") + " Account Verification. Username: @" + (username || "") + ". Monthly fee: ₦1,000.";
-  const waLink = "https://wa.me/" + waNumber + "?text=" + encodeURIComponent(waMessage);
-  const waDisplay = waNumber === "2347057581322" ? "+234 705 758 1322" : "+234 708 742 1125";
+  async function beginAgeCheck() {
+    if (opening) return;
+    setOpening(true);
+    try {
+      const session = JSON.parse(localStorage.getItem('textmobCallSession') || 'null');
+      if (!session?.token || session.username !== username) throw Error('Sign in again to verify your age.');
+      const base = 'https://asilfcismail.onrender.com';
+      const response = await fetch(base + '/api/age/ticket', { method: 'POST', headers: { Authorization: 'Bearer ' + session.token } });
+      const result = await response.json();
+      if (!response.ok || !result.ticket) throw Error(result.error || 'Try again in a few minutes.');
+      window.location.assign(base + '/verify-age#' + result.ticket);
+    } catch (error) {
+      window.alert(error.message || 'Age check unavailable.');
+    } finally { setOpening(false); }
+  }
 
   if (loading) {
     return <div className="rounded-lg border border-gray-200 bg-white p-5 text-xs text-gray-500">Checking verification status…</div>;
@@ -438,22 +448,20 @@ function VerificationTab({ username, profile, accent, setTab }) {
               <p className="text-sm font-bold text-brand-700">Your account is Verified</p>
               <p className="mt-1 text-xs text-gray-600">{daysLeft > 0 ? daysLeft + " days remaining." : "Your verification is nearing expiry."} Your blue tick, creator earnings, and verified tools are active.</p>
             </div>
-            <a href={waLink} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center justify-center rounded-lg bg-brand-600 px-4 text-xs font-bold text-white hover:bg-brand-700">Renew verification · ₦1,000</a>
+            <button type="button" disabled={opening} onClick={beginAgeCheck} className="inline-flex h-9 items-center justify-center rounded-lg bg-brand-600 px-4 text-xs font-bold text-white hover:bg-brand-700">{opening ? 'Opening…' : 'Check age to renew'}</button>
           </div>
         ) : (
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-sm font-bold text-gray-900">Get Verified</p>
-              <p className="mt-1 text-[11px] text-gray-500">Manual activation through our team on WhatsApp.</p>
+              <p className="mt-1 text-[11px] text-gray-500">14+ only · Confirm your birth date and blink on camera before payment.</p>
               <p className="mt-1 text-lg font-black text-brand-600">₦1,000 <span className="text-[10px] font-medium text-gray-400">/ month</span></p>
             </div>
-            <a href={waLink} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-brand-600 px-4 text-xs font-bold text-white hover:bg-brand-700">Continue on WhatsApp</a>
+            <button type="button" disabled={opening} onClick={beginAgeCheck} className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-brand-600 px-4 text-xs font-bold text-white hover:bg-brand-700">{opening ? 'Opening…' : 'Start age check'}</button>
           </div>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3 text-[10px] text-gray-500">
-          <span>WhatsApp support: <strong className="text-gray-700">{waDisplay}</strong></span>
-          <button type="button" onClick={() => setWaNumber(function(previous){ return previous === "2347057581322" ? "2347087421125" : "2347057581322"; })} className="font-semibold text-brand-600 hover:underline">Use other line</button>
-          <span className="w-full text-gray-400">Our team confirms payment manually and activates your verification and blue tick for 30 days.</span>
+          <span className="w-full text-gray-400">After the check, pay on WhatsApp. Our team confirms payment manually and activates your verification and blue tick for 30 days.</span>
         </div>
       </div>
 
@@ -1257,7 +1265,7 @@ function WalletTab({ username, stats, posts = [], isOrg, accent, verified, setTa
               <input
                 value={details.bank}
                 onChange={e => setDetails(Object.assign({}, details, { bank: e.target.value }))}
-                placeholder="Bank Name (e.g. GTBank, OPay, Zenith)"
+                placeholder="Bank Name (e.g. GTBank, Zenith)"
                 className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 px-3 text-xs"
               />
               <input

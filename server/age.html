@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Age check · Textmob</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5fb;color:#142039;font:16px/1.5 system-ui}
+main{max-width:480px;margin:4vh auto;padding:clamp(20px,6vw,36px);background:white;border-radius:26px;box-shadow:0 14px 60px #1929510d}
+header{display:flex;justify-content:space-between;color:#3042d4;font-weight:750}small,p{color:#536179}h1{letter-spacing:-1px;line-height:1.16;margin-bottom:12px}
+label{display:block;margin:14px 0;font-weight:600;font-size:14px}
+input:not([type=checkbox]),button,a{display:block;width:100%;padding:14px;border-radius:14px;font:inherit}
+input:not([type=checkbox]){border:1px solid #cbd4e5;margin-top:5px;background:white;color:inherit;min-height:50px}
+input[type=checkbox]{accent-color:#3143de;width:18px;height:18px;vertical-align:middle}
+button,a{cursor:pointer;background:#3042d4;color:white;border:none;font-weight:700;text-align:center;text-decoration:none;margin-top:12px}
+button:disabled{opacity:.55;cursor:wait}button.secondary{background:#eff2fa;color:#243564}
+#lens{position:relative;overflow:hidden;border-radius:22px;background:#13202b}
+video{width:100%;height:42vh;display:block;object-fit:contain;transform:scaleX(-1)}
+#oval{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;border:3px solid white;box-shadow:0 0 0 600px #101d30db}
+#cue{text-align:center;font-size:21px;font-weight:bold;margin:14px 0}
+#frames{display:grid;gap:6px;grid-template-columns:repeat(3,1fr)}img{width:100%;border-radius:10px}
+#notice{color:#ae253c;font-weight:600}#pay{background:#087659}[hidden]{display:none!important}
+</style>
+<main>
+<header>Textmob <small id="step">1 / 3 · Account</small></header>
+<h1 id="title">Confirm your age</h1>
+<p id="hint">You must be 14 or older to get verified. Enter your birth date before using the camera.</p>
+<form id="form">
+<label>Date of birth<input id="birth" required type="date"></label>
+<label><input type="checkbox" required> I agree to send three full camera frames, including the background, to Groq for blink and age estimation. Textmob stores them for reviewer access for 24 hours.</label>
+<button id="start">Continue to camera</button>
+</form>
+<section id="camera" hidden>
+<div id="lens"><video autoplay muted playsinline></video><div id="oval"></div></div>
+<div id="cue" aria-live="polite">Center your face</div>
+<button id="capture">Start blink check</button>
+</section>
+<section id="review" hidden>
+<div id="frames"></div>
+<button id="send">Submit full photos</button>
+<button class="secondary" id="retry">Retake photos</button>
+</section>
+<a id="pay" hidden rel="noreferrer">Continue on WhatsApp</a>
+<button class="secondary" id="cancel" hidden>Cancel</button>
+<p role="alert" id="notice"></p>
+</main>
+<script src="/verify-age.js" defer></script>
+</html>
