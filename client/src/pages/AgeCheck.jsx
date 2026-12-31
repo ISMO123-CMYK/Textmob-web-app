@@ -100,10 +100,10 @@ export default function AgeCheck({ onClose }) {
     setToken('');
     setSubmitted(true);
   }
-  const step = submitted ? 3 : token ? 2 : 1;
+  const step = 2;
   return <section className="mx-auto max-w-lg space-y-4 rounded-2xl border border-gray-200 bg-white p-5 text-sm text-gray-700 shadow-sm">
     <div className="flex justify-between text-xs font-semibold text-brand-700">
-      <span>Verification · {step} of 3</span><button type="button" onClick={onClose}>Back to account</button>
+      <span>2 of 3 · Face verification</span><button type="button" onClick={onClose}>Back to account</button>
     </div>
     <div className="flex gap-1">{[1,2,3].map(i=><div key={i} className={'h-1 grow rounded '+(i<=step?'bg-brand-600':'bg-gray-100')}/>)}</div>
     <h2 className="text-xl font-bold text-gray-900">{submitted?'Photos under review':token?'Center your face':'Confirm your age'}</h2>

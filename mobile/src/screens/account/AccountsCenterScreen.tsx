@@ -1,3 +1,4 @@
+import VerifyEmail from './VerifyEmail';
 import AgeCheck from './AgeCheck';
 import { appendMedia } from '../../utils/media';
 import React, { useState, useEffect, useCallback } from 'react';
@@ -22,7 +23,7 @@ import {
   updateNotificationPrefsAPI
 } from '../../api/auth';
 import { migrateFriendsAPI } from '../../api/users';
-import { apiGet, apiPost, apiDelete, clearApiCache } from '../../api/client';
+import { apiFetch, apiGet, apiPost, apiDelete, clearApiCache } from '../../api/client';
 import { likeCount, commentCount, viewCount } from '../../api/posts';
 import { withExtension } from '../../utils/media';
 import useProfileCache, { invalidateProfileCache } from '../../hooks/useProfileCache';
@@ -352,13 +353,15 @@ function ReportTab({ username, colors }: any) {
 
 function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
   const [opening, setOpening] = useState(false);
+  const [revision,reloadReview] = useState(0);
+  const refreshReview = () => {setReview(null);reloadReview(v=>v+1);};
   const [review, setReview] = useState<any>(null);
   useEffect(() => {
     if (opening || !username) return;
     let active = true;
     async function refresh() {
       try {
-        const result = await apiGet('/api/age/status');
+        const result = await apiFetch('/api/age/status',{cache:'no-store'});
         if (!result.ok) throw Error();
         const data = result.data;
         if (active) setReview(data);
@@ -369,7 +372,7 @@ function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
     refresh();
     const timer = setInterval(refresh, 30000);
     return () => { active=false; clearInterval(timer); };
-  }, [username, opening]);
+  }, [username, opening, revision]);
 
   const closeCheck = useCallback(()=>setOpening(false), []);
   const [status, setStatus] = useState<any>(null);
@@ -398,8 +401,18 @@ function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
     : 0;
 
   if (opening) return <AgeCheck onClose={closeCheck}/>;
+  if (loading || !review) return <ActivityIndicator style={{margin:30}} color="#2b3ee8"/>;
+  if (review.status==='unavailable') return <Ripple style={{padding:20}} onPress={refreshReview}><Text style={{color:colors.textPrimary}}>Couldn’t load verification. Tap to retry.</Text></Ripple>;
+  if (review.status==='email') return (
+    <ScrollView contentContainerStyle={{padding:16,gap:14}} keyboardShouldPersistTaps="handled">
+      <Text style={{fontSize:13,fontWeight:'700',color:colors.primary}}>1 of 3 · Email</Text>
+      <Text style={{color:colors.textSecondary}}>{isActive?'Your badge is active. Verify your email before renewing.':'Next, a reviewer checks your face photos. Pay ₦1,000 only after approval.'}</Text>
+      <VerifyEmail edit={edit} onVerified={refreshReview}/>
+    </ScrollView>
+  );
   if (review?.status === 'pending' || review?.status === 'approved') return (
     <View style={{margin:16,padding:20,gap:14,backgroundColor:colors.card,borderRadius:20}}>
+      <Text style={{fontWeight:'700',color:colors.primary}}>{review.status==='pending'?'2 of 3 · Face review':'3 of 3 · Payment'}</Text>
       <Text style={{fontWeight:'800',fontSize:18,color:colors.textPrimary}}>{review.status==='pending'?'Photos under review':'You’re eligible to pay'}</Text>
       {review.status==='pending' ? <Text style={{color:colors.textSecondary}}>A reviewer will check your photos. We’ll notify you when you’re eligible to pay.</Text> : <>
         <Text style={{color:colors.textSecondary}}>Pay ₦1,000 by {new Date(review.payUntil).toLocaleString()} for 30 days of verification.</Text>
@@ -413,7 +426,8 @@ function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
 
   return (
     <ScrollView style={{ padding: 16 }}>
-      <Text style={[styles.subTitle, { color: colors.textPrimary }]}>Get Verified</Text>
+      <Text style={[styles.subTitle, { color: colors.textPrimary }]}>{isActive?'Verification active':'2 of 3 · Face verification'}</Text>
+      {review.status==='declined' && <Text style={{color:colors.textSecondary}}>Your last check was declined. You can submit new photos.</Text>}
 
       {isActive && (
         <View style={[styles.cardBlock, { backgroundColor: '#EEF1FE', borderColor: '#C1CBFD', alignItems: 'center', paddingVertical: 24, marginBottom: 12 }]}>
@@ -1357,6 +1371,8 @@ function EditProfileTab({ profile, setProfileData, username, isOrg, colors, isDa
           <TextInput placeholder="Phone" placeholderTextColor={colors.textSecondary} value={fields.phone} onChangeText={v => setFields(prev => ({ ...prev, phone: v }))} keyboardType="phone-pad" style={[styles.input, { flex: 1, backgroundColor: isDark ? '#303030' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
           <TextInput placeholder="Email" placeholderTextColor={colors.textSecondary} value={fields.email} onChangeText={v => setFields(prev => ({ ...prev, email: v }))} keyboardType="email-address" style={[styles.input, { flex: 1, backgroundColor: isDark ? '#303030' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border }]} />
         </View>
+        {fields.email.trim().toLowerCase()===(profile?.email||'').trim().toLowerCase()
+          ? <VerifyEmail key={profile?.email || username}/> : <Text style={{color:colors.textSecondary}}>Save your email before verifying it.</Text>}
         <TextInput placeholder="Bio" placeholderTextColor={colors.textSecondary} value={fields.biography} onChangeText={v => setFields(prev => ({ ...prev, biography: v }))} multiline numberOfLines={3} style={[styles.input, { backgroundColor: isDark ? '#303030' : '#f8fafc', color: colors.textPrimary, borderColor: colors.border, minHeight: 80, textAlignVertical: 'top', paddingTop: 14 }]} />
         <Text style={[styles.sectionLabel, { color: colors.textSecondary, marginVertical: 12 }]}>PUBLIC DETAILS</Text>
         {publicDetails.map(([key, label]) => (key !== 'orgDescription' || isOrg) && (

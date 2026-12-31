@@ -1,5 +1,4 @@
-// Use the same transporter as login alerts, but await acceptance before
-// saving a reset code. Never log the address, message, or credentials.
+// Password-change confirmations stay on the existing activity SMTP transport.
 async function sendResetMail({ transporter, env = process.env }, message) {
   if (!env.SMTP_USER || (!env.SMTP_PASS && !env.GMAIL_REFRESH_TOKEN) || !message.to || /[,;<>\s]/.test(message.to)) return false;
   try {

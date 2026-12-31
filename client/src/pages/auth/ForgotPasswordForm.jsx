@@ -11,7 +11,7 @@ export default function ForgotPasswordForm({ switchToLogin }) {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [maskedEmail, setMaskedEmail] = useState('noreply');
+  const [maskedEmail, setMaskedEmail] = useState('');
 
   async function requestCode() {
     if (!identifier) { window.showNotification({ title: 'Missing', message: 'Enter your identifier', type: 'error' }); return; }
@@ -24,7 +24,7 @@ export default function ForgotPasswordForm({ switchToLogin }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       window.showNotification({ title: 'Code sent', message: data.message, type: 'success' });
-      setMaskedEmail(data.email);
+      setMaskedEmail(data.email || '');
       setPhase('verify');
     } catch (e) {
       window.showNotification({ title: 'Failed', message: e.message, type: 'error' });
@@ -87,8 +87,8 @@ export default function ForgotPasswordForm({ switchToLogin }) {
 
       {phase === 'verify' && (
         <>
-          <p>A 4 digit code has been sent to your inbox. ({maskedEmail})</p>
-          <input type="text" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="0000" maxLength={4}
+          <p>We sent a code to {maskedEmail || 'your email'}. It expires in 15 minutes.</p>
+          <input type="text" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="0000" maxLength={4}
             className="w-full px-4 py-4 bg-gray-50 border border-gray-200 rounded-lg text-center text-3xl font-black tracking-[0.5em] focus:outline-none focus:border-brand-400 transition-colors" />
           <button onClick={verifyCode} disabled={loading} className="w-full h-11 rounded-full bg-brand-600 text-white text-sm font-bold active:scale-[0.98] disabled:opacity-50 transition-colors">
             {loading ? 'Verifying…' : 'Verify code'}

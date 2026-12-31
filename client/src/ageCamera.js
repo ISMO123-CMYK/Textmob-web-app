@@ -30,7 +30,7 @@ function reset(error) {
     el('notice').textContent = error.message;
     return;
   }
-  show('form','1 / 3 · Account','Confirm your age','Verification is available from age 14.');
+  show('form','2 of 3 · Face verification','Confirm your age','Verification is available from age 14.');
   el('notice').textContent = error.message;
 }
 window.addEventListener('pagehide',()=>{stop();clearPhotos()});
@@ -92,11 +92,11 @@ el('capture').onclick = async () => {
       photos.push(blob);
     }
     stop();
-    show('sending','3 / 3 · Sending','Sending photos…','Please keep this page open.');
+    show('sending','2 of 3 · Sending','Sending photos…','Please keep this page open.');
     const body = new FormData();
     for (const photo of photos) body.append('frame',photo,'photo.jpg');
     const result = await post('check',body,{'X-Age-Token':token,'X-Age-Result':'manual'});
     clearPhotos();
-    show('done','3 / 3 · Submitted','Photos under review',result.message);
+    show('done','2 of 3 · Face review','Photos under review',result.message);
   } catch (error) { reset(error); }
 };

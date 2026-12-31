@@ -1,3 +1,4 @@
+const {emailStatus} = require('./emailVerification');
 const crypto = require('node:crypto');
 const multer = require('multer');
 const sharp = require('sharp');
@@ -48,17 +49,24 @@ function register(app, db, notify, env = process.env, storage = new B2Storage({
       .order('created_at',{ascending:false}).limit(1);
     if (error) throw error;
     const row = data?.[0];
-    if (row?.status === 'approved' && Date.parse(row.reviewed_at) + DAY > Date.now())
+    if (row?.status === 'approved' && Date.parse(row.reviewed_at) + DAY > Date.now()) {
+      const paid = await db.from('verification_requests').select('id').eq('user_id',id)
+        .eq('status','ACCEPTED').gt('verified_until',new Date().toISOString())
+        .gte('updated_at',row.reviewed_at).limit(1);
+      if (paid.error) throw paid.error;
+      if (paid.data?.length) return {status:'complete'};
       return {status:'approved', payUntil:new Date(Date.parse(row.reviewed_at)+DAY).toISOString()};
+    }
     if (row?.status === 'pending' && row.photo_key && (!row.expires_at || Date.parse(row.expires_at)>Date.now()))
       return {status:'pending'};
     return {status:row?.status === 'declined' ? 'declined' : 'new'};
   }
   async function approved(id) {
-    return !!(ready && id && (await state(id)).status === 'approved');
+    return !!(ready && id && (await emailStatus(db,id)).verified && (await state(id)).status === 'approved');
   }
   app.get('/api/age/status',endpoint(async(req,res)=>{
     if (!req.authUser || !req.accountId) return res.status(401).json({error:'Please sign in again.'});
+    if (!(await emailStatus(db,req.accountId)).verified) return res.json({status:'email'});
     const result = await state(req.accountId);
     if (result.status === 'approved') result.link = 'https://wa.me/2347087421125?text='+
       encodeURIComponent('Verification payment for @'+req.authUser+' · ₦1,000 for 30 days');
@@ -106,6 +114,7 @@ function register(app, db, notify, env = process.env, storage = new B2Storage({
     const {data:user} = await db.from('users').select('id,username,profile_type,disabled').eq('username',username).single();
     if (!user || String(user.disabled)==='true' || user.profile_type?.toLowerCase()!=='organisation')
       return res.status(403).json({error:'An active Organisation account is required.'});
+    if (!(await emailStatus(db,user.id)).verified) return res.status(403).json({error:'Verify your email in Account Center first.'});
     const current = await state(user.id);
     if (['pending','approved'].includes(current.status)) return res.status(409).json({error:'Check your review status in Account Center.'});
     if (limited('user:'+user.id,3)) return res.status(429).json({error:'Too many attempts. Wait ten minutes.'});
@@ -135,6 +144,7 @@ function register(app, db, notify, env = process.env, storage = new B2Storage({
       frames.push((await img.rotate().resize({width:1280,height:1280,fit:'inside',withoutEnlargement:true}).jpeg().toBuffer()).toString('base64'));
     }
     if (new Set(frames).size!==3) return unconfirmed('The camera captured repeated photos. Keep the camera active and follow each prompt.');
+    if (!(await emailStatus(db,id)).verified) return res.status(403).json({error:'Verify your email in Account Center first.'});
     const current = await state(id);
     if (['pending','approved'].includes(current.status)) return res.status(409).json({error:'Check your review status in Account Center.'});
     const name = (review ? reviewPrefix : prefix) + crypto.randomUUID();
@@ -162,6 +172,8 @@ function register(app, db, notify, env = process.env, storage = new B2Storage({
     const {data:row} = await visible(db.from('age_checks').select('user_id,photo_key,users(username)')
       .eq('id',id).eq('status','pending')).single();
     if (!row?.users?.username) return res.sendStatus(409);
+    if (decision==='approved' && !(await emailStatus(db,row.user_id)).verified)
+      return res.status(409).json({error:'The account needs to verify its current email first.'});
     const reviewed_at = new Date().toISOString();
     const {data,error} = await db.from('age_checks').update({status:decision,reviewed_at})
       .eq('id',id).eq('status','pending').eq('photo_key',row.photo_key).select('id');

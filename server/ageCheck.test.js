@@ -16,7 +16,7 @@ test('TextDB submission, reviewer authorization, full frames, one-use token and 
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'age-test-'));
   const db = await require('../textdb').initTextDb({dir,env:{TEXTDB_DIR:dir,TEXTDB_REMOTE_DIR:path.join(dir,'remote')}});
   t.after(async()=>{await db.stop();fs.rmSync(dir,{recursive:true,force:true})});
-  const {data:user} = await db.supabase.from('users').insert([{username:'demo',password:'secret',profile_type:'organisation',fullname:'Demo Person',disabled:false}]).select('*').single();
+  const {data:user} = await db.supabase.from('users').insert([{username:'demo',email:'demo@example.test',password:'secret',profile_type:'organisation',fullname:'Demo Person',disabled:false}]).select('*').single();
   const files=new Map();
   const storage={keyId:'fake',appKey:'fake',put:(k,v)=>files.set(k,v),get:k=>files.get(k),delete:k=>files.delete(k),list:()=>Array.from(files.keys(),name=>({name,uploadTimestamp:0}))};
   const app=express();
@@ -26,6 +26,10 @@ test('TextDB submission, reviewer authorization, full frames, one-use token and 
   app.use('/blackbaze-admin',require('../textdb/admin').createAdminRouter({}));
   const notices=[];
   app.use((req,res,next)=>{if(req.get('X-Test-User')){req.authUser='demo';req.accountId=user.id;} next()});
+  let delivered;
+  require('./emailVerification').registerEmail(app,db.supabase,require('./codeMail').createMailer(async(to,purpose,code)=>{
+    delivered={to,purpose,code};return true;
+  }));
   const age=register(app,db.supabase,async (...args)=>notices.push(args),env,storage);
   const server=app.listen(0,'127.0.0.1');
   t.after(()=>server.close());
@@ -39,6 +43,21 @@ test('TextDB submission, reviewer authorization, full frames, one-use token and 
     const {ticket}=await (await call('age/ticket',{method:'POST',headers:{Authorization:'Bearer '+claims+'.'+signature}})).json();
     return call('age/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket,birth,review})});
   };
+  const emailPath='account/email';
+  const auth={'X-Test-User':'demo','Content-Type':'application/json'};
+  const emailRequest=(action,code)=>call(emailPath+'/'+action,{method:'POST',headers:auth,body:JSON.stringify({code,email:'other@example.test'})});
+  assert.equal((await call(emailPath)).status,401);
+  assert.equal((await start('2000-01-01')).status,403);
+  assert.equal((await (await call('age/status',{headers:auth})).json()).status,'email');
+  const sent=await emailRequest('send');
+  assert.equal(sent.status,200,await sent.text());
+  assert.equal(delivered.to,'demo@example.test');
+  assert.equal(delivered.purpose,'verification');
+  assert.match(delivered.code,/^\d{6}$/);
+  assert.equal((await emailRequest('send')).status,429);
+  assert.equal((await emailRequest('confirm','1234')).status,400);
+  assert.equal((await emailRequest('confirm',delivered.code)).status,200);
+  assert.equal((await (await call(emailPath,{headers:auth})).json()).verified,true);
   assert.equal((await start('2024-01-01')).status,400);
   const form=new FormData();
   for(const background of ['red','green','blue'])form.append('frame',new Blob([await sharp({create:{width:420,height:310,channels:3,background}}).jpeg().toBuffer()]),'frame.jpg');
@@ -76,6 +95,13 @@ test('TextDB submission, reviewer authorization, full frames, one-use token and 
   assert.equal(notices[1][0],'demo');
   assert.match(notices[1][2].msg,/pay ₦1,000/);
   assert.match((await status()).link,/wa.me/);
+  await db.supabase.from('users').update({email:'changed@example.test'}).eq('id',user.id);
+  assert.equal(await age.approved(user.id),false);
+  assert.deepEqual(await status(),{status:'email'});
+  await db.supabase.from('users').update({email:'demo@example.test'}).eq('id',user.id);
+  await db.supabase.from('verification_requests').insert([{id:'paid',user_id:user.id,status:'ACCEPTED',updated_at:new Date().toISOString(),verified_until:new Date(Date.now()+86400000).toISOString()}]);
+  assert.deepEqual(await status(),{status:'complete'});
+  await db.supabase.from('verification_requests').delete().eq('id','paid');
   assert.equal((await call('admin/faces')).status,403);
   assert.equal(files.size,6);
   for (const bytes of files.values()) assert.equal((await sharp(bytes).metadata()).format,'jpeg');

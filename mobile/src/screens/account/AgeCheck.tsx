@@ -90,7 +90,7 @@ export default function AgeCheck({onClose}:{onClose:()=>void}) {
     </Pressable>;
   return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:18}}>
     <View style={{backgroundColor:'white',borderRadius:20,padding:18,gap:16}}>
-      <Text style={{color:'#2B3EE8',fontWeight:'700'}}>VERIFICATION   ·   {submitted ? 3 : token ? 2 : 1} / 3</Text>
+      <Text style={{color:'#2B3EE8',fontWeight:'700'}}>2 of 3 · Face verification</Text>
       <Text style={{fontSize:22,fontWeight:'800',color:'#101828'}}>{submitted?'Photos under review':token?'Center your face':'Confirm your age'}</Text>
       {error ? <Text accessibilityRole="alert" style={{color:'#b42318'}}>{error}</Text> : null}
       {submitted ? <>

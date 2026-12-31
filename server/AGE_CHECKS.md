@@ -1,4 +1,14 @@
-# Textmob age checks
+# Textmob account verification
+
+Account Center has three steps. Verify the login email, submit face photos for manual review, then pay after approval. Existing badges and sign-in sessions stay active. The Edit Profile screen can also verify an email independently.
+
+## Code delivery
+
+Set BREVO_API_KEY and BREVO_SENDER_EMAIL on the Render API service. The sender must be active in Brevo. Never put these variables in Firebase, Expo, source control or browser code. The server uses Brevo for six-digit email verification codes and four-digit password recovery codes. Other messages, including password-change confirmations, stay on SMTP.
+
+Codes expire in 15 minutes and are held in memory on one API process. Request a fresh code after a restart. TextDB stores the confirmed account and address in email_verifications. Switching login addresses requires confirmation of the current address before verification can continue.
+
+## Face review
 
 The web and native Account Center components request a single-use ticket using the signed-in session. They capture and submit photos in place. Older clients are redirected to the Firebase camera page at https://textmob.web.app/verify-age, which calls the Render API. The user enters a birth date, then starts a scan that automatically submits three uncropped JPEGs. There is no photo preview. This requires HTTPS and the existing Organisation account type.
 

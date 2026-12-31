@@ -4,7 +4,7 @@ const { sendResetMail } = require('./resetMail');
 const env = { SMTP_USER: 'sender@example.test', SMTP_PASS: 'fixture', RESEND_API_KEY: 'unused' };
 const message = { to: 'recipient@example.test', subject: 'Reset', html: 'fixture' };
 
-test('reset mail uses only the login alert SMTP transporter', async () => {
+test('password change confirmation uses only the login alert SMTP transporter', async () => {
   const sent = [];
   const transporter = { sendMail: async mail => {
     sent.push(mail);

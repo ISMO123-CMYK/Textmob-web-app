@@ -205,6 +205,7 @@ app.get('/_healthz', (req, res) => {
   res.json({
     ok: true,
     db: process.env.TEXTDB_ENABLED === 'false' ? 'supabase' : 'textdb',
+    codeEmailConfigured: !!(process.env.BREVO_API_KEY && process.env.BREVO_SENDER_EMAIL),
     dbReady: textDb ? !!textDb.isReady : true,
     uptime: process.uptime(),
     memory: runtime.memorySnapshot(),
@@ -1130,6 +1131,8 @@ if (process.env.VERIFY_SMTP === 'true') {
   });
 }
 
+const {createMailer,masked,validEmail} = require('./server/codeMail');
+const issueCode = createMailer();
 const { sendResetMail } = require('./server/resetMail');
 const deliverResetMail = message => sendResetMail({ transporter }, message);
 
@@ -1725,50 +1728,18 @@ app.post("/forgot-password", async (req, res) => {
       return res.status(404).json({ error: "Couldn't identify one account. Try your username." });
     }
     const user = matches[0];
-    const resetCode = crypto.randomInt(1000, 10000).toString();
-    const sent = await deliverResetMail({
-      to: user.email,
-      subject: "Password Reset Request — Textmob",
-      html: `<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Password Reset — Textmob</title></head>
-<body style="margin:0;padding:0;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;">
-  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#f8fafc;padding:32px 16px;">
-    <tr><td align="center">
-      <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:560px;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:12px;">
-        <tr><td align="center" style="padding:32px 24px 8px;">
-          <h1 style="margin:0;font-size:22px;font-weight:700;color:#2563eb;letter-spacing:-0.3px;">textmob</h1>
-        </td></tr>
-        <tr><td style="padding:0 24px 16px;"><table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td style="border-bottom:1px solid #e5e7eb;height:1px;line-height:1px;font-size:1px;">&nbsp;</td></tr></table></td></tr>
-        <tr><td style="padding:8px 24px 24px;font-size:15px;line-height:1.6;color:#0f172a;">
-          <p style="margin:0 0 16px;">Hi ${escapeHtml(user.fullname)},</p>
-          <p style="margin:0 0 16px;">We received a request to reset your Textmob password. Your verification code is:</p>
-          <p style="margin:0 0 16px;font-size:32px;font-weight:700;color:#2563eb;letter-spacing:4px;text-align:center;">${resetCode}</p>
-          <p style="margin:0 0 16px;padding:12px;background-color:#f8fafc;border-radius:8px;font-size:13px;color:#64748b;">This code is valid for 15 minutes. If you didn't request this, please ignore this email.</p>
-          <p style="margin:0;color:#64748b;font-size:14px;">Best regards,<br>Textmob Team</p>
-        </td></tr>
-        <tr><td style="padding:0 24px 24px;"><table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td style="border-bottom:1px solid #e5e7eb;height:1px;line-height:1px;font-size:1px;">&nbsp;</td></tr></table></td></tr>
-        <tr><td align="center" style="padding:0 24px 32px;font-size:12px;color:#9ca3af;line-height:1.5;">
-          <a href="https://textmob.web.app/settings/notifications" style="color:#2563eb;text-decoration:none;font-weight:500;">Notification Settings</a>
-          <span style="color:#d1d5db;margin:0 8px;">|</span>
-          Textmob &middot; Lagos, Nigeria<br>
-          &copy; 2026 Textmob. All rights reserved.
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>`
-    });
-    if (!sent) return res.status(503).json({ error: "Could not send the reset email. Try again later." });
+    const destination=String(user.email).trim().toLowerCase();
+    if (!validEmail(destination)) return res.status(400).json({error:'No valid recovery email is available.'});
+    const issued=await issueCode(destination,'recovery');
+    if (!issued.code) return res.status(issued.status).json({error:issued.error});
 
     cleanExpiredCodes();
     for (let i = resetCodes.length - 1; i >= 0; i--) {
       if (resetCodes[i].userId === user.id) resetCodes.splice(i, 1);
     }
-    resetCodes.push({ userId: user.id, resetCode, expiresAt: Date.now() + 15 * 60 * 1000, identifier: account });
+    resetCodes.push({ userId:user.id, email:user.email, resetCode:issued.code, expiresAt:issued.expiresAt, identifier:account });
     if (resetCodes.length > 1000) resetCodes.splice(0, resetCodes.length - 1000);
-    res.json({ message: "Password reset email accepted for delivery" });
+    res.json({ message: "Check your inbox for your reset code.", email:masked(destination) });
   } catch {
     console.error("[reset] Could not process request");
     res.status(500).json({ error: "Internal server error" });
@@ -1816,10 +1787,11 @@ app.post("/reset-password", async (req, res) => {
 
     resetCodes.splice(resetCodes.indexOf(resetEntry), 1);
     // Update password
-    const { error: updateError } = await supabase
+    const { data: updated, error: updateError } = await supabase
       .from("users")
       .update({ password: passwords.seal(newPassword) })
-      .eq("id", resetEntry.userId);
+      .eq("id", resetEntry.userId).eq("email", resetEntry.email).select("id").maybeSingle();
+    if (!updateError && !updated) return res.status(400).json({error:"Request a new code for your current email."});
 
     if (updateError) {
       console.error("Error updating password:", updateError);
@@ -1838,35 +1810,8 @@ app.post("/reset-password", async (req, res) => {
 
     if (user?.email) await deliverResetMail({
       to: user.email,
-      subject: "Password Reset Successful — Textmob",
-      html: `<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Password Reset — Textmob</title></head>
-<body style="margin:0;padding:0;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;">
-  <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="background-color:#f8fafc;padding:32px 16px;">
-    <tr><td align="center">
-      <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="max-width:560px;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:12px;">
-        <tr><td align="center" style="padding:32px 24px 8px;">
-          <h1 style="margin:0;font-size:22px;font-weight:700;color:#2563eb;letter-spacing:-0.3px;">textmob</h1>
-        </td></tr>
-        <tr><td style="padding:0 24px 16px;"><table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td style="border-bottom:1px solid #e5e7eb;height:1px;line-height:1px;font-size:1px;">&nbsp;</td></tr></table></td></tr>
-        <tr><td style="padding:8px 24px 24px;font-size:15px;line-height:1.6;color:#0f172a;">
-          <p style="margin:0 0 16px;">Hi ${escapeHtml(user.fullname)},</p>
-          <p style="margin:0 0 16px;">Your Textmob password has been successfully reset.</p>
-          <p style="margin:0;padding:12px;background-color:#f8fafc;border-radius:8px;font-size:13px;color:#64748b;">If this wasn't you, please contact us immediately at gidadoismail24@gmail.com.</p>
-        </td></tr>
-        <tr><td style="padding:0 24px 24px;"><table role="presentation" cellpadding="0" cellspacing="0" width="100%"><tr><td style="border-bottom:1px solid #e5e7eb;height:1px;line-height:1px;font-size:1px;">&nbsp;</td></tr></table></td></tr>
-        <tr><td align="center" style="padding:0 24px 32px;font-size:12px;color:#9ca3af;line-height:1.5;">
-          <a href="https://textmob.web.app/settings/notifications" style="color:#2563eb;text-decoration:none;font-weight:500;">Notification Settings</a>
-          <span style="color:#d1d5db;margin:0 8px;">|</span>
-          Textmob &middot; Lagos, Nigeria<br>
-          &copy; 2026 Textmob. All rights reserved.
-        </td></tr>
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>`
+      subject: "Password changed · Textmob",
+      html: '<div style="font:15px/1.6 Arial,sans-serif;max-width:440px;margin:auto;padding:28px;color:#101828"><strong style="color:#2b3ee8;font-size:22px">Textmob</strong><h2>Password changed</h2><p>Your Textmob password was reset. Sign in with your new password.</p><p>If this wasn’t you, reset your password immediately.</p></div>'
     });
 
     res.json({ message: "Password reset successful" });
@@ -3995,7 +3940,7 @@ app.post(
       const has = (v) => v !== undefined && v !== null;
       if (has(fullName) || has(fullname)) updatedFields.fullname = String(has(fullName) ? fullName : fullname).slice(0, 80);
       if (has(phone)) updatedFields.phone = String(phone).slice(0, 40);
-      if (has(email)) updatedFields.email = String(email).slice(0, 160);
+      if (has(email)) updatedFields.email = String(email).trim().toLowerCase().slice(0, 160);
       if (has(biography)) updatedFields.biography = String(biography).slice(0, 2000);
       if (has(website)) updatedFields.website = String(website).trim().slice(0, 300);
       if (has(location)) updatedFields.location = String(location).trim().slice(0, 120);
@@ -6386,6 +6331,7 @@ async function groqChat(messages, options = {}) {
 }
 
 // ─── Post Moderation ─────────────────────────────────────────────────────
+require('./server/emailVerification').registerEmail(app,supabase,issueCode);
 const ageCheck = require('./server/ageCheck').register(app, supabase, triggerNotification);
 const POST_CATEGORIES = ['music', 'sports', 'gaming', 'news', 'education', 'entertainment', 'technology', 'fashion', 'art', 'food', 'travel', 'lifestyle', 'comedy', 'science', 'business', 'health', 'other'];
 
@@ -15657,7 +15603,7 @@ app.post("/api/admin/verification-update", ageCheck.admin, async (req, res) => {
     if (status === 'ACCEPTED') {
       const {data:pending} = await supabase.from('verification_requests').select('user_id,users(profile_type)').eq('id',id).single();
       if (pending?.users?.profile_type?.toLowerCase() !== 'organisation' || !(await ageCheck.approved(pending.user_id)))
-        return res.status(403).json({error:'A recent successful age check is required.'});
+        return res.status(403).json({error:'Verify your email and complete face review first.'});
       const oneMonthFromNow = new Date();
       oneMonthFromNow.setMonth(oneMonthFromNow.getMonth() + 1);
       updates.verified_until = oneMonthFromNow.toISOString();
@@ -15751,7 +15697,7 @@ app.post("/api/admin/user/set-verified", ageCheck.admin, async (req, res) => {
       .eq("id", userId)
       .single();
     if (fetchErr) throw fetchErr;
-    if (verified && !(await ageCheck.approved(user.id))) return res.status(403).json({error:'A recent successful age check is required.'});
+    if (verified && !(await ageCheck.approved(user.id))) return res.status(403).json({error:'Verify your email and complete face review first.'});
     if (verified && String(user.profile_type || "").toLowerCase() !== "organisation") {
       return res.status(403).json({ error: "Only Organisation accounts can become Textmob Plus members." });
     }
@@ -16154,7 +16100,7 @@ app.post("/api/devpay/checkout", express.json(), async (req, res) => {
     if (userErr || !user) return res.status(404).json({ error: "User not found" });
     if (String(user.profile_type || "").toLowerCase() !== "organisation") return res.status(403).json({ error: "Create or switch to an Organisation account before joining Textmob Plus." });
 
-    if (!(await ageCheck.approved(user.id))) return res.status(403).json({error:'Complete age verification first.'});
+    if (!(await ageCheck.approved(user.id))) return res.status(403).json({error:'Verify your email and complete face review first.'});
     // Check for existing active verification request
     const now = new Date().toISOString();
     const { data: activeReq } = await supabase

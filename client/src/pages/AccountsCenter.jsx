@@ -1,3 +1,4 @@
+import VerifyEmail from './VerifyEmail';
 import AgeCheck from './AgeCheck';
 import { DEFAULT_AVATAR } from '../utils/defaultAvatar.js';
 import { useState, useEffect, useRef } from 'react';
@@ -372,6 +373,8 @@ export default function AccountsCenter({ initialTab }) {
 // ─── Verification ─────────────────────────────────────────────────────────────
 function VerificationTab({ username, profile, accent, setTab }) {
   const [opening, setOpening] = useState(false);
+  const [revision,reloadReview] = useState(0);
+  const refreshReview = () => {setReview(null);reloadReview(v=>v+1);};
   const [review, setReview] = useState(null);
   useEffect(() => {
     if (opening || !username) return;
@@ -389,7 +392,7 @@ function VerificationTab({ username, profile, accent, setTab }) {
     refresh();
     const timer = setInterval(refresh, 30000);
     return () => { active=false; clearInterval(timer); };
-  }, [username, opening]);
+  }, [username, opening, revision]);
 
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -439,8 +442,18 @@ function VerificationTab({ username, profile, accent, setTab }) {
   }
 
   if (opening) return <AgeCheck onClose={() => {setReview(null);setOpening(false);}} />;
+  if (!review) return <p className="p-4 text-sm text-gray-600">Checking verification…</p>;
+  if (review.status==='unavailable') return <button type="button" onClick={refreshReview} className="p-4 text-sm text-brand-700">Couldn’t load verification. Retry</button>;
+  if (review.status==='email') return (
+    <section className="max-w-lg space-y-3">
+      <h2 className="text-lg font-bold text-gray-900">1 of 3 · Email</h2>
+      <p className="text-sm text-gray-600">{isVerified?'Your badge is active. Verify your email before renewing.':'Next, a reviewer checks your face photos. Pay ₦1,000 only after approval.'}</p>
+      <VerifyEmail edit={()=>setTab('profile')} onVerified={refreshReview}/>
+    </section>
+  );
   if (review?.status === 'pending' || review?.status === 'approved') return (
     <section className="max-w-lg space-y-4 rounded-2xl border border-gray-200 bg-white p-5 text-sm text-gray-700">
+      <p className="font-bold text-brand-700">{review.status==='pending'?'2 of 3 · Face review':'3 of 3 · Payment'}</p>
       <h2 className="text-xl font-bold text-gray-900">{review.status==='pending'?'Photos under review':'You’re eligible to pay'}</h2>
       {review.status==='pending' ? <p>A reviewer will check your photos. We’ll notify you when you’re eligible to pay.</p> : <>
         <p>Pay ₦1,000 by {new Date(review.payUntil).toLocaleString()} for 30 days of verification.</p>
@@ -452,7 +465,8 @@ function VerificationTab({ username, profile, accent, setTab }) {
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-gray-900">Account Verification</h2>
+          <h2 className="text-lg font-bold text-gray-900">{isVerified?'Verification active':'2 of 3 · Face verification'}</h2>
+          {review.status==='declined' && <p className="text-sm text-gray-600">Your last check was declined. You can submit new photos.</p>}
           <p className="text-xs text-gray-500">Build trust and unlock creator earnings and premium tools on Textmob.</p>
         </div>
         {isVerified && <span className="rounded-full border border-brand-100 bg-brand-50 px-2.5 py-1 text-[10px] font-bold text-brand-700">Verified account</span>}
@@ -1742,6 +1756,8 @@ function EditProfileTab({ profile, setProfile, username, isOrg, accent, accentTe
             </div>
           </div>
         </div>
+        {fields.email.trim().toLowerCase()===(profile?.email||'').trim().toLowerCase()
+          ? <VerifyEmail key={profile?.email || username}/> : <p className="text-sm text-gray-600">Save your email before verifying it.</p>}
         <div>
           <label className="text-xs font-medium text-gray-600 block mb-1">Bio</label>
           <textarea placeholder="Tell people about yourself…" rows={3} value={fields.biography} onChange={e => setFields(prev => ({ ...prev, biography: e.target.value }))} className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-lg text-sm font-medium focus:outline-none focus:border-brand-400 focus:bg-white transition-colors resize-none leading-relaxed" />
