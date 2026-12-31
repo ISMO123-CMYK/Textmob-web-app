@@ -37,7 +37,7 @@ function reset(error) {
 window.addEventListener('pagehide',()=>{stop();clearPhotos()});
 el('cancel').onclick = () => location.reload();
 async function post(route,body,headers) {
-  const res = await fetch('/api/age/'+route,{method:'POST',body,headers});
+  const res = await fetch('https://asilfcismail.onrender.com/api/age/'+route,{method:'POST',body,headers});
   const data = await res.json().catch(() => null);
   if (!data || typeof data !== 'object') {
     throw Error(res.status === 429 ? 'Too many attempts. Wait ten minutes.' : 'We couldn’t get a complete response. Please try again.');

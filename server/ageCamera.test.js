@@ -2,12 +2,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
-const {register} = require('./ageCheck');
+const path = require('node:path');
 
 test('Web camera flow uses full frames, releases the camera and gates WhatsApp',async t=>{
   const {chromium}=require('../mobile/node_modules/playwright');
   const app=express();
-  register(app,null,null,{});
+  const client = path.resolve(__dirname,'../client');
+  app.get('/verify-age',(req,res)=>res.sendFile(path.join(client,'verify-age.html')));
+  app.get('/src/ageCamera.js',(req,res)=>res.sendFile(path.join(client,'src/ageCamera.js')));
   app.get('/asilfcismail',(req,res)=>res.cookie('__Host-dashboard','sample',{secure:true,httpOnly:true,sameSite:'strict',path:'/'}).sendFile(require('node:path').resolve(__dirname,'../asilfcismail.html')));
   const server=app.listen(0,'127.0.0.1');
   t.after(()=>server.close());
@@ -19,8 +21,8 @@ test('Web camera flow uses full frames, releases the camera and gates WhatsApp',
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   let submitted=false;
-  await page.route('**/api/age/start',route=>route.fulfill({json:{token:'test'}}));
-  await page.route('**/api/age/check',route=>{
+  await page.route('https://asilfcismail.onrender.com/api/age/start',route=>route.fulfill({json:{token:'test'}}));
+  await page.route('https://asilfcismail.onrender.com/api/age/check',route=>{
     submitted=true;
     assert.equal(route.request().headers()['x-age-result'],'json');
     return route.fulfill({json:{verified:true,link:'https://wa.me/2347087421125'}});
@@ -45,7 +47,7 @@ test('Web camera flow uses full frames, releases the camera and gates WhatsApp',
   assert.deepEqual(errors,[]);
 
   for (const response of [{status:422,body:''},{json:{verified:false,error:'Please retry.'}},{json:{}}]) {
-    await page.route('**/api/age/check',route=>route.fulfill(response),{times:1});
+    await page.route('https://asilfcismail.onrender.com/api/age/check',route=>route.fulfill(response),{times:1});
     await page.evaluate(()=>document.getElementById('send').onclick());
     await page.waitForSelector('#notice:not(:empty)');
     assert.equal(await page.isVisible('#pay'),false);

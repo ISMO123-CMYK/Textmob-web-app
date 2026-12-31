@@ -4,7 +4,7 @@ import { resolve } from 'path'
 
 function legalRoutes(req, res, next) {
   const path = req.url.split('?')[0]
-  if (path === '/delete' || path === '/child-safety') req.url = `${path}.html`
+  if (path === '/verify-age' || path === '/delete' || path === '/child-safety') req.url = `${path}.html`
   next()
 }
 
@@ -20,6 +20,7 @@ export default defineConfig({
   build: {
     rollupOptions: {
       input: {
+        ageCheck: resolve(__dirname, 'verify-age.html'),
         deletion: resolve(__dirname, 'delete.html'),
         childSafety: resolve(__dirname, 'child-safety.html'),
         main: resolve(__dirname, 'index.html'),

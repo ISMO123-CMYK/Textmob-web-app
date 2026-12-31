@@ -1,6 +1,6 @@
 # Textmob age checks
 
-The web and native Account Center components request a single-use ticket using the signed-in session. They capture and submit photos in place. The hosted camera page remains available for older clients. The user confirms their birth date and consent before the camera opens. This requires HTTPS and the existing Organisation account type.
+The web and native Account Center components request a single-use ticket using the signed-in session. They capture and submit photos in place. Older clients are redirected to the Firebase camera page at https://textmob.web.app/verify-age, which calls the Render API. The user confirms their birth date and consent before the camera opens. This requires HTTPS and the existing Organisation account type.
 
 ## Render configuration
 

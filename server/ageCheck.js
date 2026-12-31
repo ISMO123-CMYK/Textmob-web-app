@@ -1,5 +1,4 @@
 const crypto = require('node:crypto');
-const path = require('node:path');
 const multer = require('multer');
 const sharp = require('sharp');
 const { B2Storage } = require('../textdb/b2');
@@ -78,11 +77,8 @@ function register(app, db, groq, env = process.env, storage = new B2Storage({
   setInterval(purge,3600000).unref();
   setTimeout(purge,30000).unref();
 
-  app.get('/verify-age', (req,res)=>res.set({
-    'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY',
-    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src blob:; media-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'"
-  }).sendFile(path.join(__dirname,'age.html')));
-  app.get('/verify-age.js', (req,res)=>res.set('Cache-Control','no-store').sendFile(path.join(__dirname,'ageCamera.js')));
+  // Older mobile releases open this URL with the ticket in the fragment.
+  app.get('/verify-age', (req,res)=>res.redirect(302,'https://textmob.web.app/verify-age'));
   app.post('/api/age/ticket',endpoint(async(req,res)=>{
     const username = req.authUser || require('./loudaCalls').readLoginSession(req.get('Authorization'));
     if (!username) return res.status(401).json({error:'Sign in again to verify your age.'});
