@@ -60,7 +60,8 @@ export default function ForgotPasswordForm({ switchToLogin }) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      window.showNotification({ title: 'Password reset', message: data.message, type: 'success', afterClose: switchToLogin });
+      window.showNotification({ title: 'Password reset', message: data.message, type: 'success' });
+      switchToLogin();
     } catch (e) {
       window.showNotification({ title: 'Failed', message: e.message, type: 'error' });
     } finally { setLoading(false); }

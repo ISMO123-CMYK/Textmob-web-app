@@ -37,6 +37,7 @@ if (Platform.OS !== 'web' && errorUtils && typeof errorUtils.setGlobalHandler ==
   });
 }
 
+if (Platform.OS === 'android') SplashScreen.setOptions({ fade: true, duration: 320 });
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function AppNavigator({ shareIntentState }: { shareIntentState: any }) {

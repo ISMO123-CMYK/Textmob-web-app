@@ -17,6 +17,10 @@
         "buildType": "apk"
       }
     },
+    "bundle": {
+      "extends": "production",
+      "android": { "buildType": "app-bundle" }
+    },
     "production": {
       "android": {
         "buildType": "apk"

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Textmob",
     "slug": "mobile",
-    "version": "1.8",
+    "version": "1.9",
     "scheme": "textmob",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -26,7 +26,7 @@
         "backgroundColor": "#09090b"
       },
       "package": "com.bossprogrammer20.mobile",
-      "versionCode": 15,
+      "versionCode": 16,
       "blockedPermissions": ["android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK", "android.permission.SYSTEM_ALERT_WINDOW"],
       "softwareKeyboardLayoutMode": "resize",
       "googleServicesFile": "./google-services.json"
@@ -83,7 +83,11 @@
         {
           "image": "./assets/icon.png",
           "resizeMode": "contain",
-          "backgroundColor": "#09090b"
+          "backgroundColor": "#09090b",
+          "android": {
+            "backgroundColor": "#0067FF",
+            "drawable": { "icon": "./assets/splash-logo.xml" }
+          }
         }
       ],
       "expo-status-bar",

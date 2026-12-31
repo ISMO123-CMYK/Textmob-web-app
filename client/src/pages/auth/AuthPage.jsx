@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import ForgotPasswordForm from './ForgotPasswordForm';
 import LoginForm from './LoginForm';
 import SignupForm from './SignupForm';
 import AuthSideBranding from './AuthSideBranding';
@@ -88,6 +89,7 @@ export default function AuthPage() {
             <div className="h-1 w-8 bg-brand-600 rounded-full mb-5" />
             {view === 'login' && (
               <LoginForm
+                switchToForgotPassword={() => setView('forgot')}
                 switchToSignup={() => setView('signup')}
                 savedAccounts={savedAccounts}
                 onAutoLogin={autoLogin}
@@ -95,6 +97,7 @@ export default function AuthPage() {
                 redirect={redirect}
               />
             )}
+            {view === 'forgot' && <ForgotPasswordForm switchToLogin={() => setView('login')} />}
             {view === 'signup' && <SignupForm switchToLogin={() => setView('login')} />}
           </div>
 

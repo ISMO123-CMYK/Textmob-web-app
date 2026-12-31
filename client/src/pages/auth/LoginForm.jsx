@@ -6,6 +6,7 @@ import { provisionLoudaSession } from '../../bridge/connector.js';
 
 export default function LoginForm({
   switchToSignup,
+  switchToForgotPassword,
   savedAccounts,
   onAutoLogin,
   onRemoveAccount,
@@ -78,7 +79,7 @@ export default function LoginForm({
         <FormInput type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
       </div>
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="flex items-center gap-2 cursor-pointer select-none">
           <div
             onClick={() => setRememberMe((v) => !v)}
@@ -92,6 +93,9 @@ export default function LoginForm({
           </div>
           <span className="text-xs text-gray-600 font-medium">Remember me</span>
         </label>
+        <button type="button" onClick={switchToForgotPassword} disabled={loading} className="text-xs font-semibold text-brand-600 hover:underline">
+          Forgot password?
+        </button>
       </div>
 
       <button onClick={onSubmit} disabled={loading} className="w-full h-11 rounded-full bg-brand-600 text-white text-sm font-bold active:scale-[0.98] disabled:opacity-50 transition-colors">

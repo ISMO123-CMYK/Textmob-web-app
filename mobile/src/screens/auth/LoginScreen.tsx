@@ -229,6 +229,14 @@ export default function LoginScreen({ navigation, route }: { navigation: any; ro
                 </View>
                 <Text style={s.rememberLabel}>Remember me</Text>
               </Ripple>
+              <Ripple
+                accessibilityRole="link"
+                hitSlop={8}
+                disabled={isLoading}
+                onPress={() => navigation.navigate('ForgotPassword')}
+              >
+                <Text style={[s.rememberLabel, s.termsLink]}>Forgot password?</Text>
+              </Ripple>
             </View>
 
             {/* Sign in button */}
@@ -368,6 +376,8 @@ function makeStyles(colors: any, isDark: boolean) {
       textAlign: 'center',
     },
     rememberRow: {
+      flexWrap: 'wrap',
+      gap: 8,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',

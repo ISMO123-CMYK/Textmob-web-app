@@ -72,7 +72,7 @@ export default function ForgotPasswordScreen({ navigation }: { navigation: any }
     setError('');
     const res = await resetPasswordAPI(identifier, code, newPassword);
     if (res.ok) {
-      navigation.navigate('Login');
+      navigation.goBack();
     } else {
       setError(res.error || 'Failed to reset password');
     }
@@ -191,7 +191,7 @@ export default function ForgotPasswordScreen({ navigation }: { navigation: any }
               </>
             )}
 
-            <Ripple onPress={() => navigation.navigate('Login')} style={s.backLink}>
+            <Ripple onPress={() => navigation.goBack()} style={s.backLink}>
               <Text style={s.backLinkText}>← Back to sign in</Text>
             </Ripple>
           </View>
