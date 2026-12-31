@@ -24,9 +24,9 @@ video{width:100%;height:42vh;display:block;object-fit:contain;transform:scaleX(-
 <header>Textmob <small id="step">1 / 3 · Account</small></header>
 <h1 id="title">Confirm your age</h1>
 <p id="hint">You must be 14 or older to get verified. Enter your birth date before using the camera.</p>
-<form id="form">
+<form id="form" data-review="until-deleted">
 <label>Date of birth<input id="birth" required type="date"></label>
-<label><input type="checkbox" required> I agree to send three full camera frames, including the background, to Groq for blink and age estimation. Textmob stores them for reviewer access for 24 hours.</label>
+<label><input type="checkbox" required> I agree to send three photos, including the background, to a verification service for age and blink checks. Textmob keeps submitted photos until an authorized reviewer deletes them.</label>
 <button id="start">Continue to camera</button>
 </form>
 <section id="camera" hidden>

@@ -67,12 +67,12 @@ function workerFetch(endpoint, options) {
 
   return new Promise((resolve) => {
     if (!w) {
-      mainThreadFetch(endpoint, options).then(resolve);
+      mainThreadFetch(endpoint, options).then(resolve, () => resolve({ok:false,status:0,data:null}));
       return;
     }
     const body = options?.body;
     if (body instanceof FormData) {
-      mainThreadFetch(endpoint, options).then(resolve);
+      mainThreadFetch(endpoint, options).then(resolve, () => resolve({ok:false,status:0,data:null}));
       return;
     }
     pending.set(id, { resolve });
@@ -82,14 +82,20 @@ function workerFetch(endpoint, options) {
 }
 
 async function mainThreadFetch(endpoint, options = {}) {
-  const method = (options.method || 'GET').toUpperCase();
   const url = endpoint.startsWith('http')
     ? endpoint
     : `${API_BASE_URL}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
 
   const res = await fetch(url, options);
-  let data;
-  try { data = await res.json(); } catch { data = await res.text(); }
+  const text = await res.text();
+  let data = null;
+  if (text.trim()) {
+    try { data = JSON.parse(text); }
+    catch {
+      if (res.headers.get('content-type')?.includes('application/json')) return {ok:false,data:null,status:res.status};
+      data = text;
+    }
+  }
 
   return { ok: res.ok, data, status: res.status };
 }

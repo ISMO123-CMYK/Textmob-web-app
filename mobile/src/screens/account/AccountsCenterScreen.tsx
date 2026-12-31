@@ -1,3 +1,4 @@
+import AgeCheck from './AgeCheck';
 import { appendMedia } from '../../utils/media';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
@@ -351,6 +352,7 @@ function ReportTab({ username, colors }: any) {
 
 function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
   const [opening, setOpening] = useState(false);
+  const closeCheck = useCallback(()=>setOpening(false), []);
   const [status, setStatus] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
@@ -376,22 +378,8 @@ function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
     ? Math.max(0, Math.ceil((new Date(status.verified_until).getTime() - Date.now()) / 86400000))
     : 0;
 
-  async function beginAgeCheck() {
-    if (opening) return;
-    setOpening(true);
-    try {
-      const session = JSON.parse(await storage.getSecure('textmobCallSession') || 'null');
-      if (!session?.token || session.username !== username) throw Error('Sign in again to verify your age.');
-      const base = 'https://asilfcismail.onrender.com';
-      const response = await fetch(base + '/api/age/ticket', { method: 'POST', headers: { Authorization: 'Bearer ' + session.token } });
-      const result = await response.json();
-      if (!response.ok || !result.ticket) throw Error(result.error || 'Try again in a few minutes.');
-      await Linking.openURL(base + '/verify-age#' + result.ticket);
-    } catch (error) {
-      Alert.alert('Age check', error instanceof Error ? error.message : 'Please try again.');
-    } finally { setOpening(false); }
-  }
-
+  if (opening) return <AgeCheck onClose={closeCheck}/>;
+  const beginAgeCheck = () => setOpening(true);
 
   return (
     <ScrollView style={{ padding: 16 }}>

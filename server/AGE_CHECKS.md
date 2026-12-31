@@ -1,6 +1,6 @@
 # Textmob age checks
 
-Both Account Center clients open https://asilfcismail.onrender.com/verify-age in the browser. A signed login authorizes a single-use ticket in the URL fragment. The user confirms their birth date and consent before the camera opens. This requires HTTPS and the existing Organisation account type.
+The web and native Account Center components request a single-use ticket using the signed-in session. They capture and submit photos in place. The hosted camera page remains available for older clients. The user confirms their birth date and consent before the camera opens. This requires HTTPS and the existing Organisation account type.
 
 ## Render configuration
 
@@ -14,8 +14,6 @@ Use the default TextDB mode. The first insert creates age_checks. Each attempt w
 
 ## Review and operations
 
-Sign in at /blackbaze-admin, then open /asilfcismail and choose Faces. Load submissions and expand a record. Hide photos clears the displayed images. Sign out in TextDB Admin when finished. Confirm payment separately before activating the badge. A successful check is valid for 24 hours. Reviews expire at the same time. The hourly cleanup removes expired records and B2 versions. Monitor cleanup failures and configure a bucket lifecycle fallback. Database snapshots may retain metadata. Groq handles submitted data under the configured provider terms.
+Sign in to /asilfcismail and open Faces. Search by name or account ID and filter passed or failed checks. Expand a submission to see its three photos. Hide photos clears the display. Delete all three photos removes the stored file versions after confirmation. The payment check uses the original submission time and remains valid for 24 hours, independent of photo deletion.
 
-A three-frame open–closed–open check and apparent age estimate can be fooled and can reject eligible users. They do not prove identity or date of birth. Before production rollout, assess provider retention, handling of minors, age accuracy, replay resistance and an appeal process. Sessions and rate limits are local to one server process.
-
-Run the offline integration tests from the project root with node --test server/ageCheck.test.js server/ageCamera.test.js. The browser test uses the mobile package's Playwright dependency, a fake camera and headless Chromium. Set CHROMIUM_SHELL to a local headless shell executable if required.
+The new consent form sends review=until-deleted. Its photos are stored under age-checks/v1/review/ and the record has a null expires_at until a reviewer deletes them. Existing records and requests from older forms retain the original 24-hour expiry. Hourly cleanup removes expired records and orphan files. Do not apply an existing short bucket lifecycle policy to the review subdirectory. Monitor cleanup failures. Database snapshots may retain metadata. Groq handles submitted data under the configured provider terms.

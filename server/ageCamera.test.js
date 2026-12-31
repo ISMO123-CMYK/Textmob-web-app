@@ -22,7 +22,8 @@ test('Web camera flow uses full frames, releases the camera and gates WhatsApp',
   await page.route('**/api/age/start',route=>route.fulfill({json:{token:'test'}}));
   await page.route('**/api/age/check',route=>{
     submitted=true;
-    return route.fulfill({json:{link:'https://wa.me/2347087421125'}});
+    assert.equal(route.request().headers()['x-age-result'],'json');
+    return route.fulfill({json:{verified:true,link:'https://wa.me/2347087421125'}});
   });
   await page.goto('http://127.0.0.1:'+server.address().port+'/verify-age#demo');
   assert.equal(new URL(page.url()).hash,'');
@@ -43,12 +44,23 @@ test('Web camera flow uses full frames, releases the camera and gates WhatsApp',
   assert.equal(await page.getAttribute('#pay','href'),'https://wa.me/2347087421125');
   assert.deepEqual(errors,[]);
 
+  for (const response of [{status:422,body:''},{json:{verified:false,error:'Please retry.'}},{json:{}}]) {
+    await page.route('**/api/age/check',route=>route.fulfill(response),{times:1});
+    await page.evaluate(()=>document.getElementById('send').onclick());
+    await page.waitForSelector('#notice:not(:empty)');
+    assert.equal(await page.isVisible('#pay'),false);
+    assert.doesNotMatch(await page.textContent('#notice'),/SyntaxError|JSON/);
+  }
+  assert.deepEqual(errors,[]);
+
   // Isolate the real dashboard tab from unrelated chart and app-version services.
   await page.route('https://**/*',route=>route.abort());
   await page.route('**/api/**',async route=>{
     const url = new URL(route.request().url());
     if (url.pathname.startsWith('/api/admin/faces')) {
       if (!(await route.request().allHeaders()).cookie?.includes('__Host-dashboard=sample')) return route.fulfill({status:403});
+      if (url.pathname.endsWith('/photo') && route.request().method()==='DELETE')
+        return route.fulfill({status:204});
       if (url.pathname.endsWith('/photo')) return route.fulfill({json:{frames:Array(3).fill('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')}});
       return route.fulfill({json:[{id:'demo',user_id:'123',status:'passed',created_at:new Date().toISOString(),users:{fullname:'Demo Person',username:'demo',profile_type:'organisation'}}]});
     }
@@ -64,6 +76,15 @@ test('Web camera flow uses full frames, releases the camera and gates WhatsApp',
   await page.click('#faceList summary');
   await page.waitForSelector('#faceList img',{timeout:10000});
   assert.equal(await page.locator('#faceList img').count(),3);
+  await page.selectOption('#faceStatus','failed');
+  assert.equal(await page.isVisible('#faceList summary'),false);
+  await page.selectOption('#faceStatus','passed');
+  await page.fill('#faceSearch','demo');
+  await page.click('#faceList summary');
+  await page.waitForSelector('#faceList img');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.click('#faceList button');
+  await page.waitForSelector('#faceList details',{state:'detached'});
   await page.click('#reviewAccess [type=button]');
   assert.equal(await page.locator('#faceList img').count(),0);
   assert.equal(await page.locator('input[type=password]').count(),0);

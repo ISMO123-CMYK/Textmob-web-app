@@ -38,8 +38,16 @@ window.addEventListener('pagehide',()=>{stop();clearPhotos()});
 el('cancel').onclick = () => location.reload();
 async function post(route,body,headers) {
   const res = await fetch('/api/age/'+route,{method:'POST',body,headers});
-  const data = await res.json().catch(()=>({}));
-  if (!res.ok) throw Error(data.error || (res.status===429?'Too many attempts. Wait ten minutes.':'Check failed. Please try again.'));
+  const data = await res.json().catch(() => null);
+  if (!data || typeof data !== 'object') {
+    throw Error(res.status === 429 ? 'Too many attempts. Wait ten minutes.' : 'We couldn’t get a complete response. Please try again.');
+  }
+  if (!res.ok || data.verified === false) {
+    throw Error(typeof data.error === 'string' ? data.error : 'Check failed. Please try again.');
+  }
+  if (route === 'start' ? !data.token : data.verified !== true || !data.link?.startsWith('https://wa.me/')) {
+    throw Error('We couldn’t confirm the result. Please try again.');
+  }
   return data;
 }
 function guide() {
@@ -67,7 +75,7 @@ el('form').onsubmit = async e => {
   el('start').disabled = true;
   try {
     const result = await post('start', JSON.stringify({
-      ticket,birth:el('birth').value,consent:el('form').querySelector('[type=checkbox]').checked
+      ticket,review:el('form').dataset.review,birth:el('birth').value,consent:el('form').querySelector('[type=checkbox]').checked
     }),{'Content-Type':'application/json'});
     token = result.token;
 
@@ -82,7 +90,7 @@ el('capture').onclick = async () => {
   canvas.width = video.videoWidth*factor;
   canvas.height = video.videoHeight*factor;
   try {
-    for (const [cue,ms,color] of [['Keep eyes open',1600,'white'],['Close eyes for one second',950,'orange'],['Open your eyes',1400,'#36fdb2']]) {
+    for (const [cue,ms,color] of [['Keep eyes open',1600,'white'],['Close eyes for one second',750,'orange'],['Open your eyes',1700,'#36fdb2']]) {
       el('cue').textContent = cue;
       el('oval').style.borderColor = color;
       await new Promise(resolve=>setTimeout(resolve,ms));
@@ -96,7 +104,7 @@ el('capture').onclick = async () => {
       photos.push(blob);
     }
     stop();
-    show('review','2 / 3 · Review','Review your photos','These are the full frames we’ll send. Retake them if you see anything private.');
+    show('review','2 / 3 · Review','Review your photos','Check that your eyes are open, closed, then open again. Retake the photos if needed.');
   } catch (error) { reset(error); }
 };
 el('retry').onclick = openCamera;
@@ -107,7 +115,7 @@ el('send').onclick = async () => {
   try {
     const body = new FormData();
     for (const photo of photos) body.append('frame',photo,'photo.jpg');
-    const result = await post('check',body,{'X-Age-Token':token});
+    const result = await post('check',body,{'X-Age-Token':token,'X-Age-Result':'json'});
     clearPhotos();
     el('pay').href = result.link;
     show('pay','3 / 3 · Payment','Age check passed','Continue within 24 hours. Our team confirms payment on WhatsApp before activating your badge for 30 days · ₦1,000.');

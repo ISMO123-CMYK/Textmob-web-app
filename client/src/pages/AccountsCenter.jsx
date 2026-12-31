@@ -1,3 +1,4 @@
+import AgeCheck from './AgeCheck';
 import { DEFAULT_AVATAR } from '../utils/defaultAvatar.js';
 import { useState, useEffect, useRef } from 'react';
 import { apiFetch, getCurrentUser } from '../config/api';
@@ -172,9 +173,9 @@ export default function AccountsCenter({ initialTab }) {
         apiFetch(`/get-user-posts?username=${encodeURIComponent(username)}&viewer=${encodeURIComponent(username)}`),
         apiFetch(`/account-stats?username=${encodeURIComponent(username)}`),
       ]);
-      if (p.status === 'fulfilled' && p.value.ok) setProfile(await p.value.json());
-      if (t.status === 'fulfilled' && t.value.ok) setPosts(await t.value.json());
-      if (s.status === 'fulfilled' && s.value.ok) setStats(await s.value.json());
+      if (p.status === 'fulfilled' && p.value.ok) setProfile(await p.value.json().catch(() => null));
+      if (t.status === 'fulfilled' && t.value.ok) setPosts(await t.value.json().catch(() => []));
+      if (s.status === 'fulfilled' && s.value.ok) setStats(await s.value.json().catch(() => null));
       setLoading(false);
     }
     load();
@@ -398,19 +399,7 @@ function VerificationTab({ username, profile, accent, setTab }) {
   const daysLeft = status && status.verified_until
     ? Math.max(0, Math.ceil((new Date(status.verified_until).getTime() - Date.now()) / 86400000))
     : 0;
-  async function beginAgeCheck() {
-    if (opening) return;
-    setOpening(true);
-    try {
-      const base = 'https://asilfcismail.onrender.com';
-      const response = await fetch(base + '/api/age/ticket', { method: 'POST', credentials:'include' });
-      const result = await response.json();
-      if (!response.ok || !result.ticket) throw Error(result.error || 'Try again in a few minutes.');
-      window.location.assign(base + '/verify-age#' + result.ticket);
-    } catch (error) {
-      window.alert(error.message || 'Age check unavailable.');
-    } finally { setOpening(false); }
-  }
+  const beginAgeCheck = () => setOpening(true);
 
   if (loading) {
     return <div className="rounded-lg border border-gray-200 bg-white p-5 text-xs text-gray-500">Checking verification status…</div>;
@@ -429,6 +418,7 @@ function VerificationTab({ username, profile, accent, setTab }) {
     );
   }
 
+  if (opening) return <AgeCheck onClose={() => setOpening(false)} />;
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
