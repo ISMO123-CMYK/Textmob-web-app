@@ -116,8 +116,8 @@ export default function AgeCheck({ onClose }) {
       </label>
       <button className={primary} disabled={busy}>{busy?'Starting…':'Continue to camera'}</button>
     </form> : <>
-      <div className="relative mx-auto overflow-hidden rounded-3xl bg-slate-900" style={{containerType:'size',height:'min(42vh,350px)'}}>
-        <video ref={video} autoPlay muted playsInline className="block h-full w-full object-contain" style={{transform:'scaleX(-1)'}}/>
+      <div className="mx-auto rounded-3xl bg-slate-900" style={{position:'relative',overflow:'hidden',containerType:'size',height:'min(42vh,350px)'}}>
+        <video ref={video} autoPlay muted playsInline style={{display:'block',width:'100%',height:'100%',objectFit:'contain',transform:'scaleX(-1)'}}/>
         <div aria-hidden="true" style={{position:'absolute',inset:0,margin:'auto',width:'min(72cqw,84cqh)',height:'min(72cqw,84cqh)',borderRadius:'50%',border:'4px solid '+(busy?'#37e9b9':'white'),boxShadow:'0 0 0 600px rgba(5,16,35,.55)'}}/>
       </div>
       <div className="mx-auto flex max-w-48 gap-2" aria-hidden="true">{prompts.map((item,i)=><span key={item} className="h-1 flex-1 rounded-full" style={{background:cue==='Sending photos…'||i<=prompts.indexOf(cue)?'#00ad87':'#dce6ef'}}/>)}</div>
