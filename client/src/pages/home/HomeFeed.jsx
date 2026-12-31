@@ -1,6 +1,6 @@
 import { DEFAULT_AVATAR } from '../../utils/defaultAvatar.js';
 import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
-import { apiFetch, isDataSaver } from '../../config/api';
+import { setPostLike, apiFetch, isDataSaver } from '../../config/api';
 import { getMediaUrl } from '../../utils/cloudinary';
 import { isOfflineMode as getOfflineMode, setOfflineMode, isOnline, getCachedFiltered, getCached, cacheData } from '../../utils/cache';
 import { cn } from '../../utils/classNames';
@@ -665,21 +665,9 @@ window.__feedState[tab] = cached;
  setLikingIds(new Set(likingIdsRef.current));
 
  try {
- const url = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? 'http://localhost:5000/like-post' : 'https://asilfcismail.onrender.com/like-post';
- const res = await fetch(url, {
- method: 'POST',
- headers: { 'Content-Type': 'application/json' },
- body: JSON.stringify({ postId, username, action: wasLiked ? 'unlike' : 'like' }),
- keepalive: true
- });
- if (!res.ok) return;
- const data = await res.json();
- const serverLikes = Array.isArray(data.likes) ? data.likes : null;
- const applyLikes = (p) => {
- if (serverLikes) return { ...p, likes: serverLikes };
- const liked = (p.likes || []).includes(username);
- return { ...p, likes: liked ? p.likes.filter(u => u !== username) : [...(p.likes || []), username] };
- };
+ const likes = await setPostLike(postId, username, wasLiked);
+ if (!likes) return;
+ const applyLikes = p => ({ ...p, likes });
  setPosts(prev => prev.map(p => (p.id === postId ? applyLikes(p) : p)));
  try {
  const cached = getCached('/get-posts');

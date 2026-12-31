@@ -1,6 +1,6 @@
 import { DEFAULT_AVATAR } from '../../utils/defaultAvatar.js';
 import { useState, useEffect, useRef } from 'react';
-import { apiFetch } from '../../config/api';
+import { setPostLike, apiFetch } from '../../config/api';
 import { cn } from '../../utils/classNames';
 import PostCard from '../../components/ui/PostCard';
 import RichText from '../../components/ui/RichText';
@@ -427,23 +427,8 @@ export default function PostContent() {
     const wasLiked = post && Array.isArray(post.likes) ? post.likes.includes(username) : false;
     setIsLiking(true);
     try {
-      const url = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? 'http://localhost:5000/like-post' : 'https://asilfcismail.onrender.com/like-post';
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId: id, username, action: wasLiked ? 'unlike' : 'like' }),
-        keepalive: true
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      const serverLikes = Array.isArray(data.likes) ? data.likes : null;
-      setPost(prev => {
-        if (!prev || prev.id !== id) return prev;
-        if (serverLikes) return { ...prev, likes: serverLikes };
-        const liked = prev.likes.includes(username);
-        return { ...prev, likes: liked ? prev.likes.filter(u => u !== username) : [...prev.likes, username] };
-      });
-    } catch {
+      const likes = await setPostLike(id, username, wasLiked);
+      if (likes) setPost(prev => prev?.id === id ? { ...prev, likes } : prev);
     } finally {
       setIsLiking(false);
     }

@@ -2,7 +2,7 @@ import { DEFAULT_AVATAR } from '../../utils/defaultAvatar.js';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Disc3, Play, Pause, Volume2, VolumeX, Maximize2, ChevronUp, ChevronDown, MoreHorizontal, Plus, X, Bookmark, Link2, Share2, Gift, Download, EyeOff, Flag } from 'lucide-react';
-import { apiFetch, API_BASE_URL } from '../../config/api';
+import { setPostLike, apiFetch, API_BASE_URL } from '../../config/api';
 import { cn } from '../../utils/classNames';
 import Lexum from '../../router/LexumRouter';
 import { openShare } from '../../components/ui/ShareModal';
@@ -2599,20 +2599,8 @@ export default function SnapsContent({ startSnapId, embedded = false, feedMode =
  if (!currentUser) { window.showAuthPrompt?.('Log in to like snaps'); return; }
  const target = snaps.find(s => s.id === snapId);
  const wasLiked = target ? (target.likes || []).includes(currentUser) : false;
- const url = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? 'http://localhost:5000/like-post' : 'https://asilfcismail.onrender.com/like-post';
- try {
- const res = await fetch(url, {
- method: 'POST',
- headers: { 'Content-Type': 'application/json' },
- body: JSON.stringify({ postId: snapId, username: currentUser, action: wasLiked ? 'unlike' : 'like' }),
- keepalive: true
- });
- if (!res.ok) return;
- const data = await res.json();
- if (Array.isArray(data.likes)) {
- setSnaps(prev => prev.map(s => (s.id === snapId ? { ...s, likes: data.likes } : s)));
- }
- } catch {}
+ const likes = await setPostLike(snapId, currentUser, wasLiked);
+ if (likes) setSnaps(prev => prev.map(s => s.id === snapId ? { ...s, likes } : s));
  }
 
  function handlePosted(newSnap) {

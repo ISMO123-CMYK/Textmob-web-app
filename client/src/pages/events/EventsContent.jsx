@@ -1,5 +1,5 @@
 ﻿import { useState, useEffect } from 'react';
-import { apiFetch } from '../../config/api';
+import { setPostLike, apiFetch } from '../../config/api';
 import { cn } from '../../utils/classNames';
 
 export default function EventsContent() {
@@ -23,22 +23,10 @@ export default function EventsContent() {
  };
 
  async function handleLike(eventId) {
- const currentUser = window.textmobUser || '';
- setEvents(prev => prev.map(ev => {
- if (ev.id !== eventId || new Date(ev.scheduled_for) <= new Date()) {
- return ev;
- }
- const hasLiked = (ev.likes || []).includes(currentUser);
- return {
- ...ev,
- likes: hasLiked
- ? ev.likes.filter(u => u !== currentUser)
- : [...(ev.likes || []), currentUser]
- };
- }));
-
-  const url = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? 'http://localhost:5000/like-post' : 'https://asilfcismail.onrender.com/like-post';
-  fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ postId: eventId, username: currentUser }), keepalive: true }).catch(() => {});
+ const target = events.find(ev => ev.id === eventId);
+ if (!target || new Date(target.scheduled_for) <= new Date()) return;
+ const likes = await setPostLike(eventId, username, (target.likes || []).includes(username));
+ if (likes) setEvents(prev => prev.map(ev => ev.id === eventId ? { ...ev, likes } : ev));
  }
 
  if (loading) {

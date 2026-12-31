@@ -161,6 +161,28 @@ async function apiFetch(endpoint, options = {}) {
   return new WorkerResponse(result);
 }
 
+// The API is on another origin. Use the session-aware client for every like.
+export async function setPostLike(postId, username, wasLiked) {
+  if (!username || username !== getCurrentUser()) {
+    window.showAuthPrompt?.('Log in to like posts');
+    return null;
+  }
+  try {
+    const response = await apiFetch('/like-post', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ postId, username, action: wasLiked ? 'unlike' : 'like' }),
+      keepalive: true,
+    });
+    if (response.ok) {
+      const data = await response.json();
+      if (Array.isArray(data?.likes)) return data.likes;
+    }
+  } catch { /* Leave the existing count in place on network failure. */ }
+  window.showNotification?.({ title: 'Couldn’t update like', message: 'Please try again.', type: 'error' });
+  return null;
+}
+
 function getCurrentUser() {
   return window.textmobUser || '';
 }

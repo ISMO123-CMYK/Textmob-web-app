@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { apiFetch } from '../../config/api';
+import { setPostLike, apiFetch } from '../../config/api';
 import { DEFAULT_AVATAR } from '../../utils/defaultAvatar';
 import { openShare } from '../../components/ui/ShareModal';
 import GiftCoinsModal from '../../components/ui/GiftCoinsModal';
@@ -469,21 +469,8 @@ export default function DesktopSnapsPlayer({ feedMode = 'foryou', refreshKey = 0
     if (!currentUser) { window.showAuthPrompt?.('Log in to like snaps'); return; }
     const target = snaps.find(s => s.id === snapId);
     const wasLiked = target ? (target.likes || []).includes(currentUser) : false;
-    try {
-      const url = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-        ? 'http://localhost:5000/like-post'
-        : 'https://asilfcismail.onrender.com/like-post';
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId: snapId, username: currentUser, action: wasLiked ? 'unlike' : 'like' }),
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (Array.isArray(data.likes)) {
-        setSnaps(prev => prev.map(s => (s.id === snapId ? { ...s, likes: data.likes } : s)));
-      }
-    } catch {}
+    const likes = await setPostLike(snapId, currentUser, wasLiked);
+    if (likes) setSnaps(prev => prev.map(s => s.id === snapId ? { ...s, likes } : s));
   };
 
   const handleCommentAdded = (snapId, cmt) => {
