@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Typography } from './src/components/Text';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer } from '@react-navigation/native';
-import { BackHandler, Alert, Platform } from 'react-native';
+import { BackHandler, Alert, Platform, ActivityIndicator, View, Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as SplashScreen from 'expo-splash-screen';
@@ -92,8 +92,14 @@ function AppNavigator({ shareIntentState }: { shareIntentState: any }) {
     return () => backHandler.remove();
   }, []);
 
-  if (isChecking || !appReady) {
-    return null;
+  if (!appReady) return null;
+  if (isChecking) {
+    return (
+      <View style={{flex:1,justifyContent:'center',alignItems:'center',gap:12,backgroundColor:isDark?'#111827':'#fff'}}>
+        <ActivityIndicator color="#2b65eb" />
+        <Text accessibilityLiveRegion="polite" style={{color:isDark?'#fff':'#344054'}}>Restoring your session…</Text>
+      </View>
+    );
   }
 
   return (

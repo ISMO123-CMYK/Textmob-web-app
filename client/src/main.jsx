@@ -61,6 +61,15 @@ import { restoreAtStartup, signOut } from './config/api';
 import { initTracking } from './utils/tatu';
 window.signOutTextmob = signOut;
 restoreAtStartup().then(() => {
+if (window.textmobUser && location.pathname === '/auth') {
+  let destination = '/';
+  try {
+    const pending = localStorage.getItem('pendingRedirect');
+    if (pending && pending.startsWith('/') && new URL(pending,location.href).origin === location.origin && !pending.startsWith('/auth')) destination = pending;
+    localStorage.removeItem('pendingRedirect');
+  } catch {}
+  history.replaceState({},'',destination);
+}
 initTracking();
 // Initialize the router
 Lexum.init({

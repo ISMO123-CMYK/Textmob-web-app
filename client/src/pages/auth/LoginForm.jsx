@@ -11,7 +11,9 @@ export default function LoginForm({
   onRemoveAccount,
   redirect,
 }) {
-  const [identifier, setIdentifier] = useState('');
+  const [identifier, setIdentifier] = useState(() => {
+    try { return sessionStorage.getItem('textmob:loginHint') || ''; } catch { return ''; }
+  });
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);

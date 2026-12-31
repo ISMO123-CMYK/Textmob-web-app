@@ -28,11 +28,19 @@ async function migrateLists(owner: string | null) {
 async function restoreAtStartup(stillCurrent: () => boolean) {
   const token = await sessionToken();
   if (token && !token.includes('.')) {
-    return apiFetch<{username:string}>('/api/session', {cache:'no-store'}, 0);
+    // Retry only session reads. A rejected token stays rejected.
+    for (const delay of [0, 1000, 3000]) {
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      if (!stillCurrent()) return {ok:false,status:0,data:null};
+      const session = await apiFetch<{username:string}>('/api/session', {cache:'no-store'}, 0);
+      if (session.ok || session.status === 401 || session.status === 403 || session.status === 429) return session;
+    }
+    return {ok:false,status:0,data:null};
   }
-  const name = await storage.getSecure(KEYS.CURRENT_USER);
+  const name = (await storage.getSecure(KEYS.CURRENT_USER))?.trim();
   const rejected = {ok:false,status:401,data:null};
-  if (!name || !stillCurrent()) return rejected;
+  if (!name || /^(null|undefined)$/i.test(name) || !stillCurrent()) return rejected;
+  let canonicalName = name;
   let fresh: string | undefined;
   if (token) {
     const result = await apiPost<{callSession:string}>('/api/session/upgrade',{username:name});
@@ -41,16 +49,18 @@ async function restoreAtStartup(stillCurrent: () => boolean) {
   }
   if (!fresh && stillCurrent()) {
     const saved = JSON.parse(await storage.getStore(KEYS.SAVED_ACCOUNTS) || '[]');
-    const entry = Array.isArray(saved) && saved.find(a=>a?.username?.toLowerCase()===name.toLowerCase());
+    const entry = Array.isArray(saved) && saved.find(a=>typeof a?.username==='string' && a.username.toLowerCase()===name.toLowerCase() && typeof a.password==='string' && a.password);
     if (!entry || typeof entry.password!=='string' || !entry.password) return rejected;
-    const login = await loginAPI(name,entry.password);
+    if (!stillCurrent()) return rejected;
+    const login = await loginAPI(entry.username,entry.password);
     if (!login.ok) return { ...rejected,status:login.status };
-    if (login.data?.user?.username!==name) return rejected;
+    if (login.data?.user?.username?.toLowerCase()!==name.toLowerCase() || isDisabledUser(login.data.user)) return rejected;
+    canonicalName = login.data.user.username;
     fresh=login.data.callSession;
   }
   if (!fresh || !stillCurrent()) return rejected;
-  await storage.setSecure('textmobCallSession', JSON.stringify({username:name,token:fresh}));
-  return {ok:true,status:200,data:{username:name}};
+  await storage.setSecure('textmobCallSession', JSON.stringify({username:canonicalName,token:fresh}));
+  return {ok:true,status:200,data:{username:canonicalName}};
 }
 
 interface AuthContextType {
@@ -169,21 +179,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     mountedRef.current = true;
     const account = version.current;
-    const failSafe = setTimeout(() => { if (mountedRef.current) setIsChecking(false); }, 2500);
+    let cancelled = false;
+    const current = () => !cancelled && mountedRef.current && account === version.current;
     (async () => {
       try {
-        const session = await restoreAtStartup(() => mountedRef.current && account===version.current);
-        if (account !== version.current) return;
+        const session = await restoreAtStartup(current);
+        if (!current()) return;
         const stored = session.ok ? session.data?.username || null : null;
         if (stored) await storage.setSecure(KEYS.CURRENT_USER, stored);
         else if (session.status === 401) await storage.removeSecure(KEYS.CURRENT_USER);
-        if (account !== version.current) return;
-        await migrateLists(stored).catch(() => {});
-        if (account !== version.current) return;
+        if (!current()) return;
+        if (stored || session.status === 401) await migrateLists(stored).catch(() => {});
+        if (!current()) return;
         if (stored && stored !== 'undefined') {
           // Instantly set minimal cached user so splash hides immediately
           const cachedProfileRaw = await storage.getStore('CACHED_USER_PROFILE_' + stored);
-          if (account !== version.current) return;
+          if (!current()) return;
           let cachedProfile: User | null = null;
           try { cachedProfile = cachedProfileRaw ? JSON.parse(cachedProfileRaw) : null; } catch (e) { /* ignore */ }
           if (cachedProfile && cachedProfile.username === stored && mountedRef.current) {
@@ -194,7 +205,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
           // Refresh fresh profile data asynchronously in background
           getProfileAPI(stored).then(profileRes => {
-            if (!mountedRef.current || account !== version.current) return;
+            if (!current()) return;
             if (profileRes.ok && profileRes.data) {
               if (profileRes.data.username) {
                 setUser(profileRes.data);
@@ -208,10 +219,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }).catch(() => {});
         }
       } catch (e) { /* ignore */ }
-      clearTimeout(failSafe);
-      if (mountedRef.current) setIsChecking(false);
+      if (current()) setIsChecking(false);
     })();
-    return () => { mountedRef.current = false; clearTimeout(failSafe); };
+    return () => { cancelled = true; mountedRef.current = false; };
   }, []);
 
   const login = useCallback(async (identifier: string, password: string, rememberMe?: boolean) => {

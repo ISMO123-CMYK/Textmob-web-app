@@ -147,7 +147,7 @@ async function apiFetch(endpoint, options = {}) {
   const result = await workerFetch(endpoint, options);
 
   if (endpoint === '/login') {
-    if (result.ok && !await restoreSession()) return new WorkerResponse({ok:false,status:401,data:{error:'Allow cookies to sign in.'}});
+    if (result.ok && !await checkSessionWithRetry()) return new WorkerResponse({ok:false,status:401,data:{error:'Allow cookies to sign in.'}});
     return new WorkerResponse(result);
   }
   if (result.status === 401 && window.textmobUser && endpoint !== '/api/asilfcismail/check-password' && !endpoint.endsWith('change-password')) {
@@ -181,6 +181,22 @@ export {
 let authenticatedUser = null;
 Object.defineProperty(window,'textmobUser',{get:()=>authenticatedUser,configurable:true});
 
+function readLegacy(key) {
+  try { return JSON.parse(localStorage.getItem(key) || 'null'); }
+  catch { return null; }
+}
+
+// A cold server or an interrupted request is not evidence of sign-out.
+// Only retry the read. Never replay a login or single-use token exchange.
+async function checkSessionWithRetry() {
+  for (const delay of [0, 750, 2000]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    if (await restoreSession()) return true;
+    if (sessionRejected || !navigator.onLine) break;
+  }
+  return false;
+}
+
 // Only run once at boot. Never revive a revoked cookie on an ordinary 401.
 export async function restoreAtStartup() {
   const clearLegacy = () => {
@@ -188,28 +204,36 @@ export async function restoreAtStartup() {
       localStorage.removeItem(key);
   };
   try {
-    if (await restoreSession()) return clearLegacy();
+    if (await checkSessionWithRetry()) return clearLegacy();
     if (authenticatedUser !== null || !sessionRejected) return;
-    const username = localStorage.getItem('currentUser');
-    if (!username) return clearLegacy();
-    const old = JSON.parse(localStorage.getItem('textmobCallSession') || 'null');
+    const raw = localStorage.getItem('currentUser')?.trim();
+    let username = raw;
+    if (raw && /^[{"]/.test(raw)) {
+      const value = readLegacy('currentUser');
+      username = typeof value === 'string' ? value : value?.username;
+    }
+    if (typeof username !== 'string' || !username.trim() || /^(undefined|null)$/i.test(username)) return clearLegacy();
+    username = username.trim();
+    const matches = name => typeof name === 'string' && name.trim().toLowerCase() === username.toLowerCase();
+    const old = readLegacy('textmobCallSession');
     const options = {method:'POST',credentials:'include',cache:'no-store',redirect:'error'};
     const headers = {'Content-Type':'application/json','X-Textmob-Web':'1'};
-    if (old?.username===username && typeof old.token==='string' && old.token.includes('.')) {
+    if (matches(old?.username) && typeof old.token==='string' && old.token.includes('.')) {
       const response = await fetch(API_BASE_URL+'/api/session/upgrade',{
-        ...options,headers:{...headers,Authorization:'Bearer '+old.token},body:JSON.stringify({username})
+        ...options,headers:{...headers,Authorization:'Bearer '+old.token},body:JSON.stringify({username:old.username})
       });
-      if (response.ok) { if (await restoreSession()) clearLegacy(); return; }
+      if (response.ok) { if (await checkSessionWithRetry()) clearLegacy(); return; }
       if (response.status!==401) return;
     }
-    const saved=JSON.parse(localStorage.getItem('textmobSavedAccounts') || '[]');
-    const entry=Array.isArray(saved) && saved.find(a=>a?.username?.toLowerCase()===username.toLowerCase());
+    const saved=readLegacy('textmobSavedAccounts');
+    const entry=Array.isArray(saved) && saved.find(a=>matches(a?.username) && typeof a.password==='string' && a.password);
     if (entry && typeof entry.password==='string' && entry.password) {
       const response=await fetch(API_BASE_URL+'/login',{...options,headers,
-        body:JSON.stringify({identifier:username,password:entry.password,remember:true})});
-      if (response.ok) { if (!await restoreSession()) return; }
+        body:JSON.stringify({identifier:entry.username,password:entry.password,remember:true})});
+      if (response.ok) { if (!await checkSessionWithRetry()) return; }
       else if (![400,401,403].includes(response.status)) return;
     }
+    if (!authenticatedUser) sessionStorage.setItem('textmob:loginHint',username);
     clearLegacy();
   } catch { /* Preserve unexchanged credentials through connectivity failures. */ }
 }
@@ -217,18 +241,30 @@ export async function restoreAtStartup() {
 let sessionRejected=false;
 export async function restoreSession() {
   sessionRejected=false;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
   try {
-    const res = await fetch(API_BASE_URL+'/api/session',{credentials:'include',cache:'no-store',signal:AbortSignal.timeout(60000)});
+    const res = await fetch(API_BASE_URL+'/api/session',{credentials:'include',cache:'no-store',signal:controller.signal});
     if (res.status===401) { authenticatedUser=null; sessionRejected=true; }
-    else if (res.ok) authenticatedUser=(await res.json()).username;
+    else if (res.ok) {
+      const name = (await res.json())?.username;
+      if (typeof name !== 'string' || !name.trim()) return false;
+      authenticatedUser=name;
+      try { sessionStorage.removeItem('textmob:loginHint'); } catch {}
+    }
     else return false;
     if (window.textmobUser) window.socket?.connect();
     return !!window.textmobUser;
   } catch { return false; }
+  finally { clearTimeout(timeout); }
 }
 export async function signOut() {
   const res = await fetch(API_BASE_URL+'/api/logout',{method:'POST',credentials:'include',keepalive:true});
   if (!res.ok && res.status!==401) throw new Error('Could not sign out');
+  try {
+    for (const key of ['currentUser','textmobCallSession','pendingCredentials','textmobSavedAccounts']) localStorage.removeItem(key);
+    sessionStorage.removeItem('textmob:loginHint');
+  } catch {}
   window.socket?.disconnect();
   authenticatedUser=null;
   window.location.replace('/auth');
