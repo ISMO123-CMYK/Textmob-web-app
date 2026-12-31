@@ -5,24 +5,19 @@
   <script src="https://cdn.jsdelivr.net/npm/darkreader/darkreader.min.js"></script>
   <script>
     window.VITE_API_URL = "https://asilfcismail.onrender.com";
-    const user = localStorage.getItem("currentUser");
-    if (user && user !== "undefined") {
-      // Background verification
-      (function () {
-        const API_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-          ? 'http://localhost:5000'
-          : 'https://asilfcismail.onrender.com';
-        fetch(API_URL + '/api/verify-user?username=' + encodeURIComponent(user))
-          .then(res => res.json())
-          .then(data => {
-            if (data.exists === false) {
-              localStorage.clear();
-              window.location.href = '/auth';
-            }
-          })
-          .catch(err => { }); // Fail silently
-      })();
-    }
+    // Session restoration and legacy migration run together in main.jsx.
+    // An old tab can request a chunk removed by a newer Hosting release.
+    window.addEventListener('vite:preloadError', (event) => {
+      if (!navigator.onLine || !/dynamically imported module|module script|preload CSS/i.test(event.payload?.message || '')) return;
+      try {
+        const key = 'textmob:chunkRetry';
+        const now = Date.now();
+        if (now - Number(sessionStorage.getItem(key)) < 60000) return;
+        sessionStorage.setItem(key, String(now));
+      } catch { return; }
+      event.preventDefault();
+      window.location.reload();
+    });
 
     // TextMob iframe script
     (function () {

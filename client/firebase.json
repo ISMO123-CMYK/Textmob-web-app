@@ -24,11 +24,17 @@
       { "source": "/delete", "destination": "/delete.html" },
       { "source": "/child-safety", "destination": "/child-safety.html" },
       {
-        "source": "**",
+        "source": "!/assets/**",
         "destination": "/index.html"
       }
     ],
     "headers": [
+      {
+        "source": "**",
+        "headers": [
+          { "key": "Cache-Control", "value": "no-cache, must-revalidate" }
+        ]
+      },
       {
         "source": "**/sw.js",
         "headers": [
