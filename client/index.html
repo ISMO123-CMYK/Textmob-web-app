@@ -6,18 +6,41 @@
   <script>
     window.VITE_API_URL = "https://asilfcismail.onrender.com";
     // Session restoration and legacy migration run together in main.jsx.
-    // An old tab can request a chunk removed by a newer Hosting release.
-    window.addEventListener('vite:preloadError', (event) => {
-      if (!navigator.onLine || !/dynamically imported module|module script|preload CSS/i.test(event.payload?.message || '')) return;
-      try {
-        const key = 'textmob:chunkRetry';
-        const now = Date.now();
-        if (now - Number(sessionStorage.getItem(key)) < 60000) return;
-        sessionStorage.setItem(key, String(now));
-      } catch { return; }
-      event.preventDefault();
-      window.location.reload();
-    });
+    // React.lazy and native import() can report the same failure through different events.
+    (() => {
+      let recovering = false;
+      function recover(event) {
+        const error = event.payload || event.reason || event.error || event;
+        if (!/dynamically imported module|importing a module script|loading module|preload CSS|ChunkLoadError/i.test(error.message || '')) return;
+        event.preventDefault();
+        if (recovering) return;
+        recovering = true;
+        if (navigator.onLine) {
+          try {
+            const key = 'textmob:chunkRetry';
+            const now = Date.now();
+            if (now - Number(sessionStorage.getItem(key)) > 60000) {
+              sessionStorage.setItem(key, String(now));
+              location.reload();
+              return;
+            }
+          } catch { /* Storage disabled: offer manual recovery without looping. */ }
+        }
+        const notice = document.createElement('div');
+        notice.setAttribute('role', 'alert');
+        notice.style.cssText = 'position:fixed;inset:auto 12px 20px;z-index:2147483647;margin:auto;max-width:420px;background:#182139;color:white;padding:16px;border-radius:12px;text-align:center;font:16px system-ui';
+        notice.textContent = navigator.onLine ? 'This page could not load. ' : 'Reconnect to load this page. ';
+        const retry = document.createElement('button');
+        retry.textContent = 'Reload';
+        retry.style.cssText = 'color:white;text-decoration:underline;cursor:pointer;font:inherit';
+        retry.onclick = () => location.reload();
+        notice.append(retry);
+        document.body.append(notice);
+      }
+      for (const type of ['vite:preloadError', 'error', 'unhandledrejection']) {
+        window.addEventListener(type, recover);
+      }
+    })();
 
     // TextMob iframe script
     (function () {
