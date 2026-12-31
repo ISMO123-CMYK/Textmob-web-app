@@ -482,7 +482,7 @@
         <div id="section-faces" class="section">
           <form id="reviewAccess" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:22px">
             <input id="faceSearch" type="search" aria-label="Search submissions" placeholder="Name, username or ID" style="flex:1;min-width:160px;border:1px solid #94a3b8;border-radius:10px;padding:10px">
-            <select id="faceStatus" aria-label="Result" style="padding:10px;border-radius:10px"><option value="">All results</option><option value="passed">Passed</option><option value="failed">Failed</option></select>
+            <select id="faceStatus" aria-label="Result" style="padding:10px;border-radius:10px"><option value="">All results</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="declined">Declined</option><option value="passed">Passed (legacy)</option><option value="failed">Failed</option></select>
             <button class="btn" type="submit">Refresh submissions</button>
             <button class="btn" type="button" onclick="lockFaces()">Hide photos</button>
           </form>
@@ -677,10 +677,38 @@ document.getElementById('reviewAccess').onsubmit=async event=>{
                     remove.textContent='Deletion incomplete. Retry';
                 }
             };
-            details.append(summary,gallery,remove);
+            const actions=document.createElement('div');
+            actions.hidden=true;
+            if(row.status==='pending'){
+                remove.hidden=true;
+                for(const decision of ['approved','declined']){
+                    const button=document.createElement('button');
+                    button.type='button';
+                    button.className='btn';
+                    button.style.margin='12px 12px 0 0';
+                    button.textContent=decision==='approved'?'Approve for payment':'Decline';
+                    button.onclick=async()=>{
+                        if(!confirm(button.textContent+' and notify @'+user.username+'?'))return;
+                        for(const item of actions.children)item.disabled=true;
+                        try{
+                            const response=await fetch('/api/admin/faces/decision',{
+                                method:'POST',headers:reviewerHeaders(),body:JSON.stringify({id:row.id,decision})
+                            });
+                            if(!response.ok)throw Error();
+                            if(generation===reviewGeneration)document.getElementById('reviewAccess').requestSubmit();
+                        }catch{
+                            if(generation!==reviewGeneration)return;
+                            actions.textContent='Could not confirm this decision. Reload submissions to check the result.';
+                        }
+                    };
+                    actions.append(button);
+                }
+            }
+            details.append(summary,gallery,actions,remove);
             faceList.append(details);
             cards.push({details,status:row.status,text:summary.textContent.toLowerCase(),expires:Date.parse(row.expires_at)});
             details.ontoggle=async()=>{
+                actions.hidden=true;
                 gallery.replaceChildren();
                 if(!details.open || !details.isConnected || generation!==reviewGeneration)return;
                 gallery.textContent='Loading full photos…';
@@ -696,6 +724,7 @@ document.getElementById('reviewAccess').onsubmit=async event=>{
                         img.style.cssText='width:100%;height:auto;object-fit:contain;border-radius:12px';
                         return img;
                     }));
+                    actions.hidden=row.status!=='pending' || frames.length!==3;
                 }catch{gallery.textContent='Photos expired or unavailable.'}
             };
         }

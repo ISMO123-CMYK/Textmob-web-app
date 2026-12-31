@@ -11,18 +11,16 @@ export default function AgeCheck({ onClose }) {
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [link, setLink] = useState('');
+  const [submitted, setSubmitted] = useState(false);
   const [cue, setCue] = useState('');
-  const [frames, setFrames] = useState([]);
   const [ready, setReady] = useState(false);
   useEffect(() => {
     const request = new AbortController();
     controller.current = request;
     return () => request.abort();
   }, []);
-  useEffect(() => () => frames.forEach(f => URL.revokeObjectURL(f.url)), [frames]);
   useEffect(() => {
-    if (!token || frames.length || link) return;
+    if (!token) return;
     const player = video.current;
     let disposed = false;
     function interrupted() {
@@ -50,7 +48,7 @@ export default function AgeCheck({ onClose }) {
       player.srcObject = null;
       setReady(false);
     };
-  }, [token, frames, link]);
+  }, [token]);
 
   async function post(route, body, headers) {
     const response = await fetch(API_BASE_URL+'/api/age/'+route, {
@@ -65,7 +63,7 @@ export default function AgeCheck({ onClose }) {
     setError('');
     setBusy(true);
     try { await action(); }
-    catch (e) { setFrames([]); setToken(''); setError(e.message); }
+    catch (e) { setToken(''); setError(e.message); }
     finally { setBusy(false); setCue(''); }
   }
   function start(event) {
@@ -74,8 +72,8 @@ export default function AgeCheck({ onClose }) {
     run(async () => {
       const {ticket} = await post('ticket');
       if (!ticket) throw Error('Please sign in again.');
-      const result = await post('start',JSON.stringify({ticket,review:'until-deleted',birth:form.get('birth'),consent:form.has('agree')}),{'Content-Type':'application/json'});
-      if (!result.token) throw Error('Please start again.');
+      const result = await post('start',JSON.stringify({ticket,review:'until-deleted',birth:form.get('birth')}),{'Content-Type':'application/json'});
+      if (!result.token || !result.manualReview) throw Error('Please start again.');
       setToken(result.token);
     });
   }
@@ -85,54 +83,46 @@ export default function AgeCheck({ onClose }) {
     const scale = Math.min(1,1280/Math.max(player.videoWidth,player.videoHeight));
     canvas.width = player.videoWidth*scale;
     canvas.height = player.videoHeight*scale;
-    const photos = [];
+    const body = new FormData();
     for (const [i,prompt] of prompts.entries()) {
       setCue(prompt);
       await new Promise(resolve => setTimeout(resolve,[1600,750,1700][i]));
-      if (!player.srcObject || player.paused || document.hidden) throw Error('Camera paused. Please try again.');
+      if (controller.current.signal.aborted || !player.srcObject || player.paused || document.hidden) throw Error('Camera paused. Please try again.');
       canvas.getContext('2d').drawImage(player,0,0,canvas.width,canvas.height);
       const blob = await new Promise(resolve => canvas.toBlob(resolve,'image/jpeg',.84));
       if (!blob) throw Error('Please retake the photos.');
-      photos.push(blob);
+      body.append('frame',blob,'photo.jpg');
     }
-    if (player.srcObject) setFrames(photos.map(blob => ({blob,url:URL.createObjectURL(blob)})));
+    stop(player.srcObject);
+    setCue('Sending photos…');
+    const result = await post('check',body,{'X-Age-Token':token,'X-Age-Result':'manual'});
+    if (result.status !== 'pending') throw Error('Could not confirm submission.');
+    setToken('');
+    setSubmitted(true);
   }
-  async function send() {
-    const body = new FormData();
-    for (const {blob} of frames) body.append('frame',blob,'photo.jpg');
-    const result = await post('check',body,{'X-Age-Token':token,'X-Age-Result':'json'});
-    if (result.verified !== true || !result.link?.startsWith('https://wa.me/')) throw Error('Please start again.');
-    setLink(result.link);
-    setFrames([]);
-  }
-  const step = link ? 3 : token ? 2 : 1;
+  const step = submitted ? 3 : token ? 2 : 1;
   return <section className="mx-auto max-w-lg space-y-4 rounded-2xl border border-gray-200 bg-white p-5 text-sm text-gray-700 shadow-sm">
     <div className="flex justify-between text-xs font-semibold text-brand-700">
       <span>Verification · {step} of 3</span><button type="button" onClick={onClose}>Back to account</button>
     </div>
     <div className="flex gap-1">{[1,2,3].map(i=><div key={i} className={'h-1 grow rounded '+(i<=step?'bg-brand-600':'bg-gray-100')}/>)}</div>
-    <h2 className="text-xl font-bold text-gray-900">{link?'Age confirmed':frames.length?'Review your photos':token?'Follow the prompts':'Confirm your age'}</h2>
+    <h2 className="text-xl font-bold text-gray-900">{submitted?'Photos under review':token?'Center your face':'Confirm your age'}</h2>
     {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error}</p>}
-    {link ? <>
-      <p>Continue within 24 hours. Verification costs ₦1,000 for 30 days.</p>
-      <a href={link} target="_blank" rel="noreferrer" className={primary}>Continue on WhatsApp</a>
+    {submitted ? <>
+      <p role="status">A reviewer will check your photos. We’ll notify you when you’re eligible to pay.</p>
     </> : !token ? <form onSubmit={start} className="space-y-4">
       <label className="block">Date of birth · Ages 14 and up
         <input required type="date" name="birth" className="mt-2 block w-full rounded-xl border border-gray-300 p-3"/>
       </label>
-      <label className="flex items-start gap-3 text-xs leading-5"><input type="checkbox" name="agree" required className="mt-1"/>
-        I agree to send three photos, including the background, to a verification service for age and blink checks. Textmob keeps submitted photos until an authorized reviewer deletes them.
-      </label>
       <button className={primary} disabled={busy}>{busy?'Starting…':'Continue to camera'}</button>
-    </form> : frames.length ? <>
-      <div className="grid grid-cols-3 gap-2">{frames.map(({url},i)=><img key={url} src={url} alt={prompts[i]} className="w-full rounded-lg"/>)}</div>
-      <p>Check that your eyes are open, closed, then open again.</p>
-      <button className={primary} disabled={busy} onClick={()=>run(send)}>{busy?'Checking…':'Submit photos'}</button>
-      <button className="w-full font-semibold text-brand-700" disabled={busy} onClick={()=>setFrames([])}>Retake photos</button>
-    </> : <>
-      <p>Face the light. Close your eyes for one second when prompted, then reopen them.</p>
-      <video className="max-h-72 w-full rounded-xl bg-black object-contain" ref={video} autoPlay muted playsInline/>
-      <button aria-live="polite" className={primary} disabled={!ready || busy} onClick={()=>run(capture)}>{cue || 'Start blink check'}</button>
+    </form> : <>
+      <div className="relative mx-auto overflow-hidden rounded-3xl bg-slate-900" style={{containerType:'size',height:'min(42vh,350px)'}}>
+        <video ref={video} autoPlay muted playsInline className="block h-full w-full object-contain" style={{transform:'scaleX(-1)'}}/>
+        <div aria-hidden="true" style={{position:'absolute',inset:0,margin:'auto',width:'min(72cqw,84cqh)',height:'min(72cqw,84cqh)',borderRadius:'50%',border:'4px solid '+(busy?'#37e9b9':'white'),boxShadow:'0 0 0 600px rgba(5,16,35,.55)'}}/>
+      </div>
+      <div className="mx-auto flex max-w-48 gap-2" aria-hidden="true">{prompts.map((item,i)=><span key={item} className="h-1 flex-1 rounded-full" style={{background:cue==='Sending photos…'||i<=prompts.indexOf(cue)?'#00ad87':'#dce6ef'}}/>)}</div>
+      <p role="status" className="text-center text-lg font-bold text-gray-900">{cue || (ready?'Look straight ahead':'Opening camera…')}</p>
+      <button className={primary} disabled={!ready || busy} onClick={()=>run(capture)}>{busy?'Please hold still':'Start scan and submit'}</button>
     </>}
   </section>;
 }

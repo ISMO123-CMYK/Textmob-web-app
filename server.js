@@ -6386,7 +6386,7 @@ async function groqChat(messages, options = {}) {
 }
 
 // ─── Post Moderation ─────────────────────────────────────────────────────
-const ageCheck = require('./server/ageCheck').register(app, supabase, groqChat);
+const ageCheck = require('./server/ageCheck').register(app, supabase, triggerNotification);
 const POST_CATEGORIES = ['music', 'sports', 'gaming', 'news', 'education', 'entertainment', 'technology', 'fashion', 'art', 'food', 'travel', 'lifestyle', 'comedy', 'science', 'business', 'health', 'other'];
 
 async function analyzePost(text, mediaUrls, currentPostId) {

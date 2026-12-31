@@ -1,6 +1,6 @@
 # Textmob age checks
 
-The web and native Account Center components request a single-use ticket using the signed-in session. They capture and submit photos in place. Older clients are redirected to the Firebase camera page at https://textmob.web.app/verify-age, which calls the Render API. The user confirms their birth date and consent before the camera opens. This requires HTTPS and the existing Organisation account type.
+The web and native Account Center components request a single-use ticket using the signed-in session. They capture and submit photos in place. Older clients are redirected to the Firebase camera page at https://textmob.web.app/verify-age, which calls the Render API. The user enters a birth date, then starts a scan that automatically submits three uncropped JPEGs. There is no photo preview. This requires HTTPS and the existing Organisation account type.
 
 ## Render configuration
 
@@ -8,12 +8,13 @@ Set these secrets on the server only. Never put them in client builds or commit 
 
 - Keep LOUDA_CALL_SECRET configured for the existing signed login sessions.
 - TEXTDB_B2_KEY_ID and TEXTDB_B2_APP_KEY must allow uploads, downloads, listing and deletion of versions under age-checks/v1/. FACES_B2_BUCKET defaults to TEXTDB_B2_BUCKET. Use a private bucket.
-- Configure a Groq API key through the existing GROQ_API_KEY settings. GROQ_FACE_MODEL defaults to qwen/qwen3.8-27b and must support three images and JSON mode.
 
-Use the default TextDB mode. The first insert creates age_checks. Each attempt with a model verdict has a unique id, user_id, photo_key, status, created_at and expires_at. Each submission stores three uncropped JPEGs directly in the private bucket. Birth dates are checked in memory. Neither the password nor birth date is sent to Groq.
+## Review and payment
 
-## Review and operations
+Photos go directly to private storage. No AI service receives them. The API records a pending submission and withholds the payment link. Sign in to /asilfcismail, open Faces, filter by Pending, and expand the submission. Check that the three images show the same person with eyes open, closed and open again. Approve only if the age requirement is met. Otherwise decline. Each decision sends an account notification.
 
-Sign in to /asilfcismail and open Faces. Search by name or account ID and filter passed or failed checks. Expand a submission to see its three photos. Hide photos clears the display. Delete all three photos removes the stored file versions after confirmation. The payment check uses the original submission time and remains valid for 24 hours, independent of photo deletion.
+Only a manual approval opens the 24-hour payment window. Account Center reads /api/age/status for the signed-in account. Confirm payment separately before activating the badge. Deleting photos after review leaves the eligibility deadline intact.
 
-The new consent form sends review=until-deleted. Its photos are stored under age-checks/v1/review/ and the record has a null expires_at until a reviewer deletes them. Existing records and requests from older forms retain the original 24-hour expiry. Hourly cleanup removes expired records and orphan files. Do not apply an existing short bucket lifecycle policy to the review subdirectory. Monitor cleanup failures. Database snapshots may retain metadata. Groq handles submitted data under the configured provider terms.
+Photos under age-checks/v1/review/ remain until a reviewer deletes them. Older uploads outside this directory expire after 24 hours. The cleanup task runs hourly. Database snapshots may retain metadata.
+
+Run node --test server/ageCheck.test.js server/ageCamera.test.js with CHROMIUM_SHELL pointing to Chromium if necessary.

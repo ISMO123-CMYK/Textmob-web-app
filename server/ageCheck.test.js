@@ -4,14 +4,12 @@ const express = require('express');
 const fs = require('node:fs');
 const path = require('node:path');
 const sharp = require('sharp');
-const {register,oldEnough,passed} = require('./ageCheck');
-const good = {singleRealFace:true,confident14Plus:true,eyes:['open','closed','open']};
+const {register,oldEnough} = require('./ageCheck');
 
 test('Only valid dates on or before the 14th birthday qualify',()=>{
   const today = new Date('2026-12-30');
   assert(oldEnough('2012-12-30',today));
   for (const date of ['2012-12-31','2011-02-29','bad',null]) assert(!oldEnough(date,today));
-  for (const result of [null,{}, {...good,eyes:['open','open','open']},{...good,confident14Plus:'true'},{...good,singleRealFace:false}]) assert(!passed(result));
 });
 
 test('TextDB submission, reviewer authorization, full frames, one-use token and expiry', async t=>{
@@ -26,10 +24,9 @@ test('TextDB submission, reviewer authorization, full frames, one-use token and 
   const env={};
   process.env.TEXTDB_ADMIN_PASSWORD='test-admin-only';
   app.use('/blackbaze-admin',require('../textdb/admin').createAdminRouter({}));
-  const age=register(app,db.supabase,async messages=>{
-    assert.equal(messages[0].content.length,4);
-    return JSON.stringify({...good,confident14Plus:verdict});
-  },env,storage);
+  const notices=[];
+  app.use((req,res,next)=>{if(req.get('X-Test-User')){req.authUser='demo';req.accountId=user.id;} next()});
+  const age=register(app,db.supabase,async (...args)=>notices.push(args),env,storage);
   const server=app.listen(0,'127.0.0.1');
   t.after(()=>server.close());
   await new Promise(r=>server.once('listening',r));
@@ -40,30 +37,48 @@ test('TextDB submission, reviewer authorization, full frames, one-use token and 
   const signature=require('node:crypto').createHmac('sha256',process.env.LOUDA_CALL_SECRET).update(claims).digest('base64url');
   const start=async (birth,review)=>{
     const {ticket}=await (await call('age/ticket',{method:'POST',headers:{Authorization:'Bearer '+claims+'.'+signature}})).json();
-    return call('age/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket,birth,consent:true,review})});
+    return call('age/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ticket,birth,review})});
   };
   assert.equal((await start('2024-01-01')).status,400);
   const form=new FormData();
   for(const background of ['red','green','blue'])form.append('frame',new Blob([await sharp({create:{width:420,height:310,channels:3,background}}).jpeg().toBuffer()]),'frame.jpg');
-  for (verdict of [false,true]){
-    const {token}=await (await start('2000-01-01',verdict?'until-deleted':undefined)).json();
-    const check=()=>call('age/check',{method:'POST',headers:{'X-Age-Token':token,'X-Age-Result':'json'},body:form});
-    const response=await check();
-    assert.equal(response.status,200);
-    const result=await response.json();
-    assert.equal(result.verified,verdict);
-    assert.equal(!!result.link,verdict,JSON.stringify(result));
-    if(verdict)assert.match(result.link,/wa.me\/2347087421125/);
-    assert.equal((await check()).status,403);
-    assert.equal(await age.approved(user.id),verdict);
-  }
-  assert.equal((await call('admin/faces')).status,403);
-  assert.equal(files.size,6);
-  for (const bytes of files.values()) assert.equal((await sharp(bytes).metadata()).format,'jpeg');
   const login=await fetch('http://127.0.0.1:'+server.address().port+'/blackbaze-admin/api/login',{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:process.env.TEXTDB_ADMIN_PASSWORD})
   });
   const opts={headers:{Authorization:'Bearer '+(await login.json()).token}};
+  const status=async()=> (await call('age/status',{headers:{'X-Test-User':'demo'}})).json();
+  assert.equal((await call('age/status')).status,401);
+  assert.equal((await status()).status,'new');
+  for(const decision of ['declined','approved']){
+    const startResult=await (await start('2000-01-01',decision==='approved'?'until-deleted':undefined)).json();
+    assert.equal(startResult.manualReview,true,JSON.stringify(startResult));
+    const check=()=>call('age/check',{method:'POST',headers:{'X-Age-Token':startResult.token,'X-Age-Result':'manual'},body:form});
+    const response=await check();
+    const result=await response.json();
+    assert.equal(response.status,202,JSON.stringify(result));
+    assert.equal(result.status,'pending');
+    assert(!result.link);
+    assert.equal((await check()).status,403);
+    assert.equal(await age.approved(user.id),false);
+    assert.deepEqual(await status(),{status:'pending'});
+    const [row]=await (await call('admin/faces',opts)).json();
+    assert.equal(row.status,'pending');
+    const decide=(headers)=>call('admin/faces/decision',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({id:row.id,decision})});
+    assert.equal((await decide({})).status,403);
+    if(decision==='approved') await db.supabase.from('age_checks').update({created_at:'2020-01-01'}).eq('user_id',user.id).eq('status','declined');
+    const reply=await decide(opts.headers);
+    assert.equal(reply.status,200,await reply.text());
+    assert.equal((await decide(opts.headers)).status,409);
+    assert.equal(await age.approved(user.id),decision==='approved');
+    assert.equal((await status()).status,decision);
+  }
+  assert.equal(notices.length,2);
+  assert.equal(notices[1][0],'demo');
+  assert.match(notices[1][2].msg,/pay ₦1,000/);
+  assert.match((await status()).link,/wa.me/);
+  assert.equal((await call('admin/faces')).status,403);
+  assert.equal(files.size,6);
+  for (const bytes of files.values()) assert.equal((await sharp(bytes).metadata()).format,'jpeg');
   const rows=await (await call('admin/faces',opts)).json();
   assert.equal(rows.length,2,JSON.stringify(rows));
   assert.equal(rows[0].users.fullname,'Demo Person');
@@ -85,7 +100,7 @@ test('TextDB submission, reviewer authorization, full frames, one-use token and 
   assert.equal(files.size,0);
   assert.equal((await (await call('admin/faces',opts)).json()).length,0);
   assert.equal(await age.approved(user.id),true);
-  await db.supabase.from('age_checks').update({created_at:'2000-01-01',expires_at:'2000-01-02'}).eq('user_id',user.id);
+  await db.supabase.from('age_checks').update({reviewed_at:'2000-01-01',expires_at:'2000-01-02'}).eq('user_id',user.id);
   assert.equal((await (await call('admin/faces',opts)).json()).length,0);
   assert.equal(await age.approved(user.id),false);
   assert.equal((await call(url,opts)).status,404);

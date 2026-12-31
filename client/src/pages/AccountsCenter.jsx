@@ -151,6 +151,7 @@ export default function AccountsCenter({ initialTab }) {
     if (typeof window !== 'undefined') {
       const p = window.location.pathname;
       const h = window.location.hash;
+      if (h === '#verification') return 'verification';
       if (h === '#check-password') return 'profile';
       if (p === '/wallet' || h.includes('wallet') || h.includes('monetize')) return 'wallet';
     }
@@ -371,6 +372,25 @@ export default function AccountsCenter({ initialTab }) {
 // ─── Verification ─────────────────────────────────────────────────────────────
 function VerificationTab({ username, profile, accent, setTab }) {
   const [opening, setOpening] = useState(false);
+  const [review, setReview] = useState(null);
+  useEffect(() => {
+    if (opening || !username) return;
+    let active = true;
+    async function refresh() {
+      try {
+        const result = await apiFetch('/api/age/status');
+        if (!result.ok) throw Error();
+        const data = await result.json();
+        if (active) setReview(data);
+      } catch {
+        if (active) setReview({status:'unavailable'});
+      }
+    }
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => { active=false; clearInterval(timer); };
+  }, [username, opening]);
+
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const isOrg = String(profile && profile.profile_type || "").toLowerCase() === "organisation";
@@ -418,7 +438,16 @@ function VerificationTab({ username, profile, accent, setTab }) {
     );
   }
 
-  if (opening) return <AgeCheck onClose={() => setOpening(false)} />;
+  if (opening) return <AgeCheck onClose={() => {setReview(null);setOpening(false);}} />;
+  if (review?.status === 'pending' || review?.status === 'approved') return (
+    <section className="max-w-lg space-y-4 rounded-2xl border border-gray-200 bg-white p-5 text-sm text-gray-700">
+      <h2 className="text-xl font-bold text-gray-900">{review.status==='pending'?'Photos under review':'You’re eligible to pay'}</h2>
+      {review.status==='pending' ? <p>A reviewer will check your photos. We’ll notify you when you’re eligible to pay.</p> : <>
+        <p>Pay ₦1,000 by {new Date(review.payUntil).toLocaleString()} for 30 days of verification.</p>
+        <a className="block rounded-xl bg-brand-600 p-3 text-center font-bold text-white" href={review.link} target="_blank" rel="noreferrer">Continue on WhatsApp</a>
+      </>}
+    </section>
+  );
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
@@ -442,14 +471,14 @@ function VerificationTab({ username, profile, accent, setTab }) {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-sm font-bold text-gray-900">Get Verified</p>
-              <p className="mt-1 text-[11px] text-gray-500">14+ only · Confirm your birth date and blink on camera before payment.</p>
+              <p className="mt-1 text-[11px] text-gray-500">14+ only · A reviewer checks your photos before payment.</p>
               <p className="mt-1 text-lg font-black text-brand-600">₦1,000 <span className="text-[10px] font-medium text-gray-400">/ month</span></p>
             </div>
             <button type="button" disabled={opening} onClick={beginAgeCheck} className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-brand-600 px-4 text-xs font-bold text-white hover:bg-brand-700">{opening ? 'Opening…' : 'Start age check'}</button>
           </div>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3 text-[10px] text-gray-500">
-          <span className="w-full text-gray-400">After the check, pay on WhatsApp. Our team confirms payment manually and activates your verification and blue tick for 30 days.</span>
+          <span className="w-full text-gray-400">We’ll notify you when you can pay on WhatsApp. Our team confirms payment manually and activates your verification and blue tick for 30 days.</span>
         </div>
       </div>
 

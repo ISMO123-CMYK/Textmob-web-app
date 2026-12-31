@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {AppState, Image, Linking, Pressable, ScrollView, TextInput, View} from 'react-native';
+import {AppState, Pressable, ScrollView, TextInput, View} from 'react-native';
 import {CameraView, useCameraPermissions} from 'expo-camera';
+import Svg, {Path, Circle} from 'react-native-svg';
 import {File} from 'expo-file-system';
 import {Text} from '../../components/Text';
 import {sessionToken} from '../../api/client';
@@ -19,14 +20,12 @@ export default function AgeCheck({onClose}:{onClose:()=>void}) {
   const request = useRef(new AbortController());
   const [,ask] = useCameraPermissions();
   const [birth,setBirth] = useState('');
-  const [agree,setAgree] = useState(false);
   const [token,setToken] = useState('');
   const [ready,setReady] = useState(false);
   const [cue,setCue] = useState('');
-  const [review,setReview] = useState(false);
+  const [submitted,setSubmitted] = useState(false);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
-  const [link,setLink] = useState('');
 
   useEffect(()=>{
     const controller = new AbortController();
@@ -45,7 +44,7 @@ export default function AgeCheck({onClose}:{onClose:()=>void}) {
     catch (e) {
       if (signal.aborted) return;
       discard(files.current.splice(0));
-      setReview(false); setToken(''); setReady(false); setCue('');
+      setToken(''); setReady(false); setCue('');
       setError(e instanceof Error ? e.message : 'Please try again.');
     } finally { if (!signal.aborted) setBusy(false); }
   }
@@ -61,8 +60,8 @@ export default function AgeCheck({onClose}:{onClose:()=>void}) {
     if (signal.aborted) return;
     const {ticket} = await post('ticket',{Authorization:'Bearer '+await sessionToken()});
     if (!ticket) throw Error('Please sign in again.');
-    const result = await post('start',{'Content-Type':'application/json'},JSON.stringify({ticket,review:'until-deleted',birth,consent:agree}));
-    if (!result.token) throw Error('Please start again.');
+    const result = await post('start',{'Content-Type':'application/json'},JSON.stringify({ticket,review:'until-deleted',birth}));
+    if (!result.token || !result.manualReview) throw Error('Please start again.');
     setToken(result.token);
   }
   async function capture(signal:AbortSignal) {
@@ -75,15 +74,14 @@ export default function AgeCheck({onClose}:{onClose:()=>void}) {
       if (signal.aborted) return discard([photo.uri]);
       files.current.push(photo.uri);
     }
-    setCue(''); setReview(true); setReady(false);
-  }
-  async function send() {
+    setCue('Sending photos…');
+    setReady(false);
     const body = new FormData();
     files.current.forEach(uri=>body.append('frame',{uri,type:'image/jpeg',name:'photo.jpg'} as any));
-    const result = await post('check',{'X-Age-Token':token,'X-Age-Result':'json'},body);
-    if (result.verified !== true || !result.link?.startsWith('https://wa.me/')) throw Error('Please try again.');
+    const result = await post('check',{'X-Age-Token':token,'X-Age-Result':'manual'},body);
+    if (result.status !== 'pending') throw Error('Please try again.');
     discard(files.current.splice(0));
-    setLink(result.link);
+    setToken(''); setSubmitted(true);
   }
   const button = (label:string,action:()=>void,disabled=false) =>
     <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={action}
@@ -92,31 +90,28 @@ export default function AgeCheck({onClose}:{onClose:()=>void}) {
     </Pressable>;
   return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:18}}>
     <View style={{backgroundColor:'white',borderRadius:20,padding:18,gap:16}}>
-      <Text style={{color:'#2B3EE8',fontWeight:'700'}}>VERIFICATION   ·   {link ? 3 : token ? 2 : 1} / 3</Text>
-      <Text style={{fontSize:22,fontWeight:'800',color:'#101828'}}>{link?'Age confirmed':review?'Review your photos':token?'Follow the prompts':'Confirm your age'}</Text>
+      <Text style={{color:'#2B3EE8',fontWeight:'700'}}>VERIFICATION   ·   {submitted ? 3 : token ? 2 : 1} / 3</Text>
+      <Text style={{fontSize:22,fontWeight:'800',color:'#101828'}}>{submitted?'Photos under review':token?'Center your face':'Confirm your age'}</Text>
       {error ? <Text accessibilityRole="alert" style={{color:'#b42318'}}>{error}</Text> : null}
-      {link ? <>
-        <Text style={{color:'#344054'}}>Continue within 24 hours. Verification costs ₦1,000 for 30 days.</Text>
-        {button('Continue on WhatsApp',()=>Linking.openURL(link).catch(()=>setError('Could not open WhatsApp.')))}
+      {submitted ? <>
+        <Text style={{color:'#344054'}}>A reviewer will check your photos. We’ll notify you when you’re eligible to pay.</Text>
       </> : !token ? <>
         <Text style={{color:'#344054'}}>Date of birth · Ages 14 and up</Text>
         <TextInput accessibilityLabel="Date of birth" placeholder="YYYY-MM-DD" placeholderTextColor="#667085" value={birth} editable={!busy}
           keyboardType="number-pad" maxLength={10} onChangeText={v=>setBirth(v.replace(/\D/g,'').slice(0,8).replace(/^(\d{4})(\d)/,'$1-$2').replace(/^(\d{4}-\d{2})(\d)/,'$1-$2'))}
           style={{color:'#101828',padding:14,borderWidth:1,borderColor:'#cbd5e1',borderRadius:12}}/>
-        <Pressable disabled={busy} accessibilityRole="checkbox" accessibilityState={{checked:agree}} onPress={()=>setAgree(!agree)}>
-          <Text style={{lineHeight:21,color:'#344054'}}>{agree?'☑':'☐'} I agree to send three photos, including the background, to a verification service for age and blink checks. Textmob keeps submitted photos until an authorized reviewer deletes them.</Text>
-        </Pressable>
-        {button('Continue to camera',()=>run(start),!agree || birth.length!==10)}
-      </> : review ? <>
-        <View style={{flexDirection:'row',gap:6}}>{files.current.map(uri=><Image key={uri} source={{uri}} resizeMode="contain" style={{flex:1,height:145,backgroundColor:'#101828'}}/>)}</View>
-        <Text style={{color:'#344054'}}>Check for open, closed, then open eyes.</Text>
-        {button('Submit photos',()=>run(send))}
-        <Pressable disabled={busy} onPress={()=>{discard(files.current.splice(0));setReview(false);}}><Text style={{color:'#2B3EE8'}}>Retake photos</Text></Pressable>
+        {button('Continue to camera',()=>run(start),birth.length!==10)}
       </> : <>
-        <CameraView ref={camera} facing="front" pictureSize="1280x720" style={{height:300}} onCameraReady={()=>setReady(true)}
-          onMountError={()=>{setToken('');setError('Camera unavailable. Please try again.');}}/>
-        <Text style={{color:'#344054'}}>Face the light. Close your eyes for one second when prompted, then reopen them.</Text>
-        {button('Start blink check',()=>run(capture),!ready)}
+        <View style={{alignSelf:'center',width:'100%',maxWidth:220,aspectRatio:9/16,borderRadius:24,overflow:'hidden',backgroundColor:'#101828'}}>
+          <CameraView ref={camera} facing="front" pictureSize="1280x720" style={{width:'100%',height:'100%'}} onCameraReady={()=>setReady(true)}
+            onMountError={()=>{setToken('');setError('Camera unavailable. Please try again.');}}/>
+          <Svg pointerEvents="none" width="100%" height="100%" viewBox="0 0 180 320" style={{position:'absolute',top:0,left:0}}>
+            <Path fill="#051023" fillOpacity={0.52} fillRule="evenodd" d="M0 0H180V320H0Z M90 82a78 78 0 1 0 0 156a78 78 0 1 0 0 -156Z"/>
+            <Circle cx="90" cy="160" r="78" fill="none" stroke={busy?'#37e9b9':'white'} strokeWidth={3}/>
+          </Svg>
+        </View>
+        <Text accessibilityLiveRegion="polite" style={{textAlign:'center',fontSize:18,fontWeight:'700',color:'#101828'}}>{cue || (ready?'Look straight ahead':'Opening camera…')}</Text>
+        {button('Start scan and submit',()=>run(capture),!ready)}
       </>}
       <Pressable onPress={onClose}><Text style={{textAlign:'center',color:'#475467'}}>Back to verification</Text></Pressable>
     </View>

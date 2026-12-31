@@ -352,6 +352,25 @@ function ReportTab({ username, colors }: any) {
 
 function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
   const [opening, setOpening] = useState(false);
+  const [review, setReview] = useState<any>(null);
+  useEffect(() => {
+    if (opening || !username) return;
+    let active = true;
+    async function refresh() {
+      try {
+        const result = await apiGet('/api/age/status');
+        if (!result.ok) throw Error();
+        const data = result.data;
+        if (active) setReview(data);
+      } catch {
+        if (active) setReview({status:'unavailable'});
+      }
+    }
+    refresh();
+    const timer = setInterval(refresh, 30000);
+    return () => { active=false; clearInterval(timer); };
+  }, [username, opening]);
+
   const closeCheck = useCallback(()=>setOpening(false), []);
   const [status, setStatus] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -379,6 +398,17 @@ function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
     : 0;
 
   if (opening) return <AgeCheck onClose={closeCheck}/>;
+  if (review?.status === 'pending' || review?.status === 'approved') return (
+    <View style={{margin:16,padding:20,gap:14,backgroundColor:colors.card,borderRadius:20}}>
+      <Text style={{fontWeight:'800',fontSize:18,color:colors.textPrimary}}>{review.status==='pending'?'Photos under review':'You’re eligible to pay'}</Text>
+      {review.status==='pending' ? <Text style={{color:colors.textSecondary}}>A reviewer will check your photos. We’ll notify you when you’re eligible to pay.</Text> : <>
+        <Text style={{color:colors.textSecondary}}>Pay ₦1,000 by {new Date(review.payUntil).toLocaleString()} for 30 days of verification.</Text>
+        <Ripple onPress={()=>Linking.openURL(review.link).catch(()=>Alert.alert('Could not open WhatsApp.'))} style={{backgroundColor:'#2B3EE8',padding:14,borderRadius:12}}>
+          <Text style={{color:'white',textAlign:'center',fontWeight:'700'}}>Continue on WhatsApp</Text>
+        </Ripple>
+      </>}
+    </View>
+  );
   const beginAgeCheck = () => setOpening(true);
 
   return (
@@ -411,7 +441,7 @@ function VerificationTab({ colors, username, isDark, isOrg, edit }: any) {
             </View>
             <Text style={{ fontWeight: '700', fontSize: 16, color: colors.textPrimary, marginBottom: 4 }}>Get Verified on Textmob</Text>
             <Text style={{ color: colors.textSecondary, fontSize: 13, textAlign: 'center', marginBottom: 20 }}>
-              Stand out with a blue tick. Build trust and credibility.{'\n'}14+ only. Confirm your birth date and blink on camera before payment.
+              Stand out with a blue tick. Build trust and credibility.{'\n'}14+ only. A reviewer checks your photos before payment.
             </Text>
 
             <View style={{ width: '100%', backgroundColor: isDark ? '#1a1a2e' : '#f8fafc', borderRadius: 12, padding: 16, marginBottom: 20 }}>
